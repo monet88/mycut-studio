@@ -237,9 +237,15 @@ describe("Lifecycle and powerMonitor recovery", () => {
       isDestroyed: () => false,
       webContents: { executeJavaScript },
     };
+    const callOrder: string[] = [];
     const supervisor = {
       checkHealth: vi.fn(async () => false),
-      start: vi.fn(async () => {}),
+      shutdown: vi.fn(() => {
+        callOrder.push("shutdown");
+      }),
+      start: vi.fn(async () => {
+        callOrder.push("start");
+      }),
       waitForReady: vi.fn(async () => {}),
     };
     const logger = { log: vi.fn() };
@@ -263,6 +269,8 @@ describe("Lifecycle and powerMonitor recovery", () => {
     events.get("resume")!();
     await new Promise((r) => setImmediate(r));
     expect(supervisor.checkHealth).toHaveBeenCalledWith(6500);
+    expect(supervisor.shutdown).toHaveBeenCalledTimes(1);
+    expect(callOrder).toEqual(["shutdown", "start"]);
     expect(supervisor.start).toHaveBeenCalledWith(6500);
     expect(supervisor.waitForReady).toHaveBeenCalledWith(6500, 8_000);
     expect(executeJavaScript).toHaveBeenCalledTimes(1);

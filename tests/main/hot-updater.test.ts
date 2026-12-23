@@ -599,6 +599,7 @@ describe("HotUpdater", () => {
     expect(pResult).toEqual({ success: true });
 
     const stagedDir = path.join(packaged.updater.getAppsDir(), "1.2.1");
+    const preSwapStagingDir = path.join(packaged.updater.getAppsDir(), "1.2.1_staging");
     expect(existsSync(path.join(stagedDir, "logs"))).toBe(false);
     expect(existsSync(path.join(stagedDir, "shared.dll"))).toBe(true);
     expect(existsSync(path.join(stagedDir, "resources", "bin", "ffmpeg.exe"))).toBe(true);
@@ -610,9 +611,9 @@ describe("HotUpdater", () => {
       100 * 1024,
     );
     expect(probeSpawn).toHaveBeenCalledWith(
-      path.join(stagedDir, "CatCut.exe"),
+      path.join(preSwapStagingDir, "CatCut.exe"),
       ["--catcut-verify-ota"],
-      expect.objectContaining({ cwd: stagedDir, windowsHide: true, stdio: "ignore" }),
+      expect.objectContaining({ cwd: preSwapStagingDir, windowsHide: true, stdio: "ignore" }),
     );
     expect(packaged.updater.readState()).toMatchObject({
       activeVersion: "1.2.1",
@@ -874,5 +875,225 @@ describe("HotUpdater", () => {
     });
     expect(u.updater.resolveActiveDistDir().currentVersion).toBe("1.0.3");
     expect(existsSync(outsideDir)).toBe(true);
+  });
+
+  it("sends x-catcut-session only for local test backend origin and separates manifest/download timeouts", async () => {
+    const payload = Buffer.from("demo-ota-zip");
+    const seenHeaders: Array<{ path: string; session: string | undefined }> = [];
+    const { port, url } = await startServer((req, res) => {
+      const reqPath = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+      seenHeaders.push({
+        path: reqPath,
+        session: req.headers["x-catcut-session"] as string | undefined,
+      });
+      if (req.headers["x-catcut-session"] !== "local-secret") {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Forbidden" }));
+        return;
+      }
+      if (reqPath === "/api/update/manifest") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            version: "1.4.0",
+            bundleUrl: "/api/update/download-demo",
+            bundleSize: payload.length,
+            sha256: "demo",
+          }),
+        );
+        return;
+      }
+      if (reqPath === "/api/update/download-demo") {
+        res.writeHead(200, { "Content-Length": String(payload.length) });
+        res.end(payload);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const recordedTimeouts: { manifest?: number; download?: number } = {};
+    const { updater } = createUpdaterFixture({
+      isPackaged: false,
+      sessionToken: "local-secret",
+      fetchTimeoutMs: 4500,
+      downloadTimeoutMs: 45_000,
+      env: { CATCUT_LOCAL_TEST_UPDATE: "1" },
+      fetchManifest: (requestUrl, opts) => {
+        recordedTimeouts.manifest = opts?.timeoutMs;
+        return fetchManifestJson(requestUrl, opts);
+      },
+      downloadFile: async (downloadUrl, destPath, expectedSize, onProgress, opts) => {
+        recordedTimeouts.download = opts?.timeoutMs;
+        return downloadAndHashFile(downloadUrl, destPath, expectedSize, onProgress, opts);
+      },
+      execFile: async (_file, args) => {
+        if (args[0] === "-tf") return { stdout: "dist/index.html\n" };
+        const staging = args[args.indexOf("-C") + 1];
+        mkdirSync(path.join(staging, "dist"), { recursive: true });
+        writeFileSync(path.join(staging, "dist", "index.html"), "<html>demo</html>");
+        return { stdout: "" };
+      },
+    });
+
+    const check = await updater.checkForUpdates("1.0.3", port);
+    expect(check.hasUpdate).toBe(true);
+    const update = await updater.performHotUpdate(null, "1.0.3", port);
+    expect(update).toEqual({ success: true });
+    expect(seenHeaders).toEqual([
+      { path: "/api/update/manifest", session: "local-secret" },
+      { path: "/api/update/download-demo", session: "local-secret" },
+    ]);
+    expect(recordedTimeouts).toEqual({ manifest: 4500, download: 45_000 });
+
+    // Non-local origin never receives x-catcut-session.
+    const otherOrigin = await startServer((req, res) => {
+      seenHeaders.push({
+        path: req.url ?? "",
+        session: req.headers["x-catcut-session"] as string | undefined,
+      });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ version: "1.0.3" }));
+    });
+    const otherUpdater = createUpdaterFixture({
+      isPackaged: false,
+      sessionToken: "local-secret",
+      env: { CATCUT_UPDATE_URL: `${otherOrigin.url}/version.json` },
+    });
+    await otherUpdater.updater.checkForUpdates("1.0.3", port);
+    expect(seenHeaders.at(-1)?.session).toBeUndefined();
+    expect(url).toBe(`http://127.0.0.1:${port}`);
+  });
+
+  it("aborts packaged OTA update before committing state.json when compat probe fails", async () => {
+    const workDir = createTempDir("catcut-probe-fail-");
+    const packagedSrc = path.join(workDir, "packaged");
+    mkdirSync(path.join(packagedSrc, "resources"), { recursive: true });
+    writeFileSync(path.join(packagedSrc, "CatCut.exe"), Buffer.alloc(1024 * 1024 + 16, 0x4d));
+    writeFileSync(path.join(packagedSrc, "resources", "app.asar"), Buffer.alloc(100 * 1024 + 16, 0x41));
+    const packagedZip = createZipArchive(packagedSrc, path.join(workDir, "packaged.zip"));
+
+    const { url } = await startServer((_req, res) => {
+      res.writeHead(200, { "Content-Length": String(packagedZip.length) });
+      res.end(packagedZip);
+    });
+
+    const fixture = createUpdaterFixture({
+      isPackaged: true,
+      factoryVersion: "1.0.3",
+      env: { CATCUT_UPDATE_URL: "https://updates.example.com/version.json" },
+      spawn: vi.fn(() => createFakeChild(-2147483645)) as unknown as HotUpdaterOptions["spawn"],
+      fetchManifest: async () => ({
+        version: "1.2.2",
+        bundleUrl: "https://updates.example.com/packaged.zip",
+        bundleSize: packagedZip.length,
+        sha256: sha256Hex(packagedZip),
+      }),
+      downloadFile: (_u, destPath, expectedSize, onProgress) =>
+        downloadAndHashFile(`${url}/packaged.zip`, destPath, expectedSize, onProgress),
+    });
+
+    await fixture.updater.checkForUpdates("1.0.3");
+    const stateBefore = fixture.updater.readState();
+    const result = await fixture.updater.performHotUpdate(null, "1.0.3");
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/Compatibility probe failed \(code=-2147483645/);
+    expect(fixture.updater.readState()).toEqual(stateBefore);
+    expect(existsSync(path.join(fixture.updater.getAppsDir(), "1.2.2"))).toBe(false);
+    expect(existsSync(path.join(fixture.updater.getAppsDir(), "1.2.2_staging"))).toBe(false);
+    expect(existsSync(path.join(fixture.updater.getAppsDir(), "ota-1.2.2.zip.tmp"))).toBe(false);
+  });
+
+  it("rejects traversal archive listings, oversized manifests, and download size mismatches", async () => {
+    const bigManifest = JSON.stringify({ version: "1.0.3", pad: "x".repeat(2048) });
+    const shortPayload = Buffer.from("short");
+    const { url } = await startServer((req, res) => {
+      if (req.url === "/big.json") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(bigManifest);
+        return;
+      }
+      if (req.url === "/short.bin") {
+        res.writeHead(200, { "Content-Length": String(shortPayload.length) });
+        res.end(shortPayload);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await expect(fetchManifestJson(`${url}/big.json`, { maxBytes: 512 })).rejects.toThrow(
+      /exceeds size limit/,
+    );
+
+    const mismatchDest = path.join(createTempDir(), "size-mismatch.bin");
+    await expect(
+      downloadAndHashFile(`${url}/short.bin`, mismatchDest, shortPayload.length + 10, () => {}),
+    ).rejects.toThrow(/Downloaded size mismatch/);
+    expect(existsSync(mismatchDest)).toBe(false);
+
+    const execFile = vi.fn(async (_file: string, args: readonly string[]) => {
+      if (args[0] === "-tf") return { stdout: "dist/index.html\n../../escape.txt\n" };
+      throw new Error("tar extract must not run for traversal listing");
+    });
+    const traversalFixture = createUpdaterFixture({
+      isPackaged: false,
+      env: { CATCUT_UPDATE_URL: "https://updates.example.com/version.json" },
+      fetchManifest: async () => ({
+        version: "1.5.0",
+        bundleUrl: "https://updates.example.com/ota.zip",
+        bundleSize: shortPayload.length,
+        sha256: sha256Hex(shortPayload),
+      }),
+      downloadFile: (_u, destPath, expectedSize, onProgress) =>
+        downloadAndHashFile(`${url}/short.bin`, destPath, expectedSize, onProgress),
+      execFile,
+    });
+    await traversalFixture.updater.checkForUpdates("1.0.3");
+    const result = await traversalFixture.updater.performHotUpdate(null, "1.0.3");
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/Unsafe archive traversal entry/);
+    expect(execFile).toHaveBeenCalledTimes(1);
+    expect(execFile).toHaveBeenCalledWith("tar.exe", ["-tf", expect.stringContaining("ota-1.5.0.zip.tmp")]);
+
+    // Symlink/junction entry detected after extract aborts before promoting stagingDir.
+    const symlinkExecFile = vi.fn(async (_file: string, args: readonly string[]) => {
+      if (args[0] === "-tf") return { stdout: "dist/index.html\nevil-link\n" };
+      const staging = args[args.indexOf("-C") + 1];
+      mkdirSync(path.join(staging, "dist"), { recursive: true });
+      writeFileSync(path.join(staging, "dist", "index.html"), "<html>ok</html>");
+      writeFileSync(path.join(staging, "evil-link"), "placeholder");
+      return { stdout: "" };
+    });
+    const nodeFs = await import("node:fs");
+    const wrappedOriginalFs = {
+      ...nodeFs,
+      lstatSync: ((target: Parameters<typeof nodeFs.lstatSync>[0]) => {
+        if (String(target).endsWith("evil-link")) {
+          return { isSymbolicLink: () => true, isDirectory: () => false };
+        }
+        return nodeFs.lstatSync(target);
+      }) as typeof nodeFs.lstatSync,
+    } as typeof nodeFs;
+    const symlinkFixture = createUpdaterFixture({
+      isPackaged: false,
+      originalFs: wrappedOriginalFs,
+      env: { CATCUT_UPDATE_URL: "https://updates.example.com/version.json" },
+      fetchManifest: async () => ({
+        version: "1.6.0",
+        bundleUrl: "https://updates.example.com/ota.zip",
+        bundleSize: shortPayload.length,
+        sha256: sha256Hex(shortPayload),
+      }),
+      downloadFile: (_u, destPath, expectedSize, onProgress) =>
+        downloadAndHashFile(`${url}/short.bin`, destPath, expectedSize, onProgress),
+      execFile: symlinkExecFile,
+    });
+    await symlinkFixture.updater.checkForUpdates("1.0.3");
+    const symlinkResult = await symlinkFixture.updater.performHotUpdate(null, "1.0.3");
+    expect(symlinkResult.success).toBe(false);
+    expect(symlinkResult.error).toMatch(/Unsafe symlink entry/);
+    expect(existsSync(path.join(symlinkFixture.updater.getAppsDir(), "1.6.0"))).toBe(false);
   });
 });

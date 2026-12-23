@@ -93,6 +93,7 @@ export async function startCatCutMain(): Promise<void> {
     factoryDistDir: paths.factoryDistDir,
     factoryVersion,
     isPackaged: app.isPackaged,
+    sessionToken,
     logger: loggerProxy,
   });
 

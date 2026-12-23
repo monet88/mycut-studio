@@ -6,6 +6,8 @@ import path from "node:path";
 import { UpdateManifestSchema, type UpdateManifest } from "../../shared/contracts";
 
 const MAX_REDIRECTS = 5;
+const MAX_MANIFEST_BYTES = 1024 * 1024;
+const DEFAULT_DOWNLOAD_TIMEOUT_MS = 30_000;
 const REDIRECT_STATUS_CODES = new Set([301, 302, 307, 308]);
 const SENSITIVE_HEADERS = new Set([
   "authorization",
@@ -181,6 +183,7 @@ export interface FetchManifestOptions {
   headers?: Record<string, string>;
   timeoutMs?: number;
   maxRedirects?: number;
+  maxBytes?: number;
   userAgent?: string;
   validateUrl?: (url: string) => boolean;
 }
@@ -191,6 +194,7 @@ export function fetchManifestJson(
 ): Promise<UpdateManifest> {
   const timeoutMs = options.timeoutMs ?? 8000;
   const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS;
+  const maxBytes = options.maxBytes ?? MAX_MANIFEST_BYTES;
   const initialHeaders: Record<string, string> = {
     "User-Agent": options.userAgent ?? "CatCut-PC",
     "Cache-Control": "no-cache",
@@ -199,12 +203,19 @@ export function fetchManifestJson(
   };
 
   return new Promise<UpdateManifest>((resolve, reject) => {
+    let settled = false;
+    const fail = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+
     const request = (currentUrl: string, headers: Record<string, string>, redirectCount: number) => {
       let client: typeof http | typeof https;
       try {
         client = new URL(currentUrl).protocol === "https:" ? https : http;
       } catch (err) {
-        reject(err);
+        fail(err);
         return;
       }
 
@@ -222,33 +233,46 @@ export function fetchManifestJson(
             );
             request(nextUrl, nextHeaders, redirectCount + 1);
           } catch (err) {
-            reject(err);
+            fail(err);
           }
           return;
         }
         if (res.statusCode !== 200) {
           res.resume();
-          reject(new Error(`HTTP ${res.statusCode} reading manifest`));
+          fail(new Error(`HTTP ${res.statusCode} reading manifest`));
           return;
         }
-        let body = "";
-        res.setEncoding("utf8");
-        res.on("data", (chunk: string) => {
-          body += chunk;
+        const chunks: Buffer[] = [];
+        let receivedBytes = 0;
+        res.on("data", (chunk: Buffer | string) => {
+          const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+          receivedBytes += buf.length;
+          if (receivedBytes > maxBytes) {
+            res.destroy();
+            req.destroy();
+            fail(new Error(`Manifest response exceeds size limit (${maxBytes} bytes)`));
+            return;
+          }
+          chunks.push(buf);
         });
+        res.on("error", fail);
         res.on("end", () => {
+          if (settled) return;
           try {
-            resolve(UpdateManifestSchema.parse(JSON.parse(body)));
+            const body = Buffer.concat(chunks).toString("utf8");
+            const parsed = UpdateManifestSchema.parse(JSON.parse(body));
+            settled = true;
+            resolve(parsed);
           } catch (err) {
-            reject(err);
+            fail(err);
           }
         });
       });
 
-      req.on("error", reject);
+      req.on("error", fail);
       req.on("timeout", () => {
         req.destroy();
-        reject(new Error("Request timeout"));
+        fail(new Error("Request timeout"));
       });
     };
 
@@ -272,7 +296,7 @@ export function downloadAndHashFile(
   onProgress: (percent: number, downloadedBytes: number, totalBytes: number) => void,
   options: DownloadFileOptions = {},
 ): Promise<string> {
-  const timeoutMs = options.timeoutMs ?? 8000;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_DOWNLOAD_TIMEOUT_MS;
   const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS;
   const fsImpl = options.fs ?? nodeFs;
   const initialHeaders: Record<string, string> = {
@@ -343,10 +367,17 @@ export function downloadAndHashFile(
         res.pipe(writeStream);
         writeStream.on("finish", () => {
           writeStream.close(() => {
-            if (!settled) {
-              settled = true;
-              resolve(hash.digest("hex"));
+            if (settled) return;
+            if (expectedSize && expectedSize > 0 && downloadedBytes !== expectedSize) {
+              fail(
+                new Error(
+                  `Downloaded size mismatch. Expected ${expectedSize} bytes, got ${downloadedBytes}.`,
+                ),
+              );
+              return;
             }
+            settled = true;
+            resolve(hash.digest("hex"));
           });
         });
         writeStream.on("error", (err) => fail(err, writeStream));

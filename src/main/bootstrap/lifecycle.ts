@@ -65,6 +65,7 @@ export interface WakeRecoveryWindowLike {
 
 export interface WakeRecoverySupervisorLike {
   checkHealth(port: number): Promise<boolean>;
+  shutdown(): void;
   start(port: number): Promise<void>;
   waitForReady(port: number, timeoutMs?: number): Promise<void>;
 }
@@ -113,8 +114,10 @@ export function installPowerMonitorRecovery(options: InstallPowerMonitorRecovery
       const port = getBackendPort();
       if (!hasDevUrl && port > 0) {
         const healthy = await supervisor.checkHealth(port).catch(() => false);
+        if (isQuitting() || win.isDestroyed()) return;
         if (!healthy) {
           logger.log("Backend unreachable after wake, restarting backend silently...");
+          supervisor.shutdown();
           await supervisor.start(port);
           await supervisor.waitForReady(port, 8_000);
         }

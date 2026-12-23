@@ -29,6 +29,25 @@ const execFileAsync = promisify(childProcess.execFile);
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
 const MIN_PACKAGED_EXE_BYTES = 1024 * 1024;
 const MIN_PACKAGED_ASAR_BYTES = 100 * 1024;
+const DEFAULT_DOWNLOAD_TIMEOUT_MS = 30_000;
+
+function validateArchiveEntries(listing: string): void {
+  for (const rawLine of listing.split(/\r?\n/)) {
+    const entry = rawLine.trim();
+    if (!entry) continue;
+    if (
+      entry.includes("\0") ||
+      entry.startsWith("/") ||
+      entry.startsWith("\\") ||
+      /^[a-zA-Z]:/.test(entry)
+    ) {
+      throw new Error(`Unsafe archive entry path: ${entry}`);
+    }
+    if (entry.split(/[\\/]+/).some((segment) => segment === "..")) {
+      throw new Error(`Unsafe archive traversal entry: ${entry}`);
+    }
+  }
+}
 
 export interface UpdaterWindowLike {
   isDestroyed(): boolean;
@@ -78,6 +97,8 @@ export interface HotUpdaterOptions {
   cleanupDelayMs?: number;
   verifyOtaTimeoutMs?: number;
   fetchTimeoutMs?: number;
+  downloadTimeoutMs?: number;
+  sessionToken?: string;
   logger?: UpdaterLogger;
 }
 
@@ -104,6 +125,8 @@ export class HotUpdater {
   private readonly cleanupDelayMs: number;
   private readonly verifyOtaTimeoutMs: number;
   private readonly fetchTimeoutMs: number;
+  private readonly downloadTimeoutMs: number;
+  private readonly sessionToken: string | null;
   private readonly logger: UpdaterLogger;
   private readonly updateUrl: string | null;
 
@@ -135,6 +158,8 @@ export class HotUpdater {
     this.cleanupDelayMs = options.cleanupDelayMs ?? 3500;
     this.verifyOtaTimeoutMs = options.verifyOtaTimeoutMs ?? 25_000;
     this.fetchTimeoutMs = options.fetchTimeoutMs ?? 8000;
+    this.downloadTimeoutMs = options.downloadTimeoutMs ?? DEFAULT_DOWNLOAD_TIMEOUT_MS;
+    this.sessionToken = options.sessionToken?.trim() || null;
     this.logger = options.logger ?? console;
 
     try {
@@ -406,6 +431,35 @@ export class HotUpdater {
     return this.updateUrl;
   }
 
+  private buildRequestHeaders(
+    targetUrl: string,
+    backendPort: number,
+  ): Record<string, string> | undefined {
+    if (!this.isLocalTestMode() || !this.sessionToken) return undefined;
+    try {
+      const parsed = new URL(targetUrl);
+      if (parsed.origin === `http://127.0.0.1:${backendPort}`) {
+        return { "x-catcut-session": this.sessionToken };
+      }
+    } catch {
+      return undefined;
+    }
+    return undefined;
+  }
+
+  private assertNoSymlinks(dir: string): void {
+    for (const name of this.originalFs.readdirSync(dir)) {
+      const entryPath = path.join(dir, name);
+      const stat = this.originalFs.lstatSync(entryPath);
+      if (stat.isSymbolicLink()) {
+        throw new Error(`Unsafe symlink entry in update archive: ${name}`);
+      }
+      if (stat.isDirectory()) {
+        this.assertNoSymlinks(entryPath);
+      }
+    }
+  }
+
   private createUrlValidator(): (candidateUrl: string) => boolean {
     return createDownloadUrlValidator({
       updateUrl: this.updateUrl,
@@ -431,13 +485,14 @@ export class HotUpdater {
   }
 
   private async runCompatProbe(exePath: string, cwd: string): Promise<void> {
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
       let settled = false;
-      const done = () => {
+      let child: childProcess.ChildProcess | undefined;
+      const finish = (err?: Error) => {
         if (settled) return;
         settled = true;
         clearTimeout(timeout);
-        if (child.pid) {
+        if (child?.pid) {
           try {
             // Windows GPU subprocess locks Chromium cache dirs until the probe exits.
             this.fs.rmSync(path.join(os.tmpdir(), `catcut-ota-probe-${child.pid}`), {
@@ -450,23 +505,41 @@ export class HotUpdater {
             // Best-effort cleanup for probe temp directory.
           }
         }
-        resolve();
+        if (err) reject(err);
+        else resolve();
       };
-      const child = this.spawnImpl(exePath, ["--catcut-verify-ota"], {
-        cwd,
-        windowsHide: true,
-        stdio: "ignore",
-      });
       const timeout = setTimeout(() => {
         try {
-          child.kill();
+          child?.kill();
         } catch {
           // Process may have already exited.
         }
-        done();
+        finish(new Error("Compatibility probe timed out."));
       }, this.verifyOtaTimeoutMs);
-      child.once("exit", done);
-      child.once("error", done);
+      try {
+        child = this.spawnImpl(exePath, ["--catcut-verify-ota"], {
+          cwd,
+          windowsHide: true,
+          stdio: "ignore",
+        });
+      } catch (err) {
+        finish(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
+      child.once("exit", (code, signal) => {
+        if (code === 0 && !signal) {
+          finish();
+        } else {
+          finish(
+            new Error(
+              `Compatibility probe failed (code=${code ?? "null"}, signal=${signal ?? "null"}).`,
+            ),
+          );
+        }
+      });
+      child.once("error", (err) => {
+        finish(err instanceof Error ? err : new Error(String(err)));
+      });
     });
   }
 
@@ -479,7 +552,9 @@ export class HotUpdater {
     try {
       const urlWithBust = new URL(baseUrl);
       urlWithBust.searchParams.set("t", String(Date.now()));
-      const manifest = await this.fetchManifestImpl(urlWithBust.toString(), {
+      const manifestUrl = urlWithBust.toString();
+      const manifest = await this.fetchManifestImpl(manifestUrl, {
+        headers: this.buildRequestHeaders(manifestUrl, backendPort),
         timeoutMs: this.fetchTimeoutMs,
         userAgent: `CatCut-PC/${this.factoryVersion}`,
         validateUrl: this.createUrlValidator(),
@@ -558,7 +633,8 @@ export class HotUpdater {
             emit({ status: "downloading", percent, downloadedBytes, totalBytes });
           },
           {
-            timeoutMs: this.fetchTimeoutMs,
+            headers: this.buildRequestHeaders(installerUrl, backendPort),
+            timeoutMs: this.downloadTimeoutMs,
             userAgent: `CatCut-PC/${this.factoryVersion}`,
             validateUrl,
             fs: this.fs,
@@ -622,7 +698,8 @@ export class HotUpdater {
           emit({ status: "downloading", percent, downloadedBytes, totalBytes });
         },
         {
-          timeoutMs: this.fetchTimeoutMs,
+          headers: this.buildRequestHeaders(bundleUrl, backendPort),
+          timeoutMs: this.downloadTimeoutMs,
           userAgent: `CatCut-PC/${this.factoryVersion}`,
           validateUrl,
           fs: this.fs,
@@ -654,7 +731,15 @@ export class HotUpdater {
         }
       }
 
+      const listResult = (await this.execFileImpl("tar.exe", ["-tf", zipTmpPath])) as
+        | string
+        | { stdout?: string }
+        | undefined;
+      const listing = typeof listResult === "string" ? listResult : listResult?.stdout ?? "";
+      validateArchiveEntries(listing);
+
       await this.execFileImpl("tar.exe", ["-xf", zipTmpPath, "-C", stagingDir]);
+      this.assertNoSymlinks(stagingDir);
 
       if (this.isPackaged) {
         const exePath = path.join(stagingDir, "CatCut.exe");
@@ -667,6 +752,18 @@ export class HotUpdater {
         ) {
           throw new Error("Invalid packaged OTA bundle: CatCut.exe or resources/app.asar is missing.");
         }
+        // Probe inside stagingDir before swapping targetDir or committing state.json.
+        emit({
+          status: "checking_compat",
+          percent: 98,
+          message: "Checking system compatibility...",
+        });
+        await this.runCompatProbe(exePath, stagingDir);
+        emit({
+          status: "checking_compat",
+          percent: 99,
+          message: "Checking system compatibility...",
+        });
       } else {
         const hasIndex = [
           path.join(stagingDir, "index.html"),
@@ -703,24 +800,6 @@ export class HotUpdater {
 
       this.pendingInstallerPath = null;
       this.pendingOtaExePath = this.isPackaged ? path.join(targetDir, "CatCut.exe") : null;
-
-      if (
-        this.isPackaged &&
-        this.pendingOtaExePath &&
-        this.originalFs.existsSync(this.pendingOtaExePath)
-      ) {
-        emit({
-          status: "checking_compat",
-          percent: 98,
-          message: "Checking system compatibility...",
-        });
-        await this.runCompatProbe(this.pendingOtaExePath, targetDir);
-        emit({
-          status: "checking_compat",
-          percent: 99,
-          message: "Checking system compatibility...",
-        });
-      }
 
       this.isUpdating = false;
       emit({ status: "ready", percent: 100, message: "Update ready to install." });
