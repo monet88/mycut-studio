@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
@@ -305,11 +305,16 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
       const msg = err instanceof Error ? err.message : String(err);
       throw new Error(`[phase=${phase}] ${msg}`);
     } finally {
-      const pid = electronApp.process()?.pid;
+      const proc = electronApp.process();
+      const pid = proc?.pid;
       await Promise.race([electronApp.close().catch(() => {}), new Promise((r) => setTimeout(r, 10_000))]);
-      if (pid) {
+      if (pid && proc?.exitCode === null) {
         try {
-          process.kill(pid);
+          if (process.platform === "win32") {
+            execFileSync("taskkill", ["/F", "/T", "/PID", String(pid)], { stdio: "ignore" });
+          } else {
+            process.kill(pid, "SIGKILL");
+          }
         } catch {
           // already exited
         }
