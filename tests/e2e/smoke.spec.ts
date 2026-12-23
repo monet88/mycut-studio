@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type TestInfo } from "@playwright/test";
+import { type ElectronApplication, expect, test, type TestInfo } from "@playwright/test";
 import { PRELOAD_GLOBALS } from "../../src/shared/contracts/ipc/channels";
 import {
   PRELOAD_BRIDGE_MEMBERS,
@@ -16,6 +16,34 @@ const ROOT = path.resolve(__dirname, "../..");
 const RUNTIME_DIR = path.join(ROOT, "out", "runtime");
 const REMOTE_DEBUGGING_PORT = 9223;
 const EXTERNAL_NET_RE = /^(?:https?|wss?):\/\/(?!(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$))/i;
+
+type BlockedExternalRequest = { url: string; method: string; resourceType: string };
+
+async function installExternalNetworkBlocker(electronApp: ElectronApplication): Promise<BlockedExternalRequest[]> {
+  const blocked: BlockedExternalRequest[] = [];
+  await electronApp.context().route(EXTERNAL_NET_RE, async (route) => {
+    const req = route.request();
+    blocked.push({
+      url: req.url(),
+      method: req.method(),
+      resourceType: req.resourceType(),
+    });
+    await route.abort();
+  });
+  return blocked;
+}
+
+function assertNoUnexpectedExternalRequests(blocked: BlockedExternalRequest[]): void {
+  const telemetryOrServiceRequests = blocked.filter((r) =>
+    /telemetry|feedback|catalog|update|manifest|r2\.|workers\.dev|supabase/i.test(r.url),
+  );
+  expect(telemetryOrServiceRequests).toEqual([]);
+
+  const unexpectedExternal = blocked.filter(
+    (r) => !/^https?:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com)\//i.test(r.url),
+  );
+  expect(unexpectedExternal).toEqual([]);
+}
 
 async function attachDiagnostics(
   testInfo: TestInfo,
@@ -54,21 +82,12 @@ test("CatCut Electron smoke: isolated boot, network isolation, preload, API, pro
     prefix: "catcut-e2e-smoke-",
   });
 
-  const blockedExternalRequests: Array<{ url: string; method: string; resourceType: string }> = [];
   const pageErrors: string[] = [];
   let backendPort: number | null = null;
   let closed = false;
 
   try {
-    await electronApp.context().route(EXTERNAL_NET_RE, async (route) => {
-      const req = route.request();
-      blockedExternalRequests.push({
-        url: req.url(),
-        method: req.method(),
-        resourceType: req.resourceType(),
-      });
-      await route.abort();
-    });
+    const blockedExternalRequests = await installExternalNetworkBlocker(electronApp);
 
     const mainWindow = await waitForLoopbackWindow(electronApp, 30_000);
     mainWindow.on("pageerror", (err) => pageErrors.push(err.stack || err.message));
@@ -208,15 +227,8 @@ test("CatCut Electron smoke: isolated boot, network isolation, preload, API, pro
     expect(projectConfig.id).toBe(createdProject!.id);
     expect(projectConfig.name).toBe("Playwright E2E Smoke");
 
-    const telemetryOrServiceRequests = blockedExternalRequests.filter((r) =>
-      /telemetry|feedback|catalog|update|manifest|r2\.|workers\.dev|supabase/i.test(r.url),
-    );
-    expect(telemetryOrServiceRequests).toEqual([]);
-
-    const unexpectedExternal = blockedExternalRequests.filter(
-      (r) => !/^https?:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com)\//i.test(r.url),
-    );
-    expect(unexpectedExternal).toEqual([]);
+    assertNoUnexpectedExternalRequests(blockedExternalRequests);
+    expect(pageErrors).toEqual([]);
 
     const mainLogPath = path.join(userDataDir, "logs", "catcut-main.log");
     if (existsSync(mainLogPath)) {
@@ -225,8 +237,8 @@ test("CatCut Electron smoke: isolated boot, network isolation, preload, API, pro
     }
 
     const closeStart = Date.now();
-    await closeElectronBounded(electronApp, 10_000);
     closed = true;
+    await closeElectronBounded(electronApp, 10_000);
     expect(Date.now() - closeStart).toBeLessThanOrEqual(10_500);
 
     const portReleased = await waitForPortReleased(backendPort, 5_000, 100);
@@ -236,7 +248,7 @@ test("CatCut Electron smoke: isolated boot, network isolation, preload, API, pro
     throw err;
   } finally {
     if (!closed) {
-      await closeElectronBounded(electronApp, 10_000);
+      await closeElectronBounded(electronApp, 10_000, { strict: false });
     }
     cleanupTempDir(tempRoot);
   }
@@ -258,6 +270,7 @@ test("CatCut scaffold root entry (out/main/index.js) boots legacy Dashboard, pre
   let closed = false;
 
   try {
+    const blockedExternalRequests = await installExternalNetworkBlocker(electronApp);
     const mainWindow = await waitForLoopbackWindow(electronApp, 25_000);
     mainWindow.on("pageerror", (err) => pageErrors.push(err.stack || err.message));
     await mainWindow.waitForLoadState("domcontentloaded", { timeout: 30_000 });
@@ -301,15 +314,18 @@ test("CatCut scaffold root entry (out/main/index.js) boots legacy Dashboard, pre
     expect(surface.projectsStatus).toBe(200);
     backendPort = surface.appInfo.port;
 
-    await closeElectronBounded(electronApp, 10_000);
+    assertNoUnexpectedExternalRequests(blockedExternalRequests);
+    expect(pageErrors).toEqual([]);
+
     closed = true;
+    await closeElectronBounded(electronApp, 10_000);
     expect(await waitForPortReleased(backendPort, 5_000, 100)).toBe(true);
   } catch (err) {
     await attachDiagnostics(testInfo, userDataDir, getStdioLogs, pageErrors);
     throw err;
   } finally {
     if (!closed) {
-      await closeElectronBounded(electronApp, 10_000);
+      await closeElectronBounded(electronApp, 10_000, { strict: false });
     }
     cleanupTempDir(tempRoot);
   }

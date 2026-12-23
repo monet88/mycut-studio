@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ProjectSchema } from "../domain/project";
+import { ProjectPatchSchema, ProjectSchema } from "../domain/project";
 
 export const ApiErrorSchema = z.looseObject({
   error: z.string(),
@@ -45,7 +45,7 @@ export const ProjectGetResponseSchema = z.looseObject({
 });
 export type ProjectGetResponse = z.infer<typeof ProjectGetResponseSchema>;
 
-export const ProjectSaveRequestSchema = ProjectSchema.partial();
+export const ProjectSaveRequestSchema = ProjectPatchSchema;
 export type ProjectSaveRequest = z.infer<typeof ProjectSaveRequestSchema>;
 
 export const ProjectSaveResponseSchema = z.looseObject({

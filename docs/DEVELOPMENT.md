@@ -168,7 +168,7 @@ catcut-portable\run-portable.cmd
 
 ## 8. Trước khi commit & chuyển giao Phase 1+
 
-- Chỉ commit source/docs/tests/tools; không commit `out/`, `release/`, `native/bin/`, `.cache/`, `coverage/`, `test-results/`, `playwright-report/`, `catcut-portable/`, `build/`, `.data/`, `*.deob.cjs` hoặc log.
+- Chỉ commit source/docs/tests/tools; không commit `out/`, `release/`, `native/`, `.cache/`, `coverage/`, `test-results/`, `playwright-report/`, `catcut-portable/`, `build/`, `.data/`, `*.deob.cjs` hoặc log.
 - Chạy xác minh đầy đủ trước khi kết thúc thay đổi code: `corepack pnpm typecheck`, `corepack pnpm build`, `corepack pnpm test`, `corepack pnpm test:e2e`.
 - Đảm bảo không sửa nhầm legacy files khi làm việc ở Phase 0 (`git diff main -- src/main/main.cjs src/preload/preload.cjs src/backend/server.cjs catcut-clone extracted tools` rỗng).
 - **Hạng mục chuyển giao Phase 1+ (ngoài scope Phase 0):** tách main/preload sang TypeScript ở Phase 1 và backend ở Phase 2 ([ADR 0005](adr/0005-module-architecture-main-preload-backend.md)); port UI sang React TSX/Vite HMR/i18n ở Phase 3+ ([ADR 0011](adr/0011-ui-architecture-and-reconstruction-strategy.md)); đóng gói NSIS/ASAR fuses/OTA hardening ở Phase 6 ([ADR 0004](adr/0004-build-toolchain-workspace-packaging.md), [ADR 0012](adr/0012-migration-sequence-and-phase-gates.md)). Checklist chi tiết: [TESTING.md](TESTING.md).

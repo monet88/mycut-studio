@@ -1,13 +1,24 @@
 import { z } from "zod";
 
+const exportOptionsFields = {
+  resolution: z.string(),
+  orientation: z.string(),
+  format: z.string(),
+  fps: z.number(),
+  aspectRatio: z.string(),
+};
+
 export const ExportOptionsSchema = z.looseObject({
-  resolution: z.string().default("1080p"),
-  orientation: z.string().default("horizontal"),
-  format: z.string().default("mp4"),
-  fps: z.number().default(30),
-  aspectRatio: z.string().default("Original"),
+  resolution: exportOptionsFields.resolution.default("1080p"),
+  orientation: exportOptionsFields.orientation.default("horizontal"),
+  format: exportOptionsFields.format.default("mp4"),
+  fps: exportOptionsFields.fps.default(30),
+  aspectRatio: exportOptionsFields.aspectRatio.default("Original"),
 });
 export type ExportOptions = z.infer<typeof ExportOptionsSchema>;
+
+export const ExportOptionsPatchSchema = z.looseObject(exportOptionsFields).partial();
+export type ExportOptionsPatch = z.infer<typeof ExportOptionsPatchSchema>;
 
 export const MediaAssetSchema = z.looseObject({
   id: z.string().min(1),
@@ -89,23 +100,48 @@ export const ImportedSubtitleSchema = z.looseObject({
 });
 export type ImportedSubtitle = z.infer<typeof ImportedSubtitleSchema>;
 
-export const TimelineSchema = z.looseObject({
+const timelineBaseFields = {
   id: z.string().optional(),
   name: z.string().optional(),
+};
+
+export const TimelineSchema = z.looseObject({
+  ...timelineBaseFields,
   segments: z.array(SegmentSchema).default([]),
   overlayClips: z.array(OverlayClipSchema).default([]),
   exportOptions: ExportOptionsSchema.optional(),
 });
 export type Timeline = z.infer<typeof TimelineSchema>;
 
-export const ProjectSchema = z.looseObject({
-  id: z.string().min(1),
-  name: z.string().min(1),
+export const TimelinePatchSchema = z.looseObject({
+  ...timelineBaseFields,
+  segments: z.array(SegmentSchema).optional(),
+  overlayClips: z.array(OverlayClipSchema).optional(),
+  exportOptions: ExportOptionsPatchSchema.optional(),
+});
+export type TimelinePatch = z.infer<typeof TimelinePatchSchema>;
+
+const projectOptionalFields = {
   projectDir: z.string().optional(),
   draftsDir: z.string().optional(),
   createdAt: z.string().optional(),
   updatedAt: z.string().optional(),
   lastOpenedAt: z.string().optional(),
+  mediaAssets: z.array(MediaAssetSchema).optional(),
+  importedSubtitles: z.array(ImportedSubtitleSchema).optional(),
+  thumbnailUrl: z.string().optional(),
+  coverComposited: z.boolean().optional(),
+  coverUpdatedAt: z.number().optional(),
+  sizeBytes: z.number().optional(),
+  sizeFormatted: z.string().optional(),
+  allowEmptyTimeline: z.boolean().optional(),
+  schemaVersion: z.number().int().optional(),
+};
+
+export const ProjectSchema = z.looseObject({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  ...projectOptionalFields,
   duration: z.number().default(0),
   orientation: z.string().default("horizontal"),
   resolution: z.string().default("1080p"),
@@ -115,15 +151,23 @@ export const ProjectSchema = z.looseObject({
   audioName: z.string().default(""),
   audioDuration: z.number().default(0),
   customApiKey: z.string().default(""),
-  mediaAssets: z.array(MediaAssetSchema).optional(),
   timelines: z.array(TimelineSchema).optional(),
-  importedSubtitles: z.array(ImportedSubtitleSchema).optional(),
-  thumbnailUrl: z.string().optional(),
-  coverComposited: z.boolean().optional(),
-  coverUpdatedAt: z.number().optional(),
-  sizeBytes: z.number().optional(),
-  sizeFormatted: z.string().optional(),
-  allowEmptyTimeline: z.boolean().optional(),
-  schemaVersion: z.number().int().optional(),
 });
 export type Project = z.infer<typeof ProjectSchema>;
+
+export const ProjectPatchSchema = z.looseObject({
+  id: z.string().min(1).optional(),
+  name: z.string().min(1).optional(),
+  ...projectOptionalFields,
+  duration: z.number().optional(),
+  orientation: z.string().optional(),
+  resolution: z.string().optional(),
+  exportOptions: ExportOptionsPatchSchema.optional(),
+  segments: z.array(SegmentSchema).optional(),
+  overlayClips: z.array(OverlayClipSchema).optional(),
+  audioName: z.string().optional(),
+  audioDuration: z.number().optional(),
+  customApiKey: z.string().optional(),
+  timelines: z.array(TimelinePatchSchema).optional(),
+});
+export type ProjectPatch = z.infer<typeof ProjectPatchSchema>;

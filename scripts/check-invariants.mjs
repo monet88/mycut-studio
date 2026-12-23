@@ -45,18 +45,25 @@ for (const file of walk(path.join(ROOT, "src", "shared", "contracts"))) {
   }
 }
 
-// 3. No private local machine paths or personal proxy domains in tests/** or docs/**
-const PRIVATE_USER_PATH = /[A-Z]:\\Users\\[A-Za-z0-9._-]+/i;
-for (const dir of [path.join(ROOT, "tests"), path.join(ROOT, "docs")]) {
-  for (const file of walk(dir)) {
-    if (!/\.(ts|tsx|js|mjs|cjs|json|md)$/.test(file)) continue;
-    const text = readFileSync(file, "utf8");
-    if (PRIVATE_USER_PATH.test(text)) {
-      errors.push(`${rel(file)} contains a machine-specific user path (C:\\Users\\...).`);
-    }
-    if (/local\.adguard\.org/i.test(text)) {
-      errors.push(`${rel(file)} contains personal machine domain "local.adguard.org".`);
-    }
+// 3. No private local machine paths or personal proxy domains in root *.md, tests/**, or docs/**
+const PRIVATE_USER_PATH =
+  /[A-Z]:(?:\\+|\/)Users(?:\\+|\/)(?!(?:FakeUser|test)(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+/i;
+const rootMarkdownFiles = readdirSync(ROOT, { withFileTypes: true })
+  .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+  .map((entry) => path.join(ROOT, entry.name));
+const filesToScan = [
+  ...rootMarkdownFiles,
+  ...walk(path.join(ROOT, "tests")),
+  ...walk(path.join(ROOT, "docs")),
+];
+for (const file of filesToScan) {
+  if (!/\.(ts|tsx|js|mjs|cjs|json|md)$/.test(file)) continue;
+  const text = readFileSync(file, "utf8");
+  if (PRIVATE_USER_PATH.test(text)) {
+    errors.push(`${rel(file)} contains a machine-specific user path (C:\\Users\\...).`);
+  }
+  if (/local\.adguard\.org/i.test(text)) {
+    errors.push(`${rel(file)} contains personal machine domain "local.adguard.org".`);
   }
 }
 

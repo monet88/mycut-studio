@@ -197,9 +197,22 @@ describe("Shared contracts: http/schemas", () => {
     ).toBe("en");
     expect(SystemPathsResponseSchema.parse({ home: "/home/u", downloads: "/home/u/Downloads" }).home).toBe("/home/u");
     expect(ProjectCreateRequestSchema.parse({ name: "demo" }).name).toBe("demo");
-    expect(ProjectSaveRequestSchema.parse({ allowEmptyTimeline: true, customSaveField: "x" }).allowEmptyTimeline).toBe(
-      true,
-    );
+    expect(ProjectSaveRequestSchema.parse({})).toEqual({});
+    expect(ProjectSaveRequestSchema.parse({ allowEmptyTimeline: true, customSaveField: "x" })).toEqual({
+      allowEmptyTimeline: true,
+      customSaveField: "x",
+    });
+    expect(
+      ProjectSaveRequestSchema.parse({
+        exportOptions: { fps: 60, bitrate: "20M" },
+        timelines: [{ id: "t1", custom: 1 }],
+      }),
+    ).toEqual({
+      exportOptions: { fps: 60, bitrate: "20M" },
+      timelines: [{ id: "t1", custom: 1 }],
+    });
+    expect(() => ProjectSaveRequestSchema.parse({ duration: "10s" })).toThrow();
+    expect(() => ProjectSaveRequestSchema.parse({ exportOptions: { fps: "60" } })).toThrow();
     expect(() => ApiErrorSchema.parse({})).toThrow();
   });
 });

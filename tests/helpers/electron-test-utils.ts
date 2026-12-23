@@ -154,20 +154,53 @@ export async function waitForLoopbackWindow(electronApp: ElectronApplication, ti
   return mainWindow;
 }
 
-export async function closeElectronBounded(electronApp: ElectronApplication, timeoutMs = 10_000): Promise<void> {
+export async function closeElectronBounded(
+  electronApp: ElectronApplication,
+  timeoutMs = 10_000,
+  options: { strict?: boolean } = {},
+): Promise<void> {
+  const strict = options.strict ?? true;
   const proc = electronApp.process();
   const pid = proc?.pid;
-  await Promise.race([electronApp.close().catch(() => {}), new Promise((r) => setTimeout(r, timeoutMs))]);
-  if (pid && proc?.exitCode === null) {
-    try {
-      if (process.platform === "win32") {
-        execFileSync("taskkill", ["/F", "/T", "/PID", String(pid)], { stdio: "ignore" });
-      } else {
-        process.kill(pid, "SIGKILL");
-      }
-    } catch {
-      // already exited
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let closeError: Error | undefined;
+
+  try {
+    const outcome = await Promise.race([
+      electronApp.close().then(
+        () => ({ kind: "closed" as const }),
+        (err: unknown) => ({
+          kind: "error" as const,
+          err: err instanceof Error ? err : new Error(String(err)),
+        }),
+      ),
+      new Promise<{ kind: "timeout" }>((resolve) => {
+        timer = setTimeout(() => resolve({ kind: "timeout" }), timeoutMs);
+      }),
+    ]);
+
+    if (outcome.kind === "timeout") {
+      closeError = new Error(`electronApp.close() timed out after ${timeoutMs}ms`);
+    } else if (outcome.kind === "error") {
+      closeError = outcome.err;
     }
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (pid && proc?.exitCode === null) {
+      try {
+        if (process.platform === "win32") {
+          execFileSync("taskkill", ["/F", "/T", "/PID", String(pid)], { stdio: "ignore" });
+        } else {
+          process.kill(pid, "SIGKILL");
+        }
+      } catch {
+        // already exited
+      }
+    }
+  }
+
+  if (strict && closeError) {
+    throw closeError;
   }
 }
 
