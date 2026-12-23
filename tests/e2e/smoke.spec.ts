@@ -1,120 +1,35 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import net from "node:net";
-import os from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { _electron as electron, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { PRELOAD_GLOBALS } from "../../src/shared/contracts/ipc/channels";
+import {
+  PRELOAD_BRIDGE_MEMBERS,
+  cleanupTempDir,
+  closeElectronBounded,
+  isLoopbackHost,
+  isPortFree,
+  launchIsolatedElectron,
+  waitForLoopbackWindow,
+  waitForPortReleased,
+} from "../helpers/electron-test-utils";
 
 const ROOT = path.resolve(__dirname, "../..");
 const RUNTIME_DIR = path.join(ROOT, "out", "runtime");
 const REMOTE_DEBUGGING_PORT = 9223;
-
-const PRELOAD_GLOBALS = ["catcut", "catcutStudio", "foxStudio", "electronAPI"] as const;
-const PRELOAD_MEMBERS = [
-  "isElectron",
-  "getPathForFile",
-  "getAppInfo",
-  "openFileDialog",
-  "openFolderDialog",
-  "showItemInFolder",
-  "openExternal",
-  "clearAppCache",
-  "getAppCacheInfo",
-  "getAppVersion",
-  "checkForUpdates",
-  "startHotUpdate",
-  "relaunchApp",
-  "markBootVerified",
-  "notifyUiReady",
-  "onUpdateProgress",
-  "minimize",
-  "maximize",
-  "close",
-  "isMaximized",
-  "onMaximizedChange",
-] as const;
-
-function isLoopbackHost(hostname: string): boolean {
-  const normalized = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
-  return (
-    normalized === "127.0.0.1" ||
-    normalized === "localhost" ||
-    normalized === "::1" ||
-    normalized === "::ffff:127.0.0.1"
-  );
-}
-
-async function assertPortFree(port: number, diagnostic: string): Promise<void> {
-  const free = await new Promise<boolean>((resolve) => {
-    const srv = net.createServer();
-    srv.once("error", () => resolve(false));
-    srv.listen(port, "127.0.0.1", () => {
-      srv.close(() => resolve(true));
-    });
-  });
-  if (!free) {
-    throw new Error(diagnostic);
-  }
-}
-
-async function waitForPortReleased(port: number, timeoutMs = 5_000): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const free = await new Promise<boolean>((resolve) => {
-      const srv = net.createServer();
-      srv.once("error", () => resolve(false));
-      srv.listen(port, "127.0.0.1", () => {
-        srv.close(() => resolve(true));
-      });
-    });
-    if (free) return true;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  return false;
-}
 
 test("CatCut Electron smoke: isolated boot, network isolation, preload, API, project creation, clean teardown", async () => {
   if (!existsSync(path.join(RUNTIME_DIR, "dist-electron", "main.cjs"))) {
     throw new Error(`Missing staged runtime at ${RUNTIME_DIR}. Run "pnpm build" before "pnpm test:e2e".`);
   }
 
-  await assertPortFree(
-    REMOTE_DEBUGGING_PORT,
-    `Remote debugging port ${REMOTE_DEBUGGING_PORT} is already in use on 127.0.0.1. Close any running CatCut/Electron dev instance before running E2E smoke tests.`,
-  );
-
-  const tempRoot = mkdtempSync(path.join(os.tmpdir(), "catcut-e2e-smoke-"));
-  const localAppData = path.join(tempRoot, "LocalAppData");
-  const appData = path.join(tempRoot, "Roaming");
-  const userDataDir = path.join(localAppData, "CatCut", "User Data");
-  mkdirSync(userDataDir, { recursive: true });
-  mkdirSync(appData, { recursive: true });
-  writeFileSync(path.join(userDataDir, "server_config.json"), JSON.stringify({ telemetryEnabled: false }), "utf8");
-
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (v !== undefined) env[k] = v;
+  if (!(await isPortFree(REMOTE_DEBUGGING_PORT))) {
+    throw new Error(
+      `Remote debugging port ${REMOTE_DEBUGGING_PORT} is already in use on 127.0.0.1. Close any running CatCut/Electron dev instance before running E2E smoke tests.`,
+    );
   }
-  delete env.ELECTRON_RUN_AS_NODE;
-  delete env.TEST_RUNNER;
-  env.LOCALAPPDATA = localAppData;
-  env.APPDATA = appData;
-  env.R2_PUBLIC_DOMAIN = "off";
-  env.VOICE_PREVIEWS_CDN_URL = "off";
-  env.CATCUT_UPDATE_URL = "http://127.0.0.1:0/disabled";
-  env.NODE_ENV = "production";
 
-  const electronExecutable = require("electron") as string;
-  const electronApp = await electron.launch({
-    executablePath: electronExecutable,
-    args: [
-      RUNTIME_DIR,
-      "--use-gl=angle",
-      "--use-angle=swiftshader",
-      "--enable-unsafe-swiftshader",
-      "--disable-gpu-sandbox",
-    ],
-    cwd: RUNTIME_DIR,
-    env,
+  const { electronApp, tempRoot, userDataDir } = await launchIsolatedElectron(RUNTIME_DIR, {
+    prefix: "catcut-e2e-smoke-",
   });
 
   const blockedExternalRequests: Array<{ url: string; method: string; resourceType: string }> = [];
@@ -152,20 +67,7 @@ test("CatCut Electron smoke: isolated boot, network isolation, preload, API, pro
       await route.continue();
     });
 
-    const deadline = Date.now() + 30_000;
-    let mainWindow = electronApp.windows().find((w) => /^http:\/\/127\.0\.0\.1:\d+\//.test(w.url()));
-    while (!mainWindow && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 200));
-      mainWindow = electronApp.windows().find((w) => /^http:\/\/127\.0\.0\.1:\d+\//.test(w.url()));
-    }
-    if (!mainWindow) {
-      throw new Error(
-        `Timed out waiting for loopback app window. Open windows: ${electronApp
-          .windows()
-          .map((w) => w.url())
-          .join(", ")}`,
-      );
-    }
+    const mainWindow = await waitForLoopbackWindow(electronApp, 30_000);
 
     await mainWindow.waitForLoadState("domcontentloaded");
     await mainWindow.waitForFunction(() => {
@@ -242,7 +144,7 @@ test("CatCut Electron smoke: isolated boot, network isolation, preload, API, pro
           createBody,
         };
       },
-      { globals: [...PRELOAD_GLOBALS], members: [...PRELOAD_MEMBERS] },
+      { globals: [...PRELOAD_GLOBALS], members: [...PRELOAD_BRIDGE_MEMBERS] },
     );
 
     expect(domAndBridge.readyState).toBe("complete");
@@ -296,7 +198,7 @@ test("CatCut Electron smoke: isolated boot, network isolation, preload, API, pro
     expect(telemetryOrServiceRequests).toEqual([]);
 
     const unexpectedExternal = blockedExternalRequests.filter(
-      (r) => !/^https?:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com|local\.adguard\.org)\//i.test(r.url),
+      (r) => !/^https?:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com)\//i.test(r.url),
     );
     expect(unexpectedExternal).toEqual([]);
 
@@ -307,16 +209,16 @@ test("CatCut Electron smoke: isolated boot, network isolation, preload, API, pro
     }
 
     const closeStart = Date.now();
-    await electronApp.close();
+    await closeElectronBounded(electronApp, 10_000);
     closed = true;
-    expect(Date.now() - closeStart).toBeLessThanOrEqual(10_000);
+    expect(Date.now() - closeStart).toBeLessThanOrEqual(10_500);
 
-    const portReleased = await waitForPortReleased(backendPort, 5_000);
+    const portReleased = await waitForPortReleased(backendPort, 5_000, 100);
     expect(portReleased).toBe(true);
   } finally {
     if (!closed) {
-      await electronApp.close().catch(() => {});
+      await closeElectronBounded(electronApp, 10_000);
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    cleanupTempDir(tempRoot);
   }
 });

@@ -1,9 +1,10 @@
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { killProcessTree, waitForPortReleased } from "./electron-test-utils";
 
 const ROOT = path.resolve(__dirname, "../..");
 const RUNTIME_DIR = path.join(ROOT, "out", "runtime");
@@ -43,39 +44,11 @@ async function getFreeLoopbackPort(): Promise<number> {
   });
 }
 
-async function waitForPortReleased(port: number, timeoutMs = 5000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const free = await new Promise<boolean>((resolve) => {
-      const srv = net.createServer();
-      srv.once("error", () => resolve(false));
-      srv.listen(port, "127.0.0.1", () => {
-        srv.close(() => resolve(true));
-      });
-    });
-    if (free) return;
-    await new Promise((r) => setTimeout(r, 50));
-  }
-}
-
-async function killProcessTree(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null) return;
-  if (process.platform === "win32" && child.pid) {
-    spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-  } else {
-    child.kill("SIGKILL");
-  }
-  await new Promise<void>((resolve) => {
-    if (child.exitCode !== null) return resolve();
-    const timer = setTimeout(resolve, 3000);
-    child.once("exit", () => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
-}
-
 export async function startLegacyBackend(): Promise<LegacyBackendHandle> {
+  const stagedServer = path.join(RUNTIME_DIR, "dist-server", "server.cjs");
+  if (!existsSync(stagedServer)) {
+    throw new Error(`Missing staged backend at ${stagedServer}. Run "pnpm build" first.`);
+  }
   const tempRoot = mkdtempSync(path.join(os.tmpdir(), "catcut-legacy-harness-"));
   const localAppData = path.join(tempRoot, "LocalAppData");
   const appData = path.join(tempRoot, "Roaming");
@@ -115,7 +88,7 @@ export async function startLegacyBackend(): Promise<LegacyBackendHandle> {
   delete env.TEST_RUNNER;
   delete env.ELECTRON_RUN_AS_NODE;
 
-  const child = spawn(process.execPath, [path.join(ROOT, "src", "backend", "server.cjs")], {
+  const child = spawn(process.execPath, [stagedServer], {
     cwd: RUNTIME_DIR,
     env,
     stdio: ["ignore", "pipe", "pipe"],
