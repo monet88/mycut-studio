@@ -1,8 +1,15 @@
 import { CATCUT_IPC_CHANNELS } from "../../shared/contracts";
+import { isTrustedOrigin } from "../ipc/origin-guard";
 import { APP_NAME } from "../paths";
 import { attachNavigationGuards } from "./security";
 import { decideKeyboardShortcutAction } from "./shortcuts";
 import { computeWindowLayout } from "./sizing";
+
+const NET_ERR_ABORTED = -3;
+const WM_INITMENUPOPUP = 278;
+const WM_NCRBUTTONDOWN = 164;
+const WM_NCRBUTTONUP = 165;
+const WM_POPUPSYSTEMMENU = 787;
 
 export interface CreateMainWindowDeps {
   BrowserWindow: typeof Electron.BrowserWindow;
@@ -85,7 +92,7 @@ export function createMainWindow(deps: CreateMainWindowDeps): Electron.BrowserWi
       .executeJavaScript("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
       .catch(() => {})
       .finally(() => {
-        setTimeout(revealWindow, 50);
+        setTimeout(revealWindow, 50).unref?.();
       });
   };
   win.webContents.on("did-finish-load", onDidFinishLoad);
@@ -134,7 +141,7 @@ export function createMainWindow(deps: CreateMainWindowDeps): Electron.BrowserWi
         if (!isQuitting() && !win.isDestroyed()) {
           win.webContents.reload();
         }
-      }, 350);
+      }, 350).unref?.();
     }
   });
 
@@ -151,17 +158,17 @@ export function createMainWindow(deps: CreateMainWindowDeps): Electron.BrowserWi
     if (
       isMainFrame &&
       !isQuitting() &&
-      errorCode !== -3 &&
+      errorCode !== NET_ERR_ABORTED &&
       validatedURL &&
       trustedOrigin &&
-      validatedURL.startsWith(trustedOrigin)
+      isTrustedOrigin(validatedURL, trustedOrigin)
     ) {
       logger.log(`did-fail-load (${errorCode}) for ${validatedURL}, retrying...`);
       setTimeout(() => {
         if (!isQuitting() && !win.isDestroyed()) {
           win.loadURL(validatedURL).catch(() => {});
         }
-      }, 700);
+      }, 700).unref?.();
     }
   });
 
@@ -174,10 +181,10 @@ export function createMainWindow(deps: CreateMainWindowDeps): Electron.BrowserWi
         // Ignore Win32 focus reset errors on destroyed windows.
       }
     };
-    win.hookWindowMessage(278, resetSystemMenuFocus);
-    win.hookWindowMessage(164, resetSystemMenuFocus);
-    win.hookWindowMessage(165, resetSystemMenuFocus);
-    win.hookWindowMessage(787, resetSystemMenuFocus);
+    win.hookWindowMessage(WM_INITMENUPOPUP, resetSystemMenuFocus);
+    win.hookWindowMessage(WM_NCRBUTTONDOWN, resetSystemMenuFocus);
+    win.hookWindowMessage(WM_NCRBUTTONUP, resetSystemMenuFocus);
+    win.hookWindowMessage(WM_POPUPSYSTEMMENU, resetSystemMenuFocus);
   }
 
   win.webContents.on("before-input-event", (event, input) => {

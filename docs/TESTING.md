@@ -69,7 +69,7 @@ Khi cần kiểm tra tương tác trực tiếp bằng `corepack pnpm dev` (ho�
 | Sửa gì | Cần kiểm tra tối thiểu |
 | --- | --- |
 | `src/main/main.cjs`, `src/preload/preload.cjs`, `src/backend/server.cjs` | `corepack pnpm typecheck`, `corepack pnpm build`, `corepack pnpm test`, `corepack pnpm test:e2e`. |
-| `src/{main,preload,renderer,shared}/*.ts(x)` | `corepack pnpm typecheck`, `corepack pnpm test`. |
+| `src/{main,preload,renderer,shared}/*.ts(x)` | `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test`, `pnpm test:e2e` (và `pnpm run verify:packaged` nếu chạm đóng gói/main/preload/resources). |
 | `catcut-clone/dist/assets/*` | `corepack pnpm build`, `corepack pnpm test:e2e`, kiểm tra Console không lỗi cú pháp/runtime. |
 | Project schema / contracts | `corepack pnpm test` (`tests/contracts/`, `tests/integration/project-persistence.test.ts`). |
 | `native-assets.manifest.json`, `scripts/native-fetch.mjs` | `corepack pnpm native:fetch`, `corepack pnpm test` (`tests/native/`). |
@@ -77,7 +77,7 @@ Khi cần kiểm tra tương tác trực tiếp bằng `corepack pnpm dev` (ho�
 
 ## 5. Dọn dữ liệu test
 
-- Dữ liệu dev Phase 0 nằm trong `.cache/dev-data` (hoặc `CATCUT_DATA_ROOT`); dữ liệu E2E nằm trong thư mục tạm `os.tmpdir()/catcut-e2e-smoke-*` và được dọn sau khi test đóng.
+- Dữ liệu dev nằm trong `.cache/dev-data` (hoặc `CATCUT_DATA_ROOT`); dữ liệu E2E nằm trong thư mục tạm `os.tmpdir()/catcut-e2e-smoke-*` / `catcut-packaged-e2e-*` và được dọn sau khi test đóng.
 - Không xoá `%LOCALAPPDATA%\CatCut` thật nếu chưa chủ đích — đó là dữ liệu bản cài người dùng.
 - Không kill tiến trình theo tên `CatCut.exe` chung chung; xác định đúng PID/đường dẫn executable của phiên test.
 

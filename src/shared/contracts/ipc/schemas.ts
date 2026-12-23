@@ -83,9 +83,18 @@ export const OpenFolderOptionsSchema = z.looseObject({
 });
 export type OpenFolderOptions = z.infer<typeof OpenFolderOptionsSchema>;
 
-export const OpenFilesArgsSchema = OpenFilesOptionsSchema.optional();
+export const HotUpdaterStateSchema = z.looseObject({
+  activeVersion: z.string().nullable().default(null),
+  previousStableVersion: z.string().nullable().default(null),
+  verified: z.boolean().default(true),
+  bootAttempts: z.number().int().min(0).default(0),
+  lastCheckedAt: z.string().optional(),
+});
+export type HotUpdaterState = z.infer<typeof HotUpdaterStateSchema>;
+
+export const OpenFilesArgsSchema = OpenFilesOptionsSchema.nullish();
 export const OpenFilesResultSchema = z.array(z.string());
-export const OpenFolderArgsSchema = OpenFolderOptionsSchema.optional();
+export const OpenFolderArgsSchema = OpenFolderOptionsSchema.nullish();
 export const OpenFolderResultSchema = z.string().nullable();
 export const ShowInFolderPathSchema = z.string();
 export const OpenExternalUrlSchema = z.string().regex(/^https?:\/\//i, "Only http/https URLs are allowed");

@@ -48,6 +48,7 @@ export interface RegisterIpcHandlersDeps<TWindow extends MainWindowIpcLike = Mai
   };
   fs?: AppIpcFsLike;
   env?: NodeJS.ProcessEnv;
+  onFolderApproved?: (resolvedDir: string) => void;
 }
 
 export function registerIpcHandlers<TWindow extends MainWindowIpcLike = MainWindowIpcLike>(

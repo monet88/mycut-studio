@@ -246,8 +246,11 @@ describe("IPC handlers", () => {
     expect(h.updater.relaunchApp).toHaveBeenCalledTimes(1);
   });
 
-  it("validates open-files and open-folder with loose Zod schemas and updates __catcutApprovedExportDirs", async () => {
-    const h = createHarness();
+  it("validates open-files and open-folder with loose nullish Zod schemas and calls onFolderApproved", async () => {
+    const approvedFolders: string[] = [];
+    const h = createHarness({
+      onFolderApproved: (resolvedDir) => approvedFolders.push(resolvedDir),
+    });
 
     const files = await h.handles.get("catcut:open-files")!(TRUSTED_EVENT, null);
     expect(files).toEqual([path.join(h.userDataDir, "clip.mp4")]);
@@ -279,8 +282,7 @@ describe("IPC handlers", () => {
       extraFlag: true,
     });
     expect(selected).toBe(exportDir);
-    const approved = (globalThis as { __catcutApprovedExportDirs?: Set<string> }).__catcutApprovedExportDirs;
-    expect(approved?.has(path.resolve(exportDir))).toBe(true);
+    expect(approvedFolders).toEqual([path.resolve(exportDir)]);
 
     h.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
     expect(await h.handles.get("fox:open-folder")!(TRUSTED_EVENT, undefined)).toBeNull();

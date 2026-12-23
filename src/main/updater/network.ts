@@ -3,7 +3,7 @@ import nodeFs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import path from "node:path";
-import type { UpdateManifest } from "../../shared/contracts";
+import { UpdateManifestSchema, type UpdateManifest } from "../../shared/contracts";
 
 const MAX_REDIRECTS = 5;
 const REDIRECT_STATUS_CODES = new Set([301, 302, 307, 308]);
@@ -76,7 +76,6 @@ export interface DownloadUrlValidatorOptions {
   updateUrl: string | null;
   isPackaged: boolean;
   env?: NodeJS.ProcessEnv;
-  allowedHosts?: readonly string[];
 }
 
 export function createDownloadUrlValidator(
@@ -84,6 +83,7 @@ export function createDownloadUrlValidator(
 ): (candidateUrl: string) => boolean {
   const env = options.env ?? process.env;
   const localTestMode = !options.isPackaged && env.CATCUT_LOCAL_TEST_UPDATE === "1";
+  const trustedOrigins = new Set<string>();
   const trustedHosts = new Set<string>();
 
   if (options.updateUrl) {
@@ -93,10 +93,10 @@ export function createDownloadUrlValidator(
         parsed.protocol === "https:" ||
         (!options.isPackaged && parsed.protocol === "http:" && isLoopbackHost(parsed.hostname))
       ) {
-        trustedHosts.add(normalizeHostname(parsed.hostname));
+        trustedOrigins.add(parsed.origin.toLowerCase());
       }
     } catch {
-      // Ignore malformed updateUrl; trustedHosts remains empty unless explicitly supplied.
+      // Ignore malformed updateUrl; trustedOrigins remains empty unless explicitly configured.
     }
   }
 
@@ -104,11 +104,11 @@ export function createDownloadUrlValidator(
     .split(",")
     .map((entry) => entry.trim())
     .filter(Boolean);
-  for (const host of [...extraHosts, ...(options.allowedHosts ?? [])]) {
+  for (const host of extraHosts) {
     trustedHosts.add(normalizeHostname(host));
   }
 
-  if (trustedHosts.size === 0 && !localTestMode) {
+  if (trustedOrigins.size === 0 && trustedHosts.size === 0 && !localTestMode) {
     return () => false;
   }
 
@@ -121,15 +121,17 @@ export function createDownloadUrlValidator(
       return false;
     }
 
+    const origin = parsed.origin.toLowerCase();
     const host = normalizeHostname(parsed.hostname);
+    const matchesTrusted = trustedOrigins.has(origin) || trustedHosts.has(host);
     if (options.isPackaged) {
-      return parsed.protocol === "https:" && trustedHosts.has(host);
+      return parsed.protocol === "https:" && matchesTrusted;
     }
     if (parsed.protocol === "https:") {
-      return trustedHosts.has(host) || (localTestMode && isLoopbackHost(host));
+      return matchesTrusted || (localTestMode && isLoopbackHost(host));
     }
     if (parsed.protocol === "http:") {
-      return isLoopbackHost(host) && (trustedHosts.has(host) || localTestMode);
+      return isLoopbackHost(host) && (matchesTrusted || localTestMode);
     }
     return false;
   };
@@ -236,7 +238,7 @@ export function fetchManifestJson(
         });
         res.on("end", () => {
           try {
-            resolve(JSON.parse(body) as UpdateManifest);
+            resolve(UpdateManifestSchema.parse(JSON.parse(body)));
           } catch (err) {
             reject(err);
           }

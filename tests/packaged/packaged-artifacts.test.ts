@@ -103,6 +103,17 @@ describe("Packaged Windows artifacts (ADR 0004)", () => {
       expect(readFileSync(path.join(RESOURCES_DIR, "server", "data", dat))).toEqual(src);
     }
     expect(existsSync(path.join(RESOURCES_DIR, "scripts", "render_overlay_clip.py"))).toBe(true);
+
+    const findPyCache = (dir: string, out: string[] = []): string[] => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.name === "__pycache__" || entry.name.endsWith(".pyc")) out.push(full);
+        else if (entry.isDirectory()) findPyCache(full, out);
+      }
+      return out;
+    };
+    expect(findPyCache(path.join(RESOURCES_DIR, "server"))).toEqual([]);
+    expect(findPyCache(path.join(RESOURCES_DIR, "scripts"))).toEqual([]);
   });
 
   it("blocks ELECTRON_RUN_AS_NODE=1 and runs --catcut-verify-ota cleanly", async () => {

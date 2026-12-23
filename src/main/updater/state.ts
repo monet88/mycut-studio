@@ -1,17 +1,12 @@
 import nodeFs from "node:fs";
+import { HotUpdaterStateSchema, type HotUpdaterState } from "../../shared/contracts";
+
+export type { HotUpdaterState };
 
 export interface UpdaterLogger {
   log: (...args: unknown[]) => void;
   warn: (...args: unknown[]) => void;
   error: (...args: unknown[]) => void;
-}
-
-export interface HotUpdaterState {
-  activeVersion: string | null;
-  previousStableVersion: string | null;
-  verified: boolean;
-  bootAttempts: number;
-  lastCheckedAt?: string;
 }
 
 export function readUpdaterState(
@@ -21,14 +16,12 @@ export function readUpdaterState(
 ): HotUpdaterState {
   try {
     if (fs.existsSync(stateFilePath)) {
-      const parsed = JSON.parse(fs.readFileSync(stateFilePath, "utf-8")) as Partial<HotUpdaterState>;
-      return {
-        activeVersion: parsed.activeVersion ?? null,
-        previousStableVersion: parsed.previousStableVersion ?? null,
-        verified: parsed.verified ?? true,
-        bootAttempts: parsed.bootAttempts ?? 0,
-        lastCheckedAt: parsed.lastCheckedAt,
-      };
+      const raw: unknown = JSON.parse(fs.readFileSync(stateFilePath, "utf-8"));
+      const parsed = HotUpdaterStateSchema.safeParse(raw);
+      if (parsed.success) {
+        return parsed.data;
+      }
+      logger.error("[HotUpdater] Invalid state.json schema:", parsed.error);
     }
   } catch (err) {
     logger.error("[HotUpdater] Failed to read state.json:", err);

@@ -84,11 +84,11 @@ Cổng backend là cổng trống đầu tiên trong dải `6500..6599` (bản g
 
 ### Sửa main, preload hoặc backend
 
-1. Sửa file trong `src/`.
-2. Đóng cửa sổ clone đang chạy (cùng data root sẽ bị single-instance lock giữ).
-3. Chạy lại `catcut-clone\run.cmd`; launcher tự copy sang `dist-electron/` và `dist-server/` trước khi khởi động.
+1. Sửa module TypeScript trong `src/main/`, `src/preload/`, hoặc `src/shared/contracts/ipc/`. (Backend hiện vẫn là `src/backend/server.cjs` cho đến Phase 2.)
+2. Đóng cửa sổ CatCut đang chạy (cùng data root sẽ bị single-instance lock giữ).
+3. Chạy `pnpm build && pnpm dev` (hoặc `pnpm dev` nếu chỉ đổi tài nguyên được stage).
 
-Không cần build bước nào khác cho dev. Nếu muốn chạy backend riêng để debug, xem biến `CATCUT_SERVER_MODE=inprocess` trong `src/main/main.cjs`; mặc định utility process giúp cô lập crash và có log `[server]` trong log main.
+Nếu cần chạy backend trong cùng tiến trình để debug, đặt `CATCUT_SERVER_MODE=inprocess` (chỉ có hiệu lực ở chế độ unpackaged); mặc định `utilityProcess` cô lập crash và ghi log `[server]` vào log main. Launcher rollback legacy là `catcut-clone\run.cmd` (chạy bản `src/main/main.cjs` / `src/preload/preload.cjs` giữ nguyên).
 
 ### Sửa tài liệu/script
 
@@ -122,23 +122,10 @@ Quy ước hiện có: JSON thành công trả object trực tiếp; lỗi trả
 
 ### 5.2 Thêm IPC channel
 
-1. Trong `src/main/main.cjs`, thêm handler trong `it()` (hoặc hàm khởi tạo IPC hiện có). Luôn kiểm tra nguồn bằng `I(event)` trước khi làm việc:
-
-```js
-t["ipcMain"]["handle"]("catcut:example-ping", (event, payload) => {
-  I(event);
-  return { ok: true, value: String(payload?.["value"] || "") };
-});
-```
-
-2. Trong `src/preload/preload.cjs`, thêm method vào object `r`:
-
-```js
-examplePing: (payload) => e.ipcRenderer.invoke("catcut:example-ping", payload),
-```
-
-3. Trong UI gọi `await window.catcut.examplePing({ value: "x" })` (hoặc `window.electronAPI.examplePing`). Restart app sau khi sửa main/preload.
-4. Kênh một chiều dùng `ipcRenderer.send` + `ipcMain.on`; kênh main → renderer dùng `window.webContents.send` và preload đăng ký listener trả về hàm unsubscribe. Xem bảng đầy đủ ở [contracts/ipc.md](contracts/ipc.md).
+1. Định nghĩa tên kênh trong `src/shared/contracts/ipc/channels.ts`, schema Zod trong `src/shared/contracts/ipc/schemas.ts`, và kiểu method trong `src/shared/contracts/ipc/bridge.ts`.
+2. Đăng ký handler trong `src/main/ipc/handlers/{app,window,update}.ts`, gọi `assertTrustedIpcSender(event, getTrustedOrigin())` đầu tiên và parse tham số qua Zod.
+3. Thêm method gọi `ipcRenderer.invoke` / `send` / `on` trong `src/preload/api/` và nối vào `src/preload/bridge.ts`.
+4. Cập nhật [contracts/ipc.md](contracts/ipc.md) cùng `tests/main/ipc-handlers.test.ts` / `tests/preload/preload-bridge.test.ts`, rồi chạy `pnpm verify`.
 
 ### 5.3 Thêm field vào project hoặc timeline
 
@@ -154,16 +141,24 @@ examplePing: (payload) => e.ipcRenderer.invoke("catcut:example-ping", payload),
 - Nếu cần hàm main mới, làm theo mục 5.2; không gọi Node API trực tiếp từ renderer vì `nodeIntegration` đang tắt và `contextIsolation` bật.
 - Giữ phong cách hiện có: React JSX đã compiled thành `jsx(...)`, Tailwind class inline, icon SVG inline, text qua hàm dịch. Có thể sửa trực tiếp bundle đã format; không có bước biên dịch lại từ JSX.
 
-## 6. Đóng gói portable
+## 6. Đóng gói Windows (electron-builder & rollback legacy)
+
+```powershell
+pnpm run package
+pnpm run verify:packaged
+```
+
+- `pnpm run package` (`electron-builder.yml` + `scripts/package-win.mjs`) build `release/win-unpacked/CatCut.exe` và `release/CatCut-1.0.3-win.zip` với zero `node_modules` trong `resources/app.asar`, đầy đủ `resources/{bin,server,scripts}` (bỏ qua `__pycache__`/`.pyc`), ASAR integrity resource và 7 fuse theo [ADR 0004](adr/0004-build-toolchain-workspace-packaging.md). `release/` đã gitignore.
+- `pnpm run verify:packaged` chạy nối tiếp `package`, `test:packaged` (kiểm tra fuse wire, ASAR, `extraResources`, chặn `ELECTRON_RUN_AS_NODE=1`) và `test:e2e:packaged` (Playwright smoke `CatCut.exe`).
+
+**Rollback legacy (`catcut-portable/`):**
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-portable.ps1
 catcut-portable\run-portable.cmd
 ```
 
-- Script tạo lại `build/app/` từ `src/`, `catcut-clone/dist`, `package.json`, `extracted/backend/data/*.dat`; đóng gói thành `build/app.asar`; ghi đè `catcut-portable/resources/app.asar`.
-- Bản portable dùng Electron 45.5.0 chung đổi tên `CatCut.exe`. Không dùng `CatCut.exe` của bản cài gốc vì executable đó ghim integrity hash của header asar cũ và sẽ crash ngay khi asar thay đổi (xem [ADR 0002](adr/0002-electron-runtime-and-asar.md)).
-- `catcut-portable/` là output lớn, đã gitignore; máy khác muốn dựng portable cần copy bản Electron chung vào `catcut-clone/runtime`, chạy `build-portable.ps1` sau khi chuẩn bị `catcut-portable` với đủ native resources. Trên workspace này bản portable đã sẵn sàng.
+Script legacy dựng `build/app.asar` và ghi đè `catcut-portable/resources/app.asar` bằng Electron 45.5.0 chung đổi tên `CatCut.exe` (không copy đè asar lên executable bản cài gốc đã ghim hash; xem [ADR 0002](adr/0002-electron-runtime-and-asar.md)).
 
 ## 7. Bẫy thường gặp
 

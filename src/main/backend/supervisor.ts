@@ -120,7 +120,7 @@ export class BackendSupervisor {
     const { backendEntry, mode, logger } = this.options;
     if (!this.fs.existsSync(backendEntry)) {
       throw new Error(
-        `Backend entry not found: ${backendEntry}\nPlease run "npm run build" before starting Electron.`,
+        `Backend entry not found: ${backendEntry}\nPlease run "pnpm build" before starting Electron.`,
       );
     }
 

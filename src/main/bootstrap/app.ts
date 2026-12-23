@@ -54,19 +54,20 @@ export async function startCatCutMain(): Promise<void> {
     homeDir: app.getPath("home"),
     appDataDir: app.getPath("appData"),
   });
-  ensureCatCutDataDirs(paths);
 
   if (earlyProbe) {
     await runEarlyProbe(earlyProbe, { app });
     return;
   }
 
+  ensureCatCutDataDirs(paths);
   app.setPath("userData", paths.userDataDir);
 
   let mainWindow: Electron.BrowserWindow | null = null;
   let trustedOrigin: string | null = null;
   let backendPort = 0;
   let isQuitting = false;
+  let startupComplete = false;
   let logger: MainLogger | null = null;
   let supervisor: BackendSupervisor | null = null;
   const sessionToken = generateSessionToken();
@@ -140,8 +141,9 @@ export async function startCatCutMain(): Promise<void> {
   logger = createMainLogger({ userDataDir: paths.userDataDir, isPackaged: app.isPackaged });
 
   const devUrl = app.isPackaged ? "" : (process.env.CATCUT_DEV_URL || "").trim();
+  const serverMode = resolveServerMode(app.isPackaged);
   const activeSupervisor = new BackendSupervisor({
-    mode: resolveServerMode(app.isPackaged),
+    mode: serverMode,
     backendEntry: paths.backendEntry,
     userDataDir: paths.userDataDir,
     resourcesDir: paths.resourcesDir,
@@ -151,9 +153,12 @@ export async function startCatCutMain(): Promise<void> {
     sessionToken,
     logger,
     onUnexpectedExit: (message) => {
-      if (isQuitting) return;
+      // During startup, waitForReady rejects into catch so only one Launch Error modal appears.
+      if (isQuitting || !startupComplete) return;
       logger?.log(message);
       dialog.showErrorBox(`${APP_NAME} - Server Error`, message);
+      shutdown();
+      app.quit();
     },
   });
   supervisor = activeSupervisor;
@@ -174,6 +179,14 @@ export async function startCatCutMain(): Promise<void> {
     factoryVersion,
     updater,
     logger,
+    onFolderApproved:
+      serverMode === "inprocess"
+        ? (selectedDir) => {
+            const g = globalThis as { __catcutApprovedExportDirs?: Set<string> };
+            g.__catcutApprovedExportDirs ||= new Set();
+            g.__catcutApprovedExportDirs.add(selectedDir);
+          }
+        : undefined,
   });
 
   if (app.isPackaged) {
@@ -245,6 +258,7 @@ export async function startCatCutMain(): Promise<void> {
 
     if (isQuitting || createdWindow.isDestroyed()) return;
 
+    startupComplete = true;
     logger.logPerf("boot_ui_loaded", `ms=${Date.now() - bootStartMs}`);
     if (!createdWindow.isVisible()) {
       if (!createdWindow.isMaximized()) createdWindow.maximize();

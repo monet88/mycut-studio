@@ -127,10 +127,7 @@ export interface RegisterAppHandlersDeps<TWindow extends AppIpcWindowLike = AppI
   };
   fs?: AppIpcFsLike;
   env?: NodeJS.ProcessEnv;
-}
-
-interface GlobalWithApprovedDirs {
-  __catcutApprovedExportDirs?: Set<string>;
+  onFolderApproved?: (resolvedDir: string) => void;
 }
 
 function getDirectorySize(dirPath: string, fs: AppIpcFsLike): number {
@@ -179,7 +176,7 @@ export function registerAppIpcHandlers<TWindow extends AppIpcWindowLike = AppIpc
 
   const openFiles = async (event: IpcSenderEventLike, rawOptions?: unknown): Promise<string[]> => {
     assertTrustedIpcSender(event, getTrustedOrigin());
-    const options = OpenFilesArgsSchema.parse(rawOptions === null ? undefined : rawOptions);
+    const options = OpenFilesArgsSchema.parse(rawOptions);
     const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
     const dialogOptions: OpenDialogOptionsLike = {
       title: options?.title,
@@ -196,7 +193,7 @@ export function registerAppIpcHandlers<TWindow extends AppIpcWindowLike = AppIpc
 
   const openFolder = async (event: IpcSenderEventLike, rawOptions?: unknown): Promise<string | null> => {
     assertTrustedIpcSender(event, getTrustedOrigin());
-    const options = OpenFolderArgsSchema.parse(rawOptions === null ? undefined : rawOptions);
+    const options = OpenFolderArgsSchema.parse(rawOptions);
     const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
 
     let defaultPath: string;
@@ -233,10 +230,7 @@ export function registerAppIpcHandlers<TWindow extends AppIpcWindowLike = AppIpc
 
     if (!result.canceled && result.filePaths[0]) {
       const selected = path.resolve(result.filePaths[0]);
-      // Keep inprocess compatibility until Phase 2 replaces global export-dir allowlisting.
-      const g = globalThis as GlobalWithApprovedDirs;
-      g.__catcutApprovedExportDirs ||= new Set();
-      g.__catcutApprovedExportDirs.add(selected);
+      deps.onFolderApproved?.(selected);
       return result.filePaths[0];
     }
     return null;

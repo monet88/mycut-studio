@@ -5,7 +5,6 @@ import path from "node:path";
 import { promisify } from "node:util";
 import {
   UPDATE_IPC_CHANNELS,
-  UpdateManifestSchema,
   type HotUpdateResult,
   type UpdateCheckResult,
   type UpdateManifest,
@@ -76,7 +75,6 @@ export interface HotUpdaterOptions {
   electronApp?: ElectronAppLike;
   getAllWindows?: () => UpdaterWindowLike[];
   shellOpenPath?: (targetPath: string) => Promise<string>;
-  allowedHosts?: readonly string[];
   cleanupDelayMs?: number;
   verifyOtaTimeoutMs?: number;
   fetchTimeoutMs?: number;
@@ -103,7 +101,6 @@ export class HotUpdater {
   private readonly electronApp?: ElectronAppLike;
   private readonly getAllWindowsImpl?: () => UpdaterWindowLike[];
   private readonly shellOpenPathImpl?: (targetPath: string) => Promise<string>;
-  private readonly allowedHosts?: readonly string[];
   private readonly cleanupDelayMs: number;
   private readonly verifyOtaTimeoutMs: number;
   private readonly fetchTimeoutMs: number;
@@ -135,7 +132,6 @@ export class HotUpdater {
     this.electronApp = options.electronApp;
     this.getAllWindowsImpl = options.getAllWindows;
     this.shellOpenPathImpl = options.shellOpenPath;
-    this.allowedHosts = options.allowedHosts;
     this.cleanupDelayMs = options.cleanupDelayMs ?? 3500;
     this.verifyOtaTimeoutMs = options.verifyOtaTimeoutMs ?? 25_000;
     this.fetchTimeoutMs = options.fetchTimeoutMs ?? 8000;
@@ -207,6 +203,7 @@ export class HotUpdater {
     const state = this.readState();
     if (
       state.activeVersion &&
+      isValidSemver(state.activeVersion) &&
       this.compareSemver(state.activeVersion, this.factoryVersion) > 0 &&
       this.isValidReleaseDir(state.activeVersion)
     ) {
@@ -219,6 +216,7 @@ export class HotUpdater {
           ? state.previousStableVersion
           : null;
         this.writeState({
+          ...state,
           activeVersion: fallbackVersion,
           previousStableVersion: null,
           verified: true,
@@ -261,6 +259,7 @@ export class HotUpdater {
             `[HotUpdater] Packaged release Apps\\${this.factoryVersion} failed boot verification twice. Rolling back to ${previousVersion}!`,
           );
           this.writeState({
+            ...state,
             activeVersion: previousVersion,
             previousStableVersion: null,
             verified: true,
@@ -297,6 +296,7 @@ export class HotUpdater {
     if (this.isPackaged) {
       if (state.activeVersion !== this.factoryVersion || !state.verified || state.bootAttempts !== 0) {
         this.writeState({
+          ...state,
           activeVersion: this.factoryVersion,
           previousStableVersion: state.previousStableVersion ?? null,
           verified: true,
@@ -411,7 +411,6 @@ export class HotUpdater {
       updateUrl: this.updateUrl,
       isPackaged: this.isPackaged,
       env: this.env,
-      allowedHosts: this.allowedHosts,
     });
   }
 
@@ -478,16 +477,16 @@ export class HotUpdater {
     }
 
     try {
-      const requestUrl = `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
-      const raw = await this.fetchManifestImpl(requestUrl, {
+      const urlWithBust = new URL(baseUrl);
+      urlWithBust.searchParams.set("t", String(Date.now()));
+      const manifest = await this.fetchManifestImpl(urlWithBust.toString(), {
         timeoutMs: this.fetchTimeoutMs,
         userAgent: `CatCut-PC/${this.factoryVersion}`,
         validateUrl: this.createUrlValidator(),
       });
-      const manifest = UpdateManifestSchema.parse(raw);
-      this.latestManifest = manifest;
 
       const hasUpdate = this.compareSemver(manifest.version, currentVersion) > 0;
+      this.latestManifest = hasUpdate ? manifest : null;
       const requiresFullInstaller =
         this.compareSemver(manifest.minAppVersion || "0.0.0", this.factoryVersion) > 0;
 
@@ -694,6 +693,7 @@ export class HotUpdater {
           ? state.activeVersion
           : null;
       this.writeState({
+        ...state,
         activeVersion: version,
         previousStableVersion,
         verified: false,

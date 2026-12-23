@@ -403,7 +403,8 @@ describe("HotUpdater", () => {
       isPackaged: false,
       env: { CATCUT_UPDATE_ALLOWED_HOSTS: "cdn.example.com" },
     });
-    expect(unpackagedValidator("http://127.0.0.1:9999/ota.zip")).toBe(true);
+    expect(unpackagedValidator("http://127.0.0.1:4123/ota.zip")).toBe(true);
+    expect(unpackagedValidator("http://127.0.0.1:9999/ota.zip")).toBe(false);
     expect(unpackagedValidator("https://cdn.example.com/ota.zip")).toBe(true);
     expect(unpackagedValidator("http://cdn.example.com/ota.zip")).toBe(false);
     expect(unpackagedValidator("https://evil.example.com/ota.zip")).toBe(false);
@@ -468,9 +469,9 @@ describe("HotUpdater", () => {
       error: "Blocked untrusted update installer URL.",
     });
 
-    // Strict semver guard rejects traversal version strings.
+    // Strict semver guard rejects traversal version strings even when major > currentVersion.
     manifestBody = {
-      version: "../escape",
+      version: "2.0.0/../escape",
       bundleUrl: `${url}/setup.exe`,
       sha256: sha256Hex(installerBytes),
     };
@@ -829,5 +830,49 @@ describe("HotUpdater", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("preserves unknown state.json keys and lastCheckedAt on rollback and ignores non-semver activeVersion", () => {
+    const u = createUpdaterFixture({ factoryVersion: "1.0.3", isPackaged: false });
+    const badRelease = path.join(u.updater.getAppsDir(), "1.2.0");
+    mkdirSync(badRelease, { recursive: true });
+    writeFileSync(path.join(badRelease, "index.html"), "<html>bad</html>");
+    const lastCheckedAt = "2026-12-23T12:00:00.000Z";
+    writeFileSync(
+      path.join(u.updater.getUserDataDir(), "state.json"),
+      JSON.stringify({
+        activeVersion: "1.2.0",
+        previousStableVersion: null,
+        verified: false,
+        bootAttempts: 2,
+        lastCheckedAt,
+        futureField: "keep-me",
+      }),
+      "utf-8",
+    );
+
+    const resolved = u.updater.resolveActiveDistDir();
+    expect(resolved.currentVersion).toBe("1.0.3");
+    expect(existsSync(badRelease)).toBe(false);
+    expect(u.updater.readState()).toMatchObject({
+      activeVersion: null,
+      verified: true,
+      bootAttempts: 0,
+      lastCheckedAt,
+      futureField: "keep-me",
+    });
+
+    // Tampered non-semver activeVersion must be ignored (no path traversal or deletion).
+    const outsideDir = path.join(u.updater.getAppsDir(), "..", "keep-safe");
+    mkdirSync(outsideDir, { recursive: true });
+    writeFileSync(path.join(outsideDir, "index.html"), "<html>outside</html>");
+    u.updater.writeState({
+      activeVersion: "2.0.0/../../keep-safe",
+      previousStableVersion: null,
+      verified: false,
+      bootAttempts: 2,
+    });
+    expect(u.updater.resolveActiveDistDir().currentVersion).toBe("1.0.3");
+    expect(existsSync(outsideDir)).toBe(true);
   });
 });

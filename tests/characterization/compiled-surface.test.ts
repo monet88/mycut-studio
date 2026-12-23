@@ -159,6 +159,12 @@ describe("Compiled TS main/preload surface parity", () => {
     );
     expect(sendChannels.sort()).toEqual(legacyIpcSnapshot.main.webContentsSend);
 
+    for (const ch of [...legacyIpcSnapshot.main.handle, ...legacyIpcSnapshot.main.on]) {
+      expect(mainBundle.includes(`"${ch}"`) || mainBundle.includes(`'${ch}'`), `Missing in out/main/index.js: ${ch}`).toBe(
+        true,
+      );
+    }
+
     const mainAllChannels = [...new Set([...sortedHandle, ...sortedOn, ...sendChannels])].sort();
     const preloadOnlyChannels = [...preload.preloadChannels]
       .filter((ch) => !mainAllChannels.includes(ch))

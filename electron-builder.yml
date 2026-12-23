@@ -27,12 +27,20 @@ extraResources:
     to: bin
   - from: catcut-clone/server
     to: server
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
   - from: extracted/backend/data
     to: server/data
     filter:
       - "*.dat"
   - from: catcut-clone/scripts
     to: scripts
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
 win:
   executableName: CatCut
   icon: catcut-clone/dist/favicon.ico
