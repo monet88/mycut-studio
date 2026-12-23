@@ -112,7 +112,13 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       const callback = await fetch(`${srv.baseUrl}/api/auth/callback`);
       expect(callback.status).not.toBe(403);
 
-      const allowed = await fetch(`${srv.baseUrl}/api/system/paths`, {
+      const tsAllowed = await fetch(`${srv.baseUrl}/api/system/paths`, {
+        headers: { "x-catcut-session": token },
+      });
+      expect(tsAllowed.status).toBe(200);
+      expect(instance.isLegacyLoaded()).toBe(false);
+
+      const allowed = await fetch(`${srv.baseUrl}/api/auto-captions/whisper-models`, {
         headers: { "x-catcut-session": token },
       });
       expect(allowed.status).toBe(503);
@@ -380,7 +386,7 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       // Verify second app with different token still delegates cleanly to cached legacy app.
       const srv2 = await listenEphemeral(app2.app);
       try {
-        const res = await fetch(`${srv2.baseUrl}/api/system/paths`, {
+        const res = await fetch(`${srv2.baseUrl}/api/auto-captions/whisper-models`, {
           headers: { "x-catcut-session": "token-second-app" },
         });
         expect(res.status).toBe(200);
@@ -510,7 +516,9 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
     const srvOther = await listenEphemeral(appOtherCaller.app);
     const srvTokenless = await listenEphemeral(appTokenless.app);
     try {
-      expect(await (await fetch(`${srvOther.baseUrl}/api/auth/callback`)).json()).toEqual({ seen: null });
+      const callbackRes = await fetch(`${srvOther.baseUrl}/api/auth/callback`);
+      expect(callbackRes.status).toBe(400);
+      expect(await callbackRes.text()).not.toContain("legacy-secret");
       expect((await fetch(`${srvOther.baseUrl}/test_dialogues/sample.txt`)).status).toBe(404);
       expect(
         await (
@@ -538,6 +546,7 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       });
       const srvAsync = await listenEphemeral(asyncTestApp);
       try {
+        expect(await (await fetch(`${srvAsync.baseUrl}/api/auth/callback`)).json()).toEqual({ seen: null });
         expect(await (await fetch(`${srvAsync.baseUrl}/test_dialogues/sample.txt`)).json()).toEqual({ seen: null });
         const res = await fetch(`${srvAsync.baseUrl}/api/unmatched-after-async`, {
           headers: { "x-catcut-session": "caller-own-token" },

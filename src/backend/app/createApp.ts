@@ -2,12 +2,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import express, { type ErrorRequestHandler, type Express } from "express";
+import { createAuthRouter } from "../auth/router";
+import { createBrollRouter } from "../broll/router";
 import { createR2CatalogService, type R2CatalogService } from "../catalog/r2";
 import { createCatalogRouter } from "../catalog/router";
 import { createSealedCatalogLoader, type SealedCatalogLoader } from "../catalog/sealed";
+import { createDashboardReadsRouter } from "../dashboard-reads/router";
 import { createHttpAuthMiddleware, normalizeRequestPath } from "../core/http-auth";
 import { createPathResolver, type BackendPaths } from "../core/paths";
 import { createSettingsService, type SettingsService } from "../core/settings";
+import { createDebugLogRouter } from "../debug-log/router";
 import {
   createApprovedExportDirStore,
   type ApprovedExportDirStore,
@@ -18,17 +22,30 @@ import { createExportJobManager, type ExportJobManager } from "../export/jobs";
 import { createExportProgressRouter } from "../export/progress-router";
 import { createExportReportStore, type ExportReportStore } from "../export/runner";
 import { createExportStillFrameRouter } from "../export/still-frame-router";
+import { createFeedbackRouter } from "../feedback/router";
 import { createDirectLinkRegistry, type DirectLinkRegistry } from "../media/direct-links";
 import { createMediaProbeService, type MediaProbeService } from "../media/ffprobe";
 import { createProxyJobQueue, type ProxyJobQueue } from "../media/proxy";
 import { createMediaRouter } from "../media/router";
 import { createMediaStaticRouter } from "../media/static-routes";
-import { createElectronShellAdapter, type ShellAdapter } from "../platform/adapters";
+import {
+  createElectronShellAdapter,
+  createSecretStore,
+  type SecretStore,
+  type ShellAdapter,
+} from "../platform/adapters";
 import { createRuntimeService, type RuntimeService } from "../platform/runtime";
 import { createProjectHistoryRouter } from "../projects/history-router";
 import { createProjectsRouter } from "../projects/router";
 import { createProjectsStaticRouter } from "../projects/static-routes";
 import { createProjectStore, type ProjectStore } from "../projects/store";
+import { createSystemRouter } from "../system/router";
+import {
+  createFilmstripTelemetryStore,
+  createTelemetryRouter,
+  type FilmstripTelemetryStore,
+} from "../telemetry/router";
+import { createUpdateRouter } from "../update/router";
 import {
   createLegacyBridge,
   isLegacyRoutePath,
@@ -53,6 +70,8 @@ export interface CreateAppDeps extends LegacyBridgeOptions {
   parentPort?: ParentPortLike | null;
   runtime?: RuntimeService;
   shellAdapter?: ShellAdapter;
+  secretStore?: SecretStore;
+  filmstripTelemetry?: FilmstripTelemetryStore;
   mediaProbe?: MediaProbeService;
   directLinks?: DirectLinkRegistry;
   projectStore?: ProjectStore;
@@ -61,6 +80,8 @@ export interface CreateAppDeps extends LegacyBridgeOptions {
   r2Catalog?: R2CatalogService;
   fetch?: typeof globalThis.fetch;
   homedir?: string;
+  debugLogger?: (line: string) => void;
+  onUpdateRelaunch?: () => void;
 }
 
 export interface AppInstance {
@@ -168,6 +189,14 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
         (settings.read().ttsSettings as { processingDevice?: string } | undefined)?.processingDevice,
     });
   const shellAdapter = deps.shellAdapter ?? createElectronShellAdapter();
+  const ownsSecretStore = !deps.secretStore;
+  const secretStore =
+    deps.secretStore ??
+    createSecretStore({
+      parentPort: deps.parentPort ?? null,
+      env: deps.env,
+    });
+  const filmstripTelemetry = deps.filmstripTelemetry ?? createFilmstripTelemetryStore();
   const mediaProbe = deps.mediaProbe ?? createMediaProbeService({ runtime });
   const directLinks = deps.directLinks ?? createDirectLinkRegistry({ paths });
   if (!deps.directLinks) {
@@ -186,6 +215,7 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
     proxyQueue,
     mediaProbe,
     runtime,
+    filmstripTelemetry,
     totalMemBytes,
   });
 
@@ -220,7 +250,19 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
     next();
   });
 
-  // 3. TS-owned core export routes with route-scoped JSON parsing (unextracted upload routes stay raw).
+  // 3. TS-owned routers with route-scoped JSON parsing (unextracted upload routes stay raw).
+  app.use(createDebugLogRouter({ env: deps.env, logger: deps.debugLogger }));
+  app.use(
+    createSystemRouter({
+      paths,
+      settings,
+      runtime,
+      env: deps.env,
+      fetch: deps.fetch,
+      homedir: deps.homedir ? () => deps.homedir! : undefined,
+    }),
+  );
+  app.use(createBrollRouter({ paths }));
   app.use(
     createExportProgressRouter({
       paths,
@@ -251,7 +293,12 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
   );
   app.use(createMediaStaticRouter({ paths, r2Catalog }));
   app.use(createMediaRouter({ paths, settings, directLinks, approvedExportDirs, proxyQueue, shellAdapter }));
+  app.use(createTelemetryRouter({ filmstripTelemetry }));
+  app.use(createUpdateRouter({ paths, env: deps.env, fetch: deps.fetch, onRelaunch: deps.onUpdateRelaunch }));
+  app.use(createAuthRouter({ paths, settings, secretStore, fetch: deps.fetch }));
   app.use(createCatalogRouter({ settings, sealedCatalog, r2Catalog, fetch: deps.fetch }));
+  app.use(createDashboardReadsRouter({ paths, settings, sealedCatalog, legacyBridge }));
+  app.use(createFeedbackRouter({ paths, settings, fetch: deps.fetch }));
 
   // 4. Lazy legacy fallback for unextracted Phase 5 API & asset routes.
   app.use((req, res, next) => {
@@ -370,6 +417,7 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
       projectStore.dispose();
       proxyQueue.dispose();
       r2Catalog.dispose();
+      if (ownsSecretStore) secretStore.dispose();
       directLinks.clear();
       approvedExportDirs.dispose();
       exportJobs.dispose();

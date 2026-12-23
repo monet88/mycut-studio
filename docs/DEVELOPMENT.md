@@ -17,7 +17,8 @@ Sổ tay thao tác hằng ngày cho workspace CatCut 1.0.3. Kiến trúc tổng 
 | Main process (TypeScript) | `src/main/index.ts`, `src/main/{bootstrap,backend,ipc,logging,paths,updater,window}/**` | `out/main/index.js` (build bởi `electron-vite`) |
 | Preload (TypeScript) | `src/preload/index.ts`, `src/preload/{api,bridge,index.d.ts}` | `out/preload/index.js` (build bởi `electron-vite`) |
 | Renderer / Shared contracts (TypeScript) | `src/renderer/**`, `src/shared/contracts/**` | `out/renderer/` (build bởi `electron-vite`) |
-| Backend (legacy chuyển tiếp) | `src/backend/server.cjs` | `out/runtime/dist-server/server.cjs`, `app.asar/backend/server.cjs` |
+| Backend (TypeScript, hybrid) | `src/backend/index.ts`, `src/backend/{app,auth,broll,catalog,core,dashboard-reads,debug-log,export,feedback,jobs,media,platform,projects,system,telemetry,update}/**`, `scripts/build-backend.mjs` | `out/backend/server.cjs`, `out/runtime/dist-server/server.cjs`, `app.asar/backend/server.cjs` |
+| Backend fallback (Phase 5 legacy) | `src/backend/server.cjs` | `out/runtime/dist-server/legacy-server.cjs`, `app.asar/backend/legacy-server.cjs` |
 | UI bundle (chuyển tiếp) | `catcut-clone/dist/**` | `out/runtime/dist/**`, `app.asar/ui/**` |
 | Legacy main/preload (đối chiếu & rollback) | `src/main/main.cjs`, `src/preload/preload.cjs` | Dùng bởi launcher rollback `catcut-clone\run.cmd` |
 | Native `.pyd` & `.dat` | `catcut-clone/{server,scripts}/**`, `extracted/backend/data/*.dat` | `out/runtime/{server,scripts}/`, `out/runtime/{dist-server,server}/data/*.dat`, `release/win-unpacked/resources/{server,scripts}/` |
@@ -26,9 +27,9 @@ Sổ tay thao tác hằng ngày cho workspace CatCut 1.0.3. Kiến trúc tổng 
 
 Quy ước này tuân theo [ADR 0001](adr/0001-canonical-source-layout.md), [ADR 0004](adr/0004-build-toolchain-workspace-packaging.md) và [ADR 0005](adr/0005-module-architecture-main-preload-backend.md). Không sửa trực tiếp các file trong `out/`, `release/` hoặc `catcut-clone/dist-{electron,server}/`; giữ nguyên `catcut-clone/`, `extracted/` và các file legacy `.cjs` làm đối chiếu và đường rollback.
 
-## 3. Lệnh chuẩn Phase 1 và launcher rollback legacy
+## 3. Lệnh chuẩn Phase 2 và launcher rollback legacy
 
-### Lệnh chuẩn Phase 1 (khuyên dùng)
+### Lệnh chuẩn (khuyên dùng)
 
 ```powershell
 pnpm install --frozen-lockfile
@@ -47,16 +48,19 @@ pnpm run test:e2e:packaged
 pnpm run verify:packaged
 ```
 
-- `pnpm build` chạy `verify:electron`, biên dịch main/preload/renderer TypeScript qua `electron-vite` (`out/main/index.js`, `out/preload/index.js`, `out/renderer/`), và gọi `scripts/stage-runtime.mjs` để dựng `out/runtime/` gồm UI bundle, backend `server.cjs`, `.dat` catalogs (`dist-server/data/` và `server/data/`), Python wrappers và `native/bin/` FFmpeg.
+- `pnpm build` chạy `verify:electron`, biên dịch main/preload/renderer TypeScript qua `electron-vite` (`out/main/index.js`, `out/preload/index.js`, `out/renderer/`), đóng gói backend TypeScript qua `scripts/build-backend.mjs` (`out/backend/server.cjs`), và gọi `scripts/stage-runtime.mjs` để dựng `out/runtime/` gồm UI bundle, `server.cjs` + companion `legacy-server.cjs`, `.dat` catalogs (`dist-server/data/` và `server/data/`), Python wrappers và `native/bin/` FFmpeg.
 - `pnpm dev` (`scripts/dev-launch.mjs`) làm mới `out/`, xoá `ELECTRON_RUN_AS_NODE` và `TEST_RUNNER`, cô lập `LOCALAPPDATA`/`APPDATA` vào `.cache/dev-data` (hoặc `CATCUT_DATA_ROOT`) rồi khởi chạy Electron trực tiếp với entry `out/main/index.js` và `out/preload/index.js`.
 - `pnpm native:fetch` (`scripts/native-fetch.mjs`) tải và xác minh SHA-256 cho nhóm `ffmpeg` (bắt buộc) vào `native/bin/` với cache dùng chung `%LOCALAPPDATA%\catcut-native-cache` (hoặc `CATCUT_NATIVE_CACHE`).
 - `pnpm run package` chạy `pnpm build` rồi `scripts/package-win.mjs` (xoá `ELECTRON_RUN_AS_NODE`/`TEST_RUNNER`, gọi `electron-builder` theo `electron-builder.yml`) để đóng gói `release/win-unpacked/CatCut.exe` và file nén x64 `.zip` với native `electronFuses` và ASAR integrity (ADR 0004).
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` chạy oxlint + kiểm tra invariant (`scripts/check-invariants.mjs`), TypeScript check, Vitest (Node/jsdom) và Playwright `_electron` smoke test cho bản unpackaged (`--project=unpackaged`); `pnpm verify` chạy nối tiếp toàn bộ cổng này.
-- `pnpm run test:packaged`, `pnpm run test:e2e:packaged` và `pnpm run verify:packaged` xác minh artifact đóng gói, 7 fuses, nội dung `app.asar`, chặn `ELECTRON_RUN_AS_NODE=1` và chạy Playwright smoke trên `release/win-unpacked/CatCut.exe` (`--project=packaged`). Pipeline CI đầy đủ nằm tại `.github/workflows/ci-windows.yml`.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` chạy oxlint + kiểm tra invariant (`scripts/check-invariants.mjs`, gồm AST check cấm top-level `electron` trong `src/backend/**` và cấm rò `require()` npm ngoài trong `out/backend/server.cjs`), TypeScript check, Vitest (Node/jsdom, chạy cả `tests/backend/*.test.ts`) và Playwright `_electron` smoke test với `CATCUT_FORBID_LEGACY_LOAD=1` (`--project=unpackaged`); `pnpm verify` chạy nối tiếp toàn bộ cổng này.
+- `pnpm run test:packaged`, `pnpm run test:e2e:packaged` và `pnpm run verify:packaged` xác minh artifact đóng gói, 7 fuses, nội dung `app.asar`, chặn `ELECTRON_RUN_AS_NODE=1` và chạy Playwright smoke trên `release/win-unpacked/CatCut.exe` với `CATCUT_FORBID_LEGACY_LOAD=1` (`--project=packaged`). Pipeline CI đầy đủ nằm tại `.github/workflows/ci-windows.yml`.
 
 ### Biến môi trường an toàn khi chạy local/CI
 
-- `CATCUT_UPDATE_URL`: mặc định bỏ trống để updater ở chế độ offline (ADR 0009), `checkForUpdates()` không phát request mạng ra ngoài. Chỉ khi đặt URL HTTPS hợp lệ (hoặc `http://127.0.0.1` trong bản unpackaged) updater mới gọi manifest.
+- `CATCUT_FORBID_LEGACY_LOAD=1`: chặn nạp lười `legacy-server.cjs` (trả `503` cho các route Phase 5 chưa tách); dùng mặc định trong E2E smoke và unit/integration test backend TS để xác nhận zero-legacy boot.
+- `CATCUT_UPDATE_URL`: mặc định bỏ trống để updater ở chế độ offline (ADR 0009), cả `HotUpdater` lẫn `/api/update/manifest` đều không phát request mạng ra ngoài. Chỉ khi đặt URL HTTPS hợp lệ (hoặc loopback `http://127.0.0.1` trong kiểm thử/unpackaged) updater mới gọi manifest.
+- `CATCUT_FEEDBACK_URL`: mặc định bỏ trống để `/api/feedback` chỉ lưu cục bộ trong `<User Data>/feedback/` (ADR 0009), không gửi dữ liệu ra worker upstream.
+- `CATCUT_TELEMETRY` / `CATCUT_TELEMETRY_URL`: mặc định tắt; chỉ hoạt động khi cả cờ lẫn URL được cấu hình rõ ràng.
 - `CATCUT_LEGACY_PURGE_SIBLINGS=1`: mặc định tắt; chỉ bật khi muốn dọn thư mục anh em lạ dưới `<LOCALAPPDATA>/CatCut/` sau 3,5 giây trong `src/main/bootstrap/cleanup.ts`.
 
 ### Launcher rollback legacy
@@ -84,9 +88,9 @@ Cổng backend là cổng trống đầu tiên trong dải `6500..6599` (bản g
 
 ### Sửa main, preload hoặc backend
 
-1. Sửa module TypeScript trong `src/main/`, `src/preload/`, hoặc `src/shared/contracts/ipc/`. (Backend hiện vẫn là `src/backend/server.cjs` cho đến Phase 2.)
-2. Đóng cửa sổ CatCut đang chạy (cùng data root sẽ bị single-instance lock giữ).
-3. Chạy `pnpm build && pnpm dev` (hoặc `pnpm dev` nếu chỉ đổi tài nguyên được stage).
+1. Sửa module TypeScript trong `src/main/`, `src/preload/`, `src/backend/`, hoặc `src/shared/contracts/`.
+2. Chạy test nhắm mục tiêu nhanh, ví dụ `pnpm exec vitest run tests/backend/satellite-routers.test.ts` hoặc `pnpm test`.
+3. Đóng cửa sổ CatCut đang chạy (cùng data root sẽ bị single-instance lock giữ), rồi chạy `pnpm build && pnpm dev`.
 
 Nếu cần chạy backend trong cùng tiến trình để debug, đặt `CATCUT_SERVER_MODE=inprocess` (chỉ có hiệu lực ở chế độ unpackaged); mặc định `utilityProcess` cô lập crash và ghi log `[server]` vào log main. Launcher rollback legacy là `catcut-clone\run.cmd` (chạy bản `src/main/main.cjs` / `src/preload/preload.cjs` giữ nguyên).
 
@@ -100,25 +104,38 @@ Nếu cần chạy backend trong cùng tiến trình để debug, đặt `CATCUT
 
 ### 5.1 Thêm HTTP API
 
-- Các route được đăng ký trên router con (`no`, `Lo`, `dd` trong bản formatted; được mount qua alias ở cuối file) hoặc trực tiếp trên app Express `Yn`. Toàn bộ router con được mount sau middleware xác thực và body parser.
-- Cách an toàn khi thêm route vào app chính: đặt sau `Yn.use(express.json(...))`/`urlencoded(...)` và trước error handler cuối (khoảng dòng 111.292 trong bản hiện tại). Nếu đặt trước middleware xác thực, route có thể không được bảo vệ hoặc thiếu `req.body`.
-- Cách phổ biến nhất là thêm vào router gần tính năng nhất: `no` cho hệ thống/voice/catalog, `Lo` cho projects/media/telemetry, `dd` cho export. Tìm dòng `Router()` tương ứng và đặt route cạnh các route đồng loại.
+- Tạo router TypeScript theo tính năng trong `src/backend/<feature>/router.ts` (ví dụ `system`, `broll`, `update`, `auth`, `feedback`, `telemetry`, `projects`, `media`, `catalog`, `export`) và mount trong `src/backend/app/createApp.ts` sau middleware xác thực `x-catcut-session` và bộ lọc path nhạy cảm, nhưng trước `legacyBridge`.
+- Gắn body parser (`express.json({ limit: "..." })`) **theo từng route**, không gắn toàn cục trên app Express để các route upload nhị phân thô chưa tách vẫn nhận nguyên `IncomingMessage`.
+- Tái sử dụng helper chung trong `src/backend/core/` (`errors.ts`, `paths.ts`, `settings.ts`) và `src/shared/contracts/validation/`.
 
 Khung tối thiểu:
 
-```js
-router["get"]("/api/example/:id", (req, res) => {
-  try {
-    const id = String(req.params.id || "");
-    if (!id) return res["status"](400)["json"]({ error: "Missing id" });
-    res["json"]({ ok: true, id });
-  } catch (err) {
-    res["status"](500)["json"]({ error: err?.["message"] || String(err) });
-  }
-});
+```ts
+import express, { type Router } from "express";
+import { errorMessage, sendError } from "../core/errors";
+
+export function createExampleRouter(): Router {
+  const router = express.Router();
+  const jsonParser = express.json({ limit: "1mb" });
+
+  router.get("/api/example/:id", jsonParser, (req, res) => {
+    try {
+      const id = String(req.params.id || "");
+      if (!id) {
+        sendError(res, 400, "Missing id");
+        return;
+      }
+      res.json({ ok: true, id });
+    } catch (err) {
+      sendError(res, 500, errorMessage(err, "Failed to handle example request"));
+    }
+  });
+
+  return router;
+}
 ```
 
-Quy ước hiện có: JSON thành công trả object trực tiếp; lỗi trả `{ error: string }` với status 4xx/5xx; không có schema validation toàn cục, handler tự kiểm tra. Với route bảo vệ, không cần tự parse `x-catcut-session` nếu đã gắn vào router sau middleware.
+Quy ước hiện có: JSON thành công trả object trực tiếp; lỗi trả `{ error: string }` với status 4xx/5xx (hoặc `{ ok: false, error }` ở route dạng `ok`, dùng `sendOkError`). Route mount sau middleware auth tự động được bảo vệ bởi `x-catcut-session`. Bổ sung test trong `tests/backend/` và cập nhật `tests/snapshots/legacy-routes.snapshot.json` nếu thay đổi tập route.
 
 ### 5.2 Thêm IPC channel
 
@@ -129,10 +146,10 @@ Quy ước hiện có: JSON thành công trả object trực tiếp; lỗi trả
 
 ### 5.3 Thêm field vào project hoặc timeline
 
-1. Thêm giá trị mặc định trong constructor `da` của backend (khoảng dòng 476.29 trong `src/backend/server.cjs`), nơi tạo `project_config.json`.
-2. Nếu field do client gửi lên, kiểm tra nhánh `POST /api/projects/:id/save` và các route liên quan; backend merge shallow `...w, ...k`, nên field mới thường tự đi qua nhưng cần xử lý riêng nếu là mảng timeline, media asset hoặc dữ liệu cần lưu ra đĩa.
-3. Luôn đọc có fallback cho project cũ (field thiếu phải có default), không đổi nghĩa các field đang có. Với `segments`, `overlayClips`, `duration`, `timelines`, chú ý bẫy chống xoá timeline nhầm: nếu đĩa đang có clip mà client gửi mảng rỗng, backend giữ dữ liệu cũ trừ khi gửi `allowEmptyTimeline: true`.
-4. Cập nhật [contracts/project-format.md](contracts/project-format.md) và kiểm tra round-trip create → save → get.
+1. Khai báo kiểu/schema Zod trong `src/shared/contracts/domain/project.ts` (và validator liên quan trong `src/shared/contracts/validation/project.ts`), giữ pass-through để không làm mất field lạ theo [ADR 0010](adr/0010-typed-contracts-and-project-migration.md).
+2. Cập nhật giá trị mặc định, logic đọc/lưu và migration thuần (nếu cần) trong `src/backend/projects/store.ts` cùng handler liên quan trong `src/backend/projects/router.ts`.
+3. Luôn đọc có fallback cho project cũ (field thiếu phải có default), không đổi nghĩa các field đang có. Với `segments`, `overlayClips`, `duration`, `timelines`, giữ nguyên luật chống xoá timeline rỗng trừ khi gửi `allowEmptyTimeline: true`.
+4. Cập nhật [contracts/project-format.md](contracts/project-format.md), thêm kiểm tra round-trip create → save → get trong `tests/integration/project-persistence.test.ts` hoặc `tests/backend/projects.test.ts`.
 
 ### 5.4 Thêm hoặc sửa UI
 
@@ -183,4 +200,4 @@ Script legacy dựng `build/app.asar` và ghi đè `catcut-portable/resources/ap
 - Chỉ commit source/docs/tests/tools; không commit `out/`, `release/`, `native/`, `.cache/`, `coverage/`, `test-results/`, `playwright-report/`, `catcut-portable/`, `build/`, `.data/`, `*.deob.cjs` hoặc log.
 - Chạy xác minh đầy đủ trước khi kết thúc thay đổi code: `pnpm verify` và (khi đổi đóng gói/main/preload/resources) `pnpm run verify:packaged`.
 - Giữ nguyên legacy files (`src/main/main.cjs`, `src/preload/preload.cjs`, `src/backend/server.cjs`, `catcut-clone/`, `extracted/`, `tools/`) làm mốc đối chiếu và rollback.
-- **Hạng mục chuyển giao Phase 2+:** tách backend sang module TypeScript ở Phase 2 ([ADR 0005](adr/0005-module-architecture-main-preload-backend.md)); port UI sang React TSX/Vite HMR/i18n ở Phase 3+ ([ADR 0011](adr/0011-ui-architecture-and-reconstruction-strategy.md)); phát hành NSIS per-user/chứng chỉ ký số/OTA live ở giai đoạn sau ([ADR 0004](adr/0004-build-toolchain-workspace-packaging.md), [ADR 0012](adr/0012-migration-sequence-and-phase-gates.md)). Checklist chi tiết: [TESTING.md](TESTING.md).
+- **Hạng mục chuyển giao Phase 3+:** tách các route nặng Phase 5 còn lại trong `legacy-server.cjs` (render export, native STT/TTS/voice clone/voice studio mutation, AI, footage, video reverse, gl-seam); port UI sang React TSX/Vite HMR/i18n ở Phase 3+ ([ADR 0011](adr/0011-ui-architecture-and-reconstruction-strategy.md)); phát hành NSIS per-user/chứng chỉ ký số/OTA live ở giai đoạn sau ([ADR 0004](adr/0004-build-toolchain-workspace-packaging.md), [ADR 0012](adr/0012-migration-sequence-and-phase-gates.md)). Checklist chi tiết: [TESTING.md](TESTING.md).

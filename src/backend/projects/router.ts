@@ -25,6 +25,7 @@ import {
 import { authorizeMediaPath, isUnsafeRawPath } from "../media/router";
 import { resolveMediaFilePath, type MediaAssetLike } from "../media/url";
 import type { RuntimeService } from "../platform/runtime";
+import type { FilmstripTelemetryStore } from "../telemetry/router";
 import { handleImportZip, streamRequestToFile } from "./import-zip";
 import type { ProjectStore } from "./store";
 
@@ -70,6 +71,7 @@ export interface ProjectsRouterDeps {
   proxyQueue?: Pick<ProxyJobQueue, "enqueue" | "cancelTask" | "isTaskPending">;
   mediaProbe?: Pick<MediaProbeService, "probeVideo" | "probeVideoSync" | "probeTiming" | "probeDuration">;
   runtime?: Pick<RuntimeService, "getFFmpegBin" | "getFFprobeBin" | "getSpawnEnv">;
+  filmstripTelemetry?: FilmstripTelemetryStore;
   fs?: typeof nodeFs;
   spawn?: typeof nodeChildProcess.spawn;
   execFile?: typeof nodeChildProcess.execFile;
@@ -1322,61 +1324,64 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
         return;
       }
       const startMs = now();
-      const timing = (await deps.mediaProbe?.probeTiming(sourcePath)) ?? null;
-      const effectiveFps =
-        timing && timing.fps > 0
-          ? timing.fps
-          : Number(fpsNum) > 0 && Number(fpsDen) > 0
-            ? Number(fpsNum) / Number(fpsDen)
-            : Number(fps) || 30;
-      const generatedKeys: string[] = [];
-      const results: Array<{ safeKey: string; publicUrl: string; b64?: string }> = [];
-      const missing: Array<{ timestamp: number; safeKey: string; targetPath: string; publicUrl: string }> = [];
-
-      for (const rawItem of items) {
-        if (!rawItem || typeof rawItem !== "object") continue;
-        const item = rawItem as { safeKey?: unknown; diskKey?: unknown; key?: unknown; frameIndex?: unknown; timestamp?: unknown };
-        const safeKey = sanitizeSafeFileName(String(item.safeKey ?? item.diskKey ?? item.key ?? ""));
-        if (!safeKey) continue;
-        const targetPath = path.join(filmstripsDir, `${safeKey}.jpg`);
-        if (!isPathInsideRoot(filmstripsDir, targetPath)) continue;
-        const publicUrl = `/projects/${encodeURIComponent(projectId)}/cache/filmstrips/${encodeURIComponent(`${safeKey}.jpg`)}`;
-        const memHit = filmstripCache.get(targetPath);
-        if (memHit && memHit.length > 50) {
-          generatedKeys.push(safeKey);
-          results.push({ safeKey, publicUrl, b64: inlineData ? memHit.toString("base64") : undefined });
-          continue;
-        }
-        if (fsImpl.existsSync(targetPath) && fsImpl.statSync(targetPath).size > 50) {
-          generatedKeys.push(safeKey);
-          const data = fsImpl.readFileSync(targetPath);
-          setFilmstripCache(targetPath, data);
-          results.push({ safeKey, publicUrl, b64: inlineData ? data.toString("base64") : undefined });
-          continue;
-        }
-        const timestamp =
-          typeof item.frameIndex === "number" && Number.isFinite(item.frameIndex)
-            ? Math.max(0, (Math.max(0, Math.floor(item.frameIndex)) - 0.5) / effectiveFps)
-            : Math.max(0, Number(item.timestamp) || 0);
-        missing.push({ timestamp, safeKey, targetPath, publicUrl });
-      }
-
-      if (missing.length > 0 && deps.runtime) {
-        const ffmpegBin = deps.runtime.getFFmpegBin();
-        let aborted = false;
-        let activeChild: nodeChildProcess.ChildProcess | null = null;
-        const onClose = () => {
-          if (!res.writableEnded) {
-            aborted = true;
-            try {
-              activeChild?.kill("SIGTERM");
-            } catch {
-              // Child already exited.
-            }
+      deps.filmstripTelemetry?.recordRequest();
+      let aborted = false;
+      let activeChild: nodeChildProcess.ChildProcess | null = null;
+      const onClose = () => {
+        if (!res.writableEnded) {
+          aborted = true;
+          deps.filmstripTelemetry?.recordAbort();
+          try {
+            activeChild?.kill("SIGTERM");
+          } catch {
+            // Child already exited.
           }
-        };
-        res.once("close", onClose);
-        try {
+        }
+      };
+      res.once("close", onClose);
+      try {
+        const timing = (await deps.mediaProbe?.probeTiming(sourcePath)) ?? null;
+        if (aborted || res.writableEnded || res.destroyed) return;
+        const effectiveFps =
+          timing && timing.fps > 0
+            ? timing.fps
+            : Number(fpsNum) > 0 && Number(fpsDen) > 0
+              ? Number(fpsNum) / Number(fpsDen)
+              : Number(fps) || 30;
+        const generatedKeys: string[] = [];
+        const results: Array<{ safeKey: string; publicUrl: string; b64?: string }> = [];
+        const missing: Array<{ timestamp: number; safeKey: string; targetPath: string; publicUrl: string }> = [];
+
+        for (const rawItem of items) {
+          if (!rawItem || typeof rawItem !== "object") continue;
+          const item = rawItem as { safeKey?: unknown; diskKey?: unknown; key?: unknown; frameIndex?: unknown; timestamp?: unknown };
+          const safeKey = sanitizeSafeFileName(String(item.safeKey ?? item.diskKey ?? item.key ?? ""));
+          if (!safeKey) continue;
+          const targetPath = path.join(filmstripsDir, `${safeKey}.jpg`);
+          if (!isPathInsideRoot(filmstripsDir, targetPath)) continue;
+          const publicUrl = `/projects/${encodeURIComponent(projectId)}/cache/filmstrips/${encodeURIComponent(`${safeKey}.jpg`)}`;
+          const memHit = filmstripCache.get(targetPath);
+          if (memHit && memHit.length > 50) {
+            generatedKeys.push(safeKey);
+            results.push({ safeKey, publicUrl, b64: inlineData ? memHit.toString("base64") : undefined });
+            continue;
+          }
+          if (fsImpl.existsSync(targetPath) && fsImpl.statSync(targetPath).size > 50) {
+            generatedKeys.push(safeKey);
+            const data = fsImpl.readFileSync(targetPath);
+            setFilmstripCache(targetPath, data);
+            results.push({ safeKey, publicUrl, b64: inlineData ? data.toString("base64") : undefined });
+            continue;
+          }
+          const timestamp =
+            typeof item.frameIndex === "number" && Number.isFinite(item.frameIndex)
+              ? Math.max(0, (Math.max(0, Math.floor(item.frameIndex)) - 0.5) / effectiveFps)
+              : Math.max(0, Number(item.timestamp) || 0);
+          missing.push({ timestamp, safeKey, targetPath, publicUrl });
+        }
+
+        if (missing.length > 0 && deps.runtime) {
+          const ffmpegBin = deps.runtime.getFFmpegBin();
           for (let i = 0; i < missing.length; i += 4) {
             if (aborted || res.writableEnded || res.destroyed) break;
             const batch = missing.slice(i, i + 4);
@@ -1403,8 +1408,15 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
                 windowsHide: true,
                 env: deps.runtime?.getSpawnEnv() ?? process.env,
               });
+              deps.filmstripTelemetry?.recordSpawn();
               activeChild = child;
               activeChildren.add(child);
+              let finished = false;
+              const markFinished = () => {
+                if (finished) return;
+                finished = true;
+                deps.filmstripTelemetry?.recordFinish();
+              };
               const timer = setTimeout(() => {
                 try {
                   child.kill("SIGTERM");
@@ -1416,12 +1428,14 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
               child.stdout?.on("data", (chunk: Buffer) => chunks.push(chunk));
               child.once("close", () => {
                 clearTimeout(timer);
+                markFinished();
                 activeChildren.delete(child);
                 if (activeChild === child) activeChild = null;
                 resolve();
               });
               child.once("error", () => {
                 clearTimeout(timer);
+                markFinished();
                 activeChildren.delete(child);
                 if (activeChild === child) activeChild = null;
                 resolve();
@@ -1444,30 +1458,31 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
               }
             });
           }
-        } finally {
-          res.removeListener("close", onClose);
         }
-      }
 
-      if (res.headersSent) return;
-      res.json({
-        success: true,
-        generatedKeys,
-        results,
-        extractedCount: results.length,
-        elapsedMs: now() - startMs,
-        timing: timing
-          ? {
-              fps: timing.fps,
-              fpsNum: timing.fpsNum,
-              fpsDen: timing.fpsDen,
-              nbFrames: timing.nbFrames,
-              isVfr: timing.isVfr,
-              startTime: timing.startTime,
-              duration: timing.duration,
-            }
-          : null,
-      });
+        if (aborted || res.headersSent || res.writableEnded || res.destroyed) return;
+        deps.filmstripTelemetry?.recordCompleted();
+        res.json({
+          success: true,
+          generatedKeys,
+          results,
+          extractedCount: results.length,
+          elapsedMs: now() - startMs,
+          timing: timing
+            ? {
+                fps: timing.fps,
+                fpsNum: timing.fpsNum,
+                fpsDen: timing.fpsDen,
+                nbFrames: timing.nbFrames,
+                isVfr: timing.isVfr,
+                startTime: timing.startTime,
+                duration: timing.duration,
+              }
+            : null,
+        });
+      } finally {
+        res.removeListener("close", onClose);
+      }
     } catch (err) {
       if (!res.headersSent) handleRouteError(res, err);
     }

@@ -27,3 +27,23 @@ export function sendError(res: JsonErrorResponseLike, status: number, error: str
 export function sendOkError(res: JsonErrorResponseLike, status: number, error: string): unknown {
   return res.status(status).json({ ok: false, error });
 }
+
+const SECRET_VALUE_RE =
+  /(?:\bAIza[0-9A-Za-z_-]{20,}|\bsk[-_][0-9A-Za-z_-]{16,}|\beyJ[0-9A-Za-z_-]+\.[0-9A-Za-z_-]+\.[0-9A-Za-z_-]+={0,2}|\bBearer\s+[A-Za-z0-9._~+/=-]+)/gi;
+
+export function scrubSecretValues(message: string): string {
+  return message.replace(SECRET_VALUE_RE, "[REDACTED]");
+}
+
+export function scrubSecret(message: string, ...secrets: string[]): string {
+  let out = message;
+  for (const secret of secrets) {
+    if (!secret) continue;
+    const jsonEscaped = JSON.stringify(secret).slice(1, -1);
+    const uriEncoded = encodeURIComponent(secret);
+    for (const form of new Set([secret, jsonEscaped, uriEncoded])) {
+      if (form) out = out.replaceAll(form, "[REDACTED]");
+    }
+  }
+  return out;
+}

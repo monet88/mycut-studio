@@ -18,7 +18,7 @@ export {
   normalizeRequestPath,
   PROTECTED_PREFIXES,
 } from "./core/http-auth";
-export { errorMessage, HttpError, sendError, sendOkError } from "./core/errors";
+export { errorMessage, HttpError, scrubSecret, sendError, sendOkError } from "./core/errors";
 export {
   createPathResolver,
   isPathInsideRoot,
@@ -33,6 +33,7 @@ export {
   DEFAULT_APP_FAVORITES,
   DEFAULT_FONT_FAVORITES,
   DEFAULT_GEMINI_MODELS,
+  isAllowedServiceUrl,
   isMaskedSecret,
   maskSettings,
   resolveExternalEndpoints,
@@ -165,6 +166,23 @@ export {
   type SecretStore,
   type ShellAdapter,
 } from "./platform/adapters";
+export { createAuthRouter, type AuthRouterDeps } from "./auth/router";
+export { createBrollRouter, type BrollRouterDeps } from "./broll/router";
+export {
+  createDashboardReadsRouter,
+  type DashboardReadsRouterDeps,
+} from "./dashboard-reads/router";
+export { createDebugLogRouter, type DebugLogRouterDeps } from "./debug-log/router";
+export { createFeedbackRouter, type FeedbackRouterDeps } from "./feedback/router";
+export { createSystemRouter, sortGeminiModels, type SystemRouterDeps } from "./system/router";
+export {
+  createFilmstripTelemetryStore,
+  createTelemetryRouter,
+  type FilmstripStatsSnapshot,
+  type FilmstripTelemetryStore,
+  type TelemetryRouterDeps,
+} from "./telemetry/router";
+export { createUpdateRouter, type UpdateRouterDeps } from "./update/router";
 export {
   CPU_FAST_ENCODER,
   createRuntimeService,

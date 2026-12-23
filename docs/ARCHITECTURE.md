@@ -1,36 +1,39 @@
 # Kiến trúc CatCut 1.0.3
 
-Tài liệu này mô tả kiến trúc của bản mã nguồn đã bóc và đang chạy trong repo. Quy trình reverse, hash gốc và bằng chứng kiểm chứng ban đầu nằm ở [ANALYSIS.md](../ANALYSIS.md).
+Tài liệu này mô tả kiến trúc hybrid TypeScript của bản mã nguồn đang chạy trong repo. Quy trình reverse, hash gốc và bằng chứng kiểm chứng ban đầu nằm ở [ANALYSIS.md](../ANALYSIS.md).
 
 ## Sơ đồ runtime
 
 ```text
-Electron main process  (src/main/main.cjs)
-├─ BrowserWindow / renderer  (catcut-clone/dist hoặc app.asar/ui)
+Electron main process  (src/main/** → out/main/index.js)
+├─ BrowserWindow / renderer  (out/runtime/dist hoặc app.asar/ui)
 │  ├─ React SPA + Vite bundle
-│  └─ preload (src/preload/preload.cjs) → window.catcut / window.electronAPI
-│       ├─ IPC invoke/send ───────────────→ main process
+│  └─ preload (src/preload/** → out/preload/index.js) → window.catcut / window.electronAPI
+│       ├─ IPC invoke/send ───────────────→ main process (Zod + origin guard)
 │       └─ fetch("/api/...") ── same-origin ─→ backend
 │
-├─ utilityProcess ──→ Express backend (src/backend/server.cjs)
+├─ utilityProcess ──→ Hybrid Express backend (out/backend/server.cjs, esbuild + Express 4.22.3)
 │  ├─ HTTP 127.0.0.1:<cổng 6500..6599>
-│  ├─ static UI + API + project files
-│  └─ FFmpeg / Python wrappers / model downloads
+│  ├─ TypeScript routers: core, projects, media, catalog, export helpers, system, debug-log, broll, update, auth, dashboard-reads, feedback, telemetry
+│  ├─ parentPort RPC: duyệt thư mục export & ủy quyền safeStorage từ main process
+│  ├─ Lazy fallback: nạp lười backend/legacy-server.cjs (src/backend/server.cjs) chỉ khi gọi route Phase 5 chưa tách
+│  └─ static UI + API + project files + FFmpeg / Python wrappers
 │
-└─ HotUpdater ──→ state.json, Apps\<version>, manifest + gói cập nhật
+└─ HotUpdater (src/main/updater/) ──→ state.json, Apps\<version>, manifest + gói cập nhật
 ```
 
-Runtime đang dùng: Electron `45.5.0`, Chromium `156.0.8078.109`, Node `24.22.3`. Kiến trúc gồm bốn phần chính: main process, preload, backend Express và UI React. Native resources (FFmpeg, Python `.pyd`, model) nằm ngoài `app.asar` trong thư mục `resources`.
+Runtime đang dùng: Electron `45.5.0`, Chromium `156.0.8078.109`, Node `24.22.3`. Kiến trúc gồm bốn phần chính: main process, preload, hybrid backend Express và UI React. Native resources (FFmpeg, Python `.pyd`, model) nằm ngoài `app.asar` trong thư mục `resources`.
 
 ## Các lớp và trách nhiệm
 
 | Lớp | Nguồn canonical | Trách nhiệm |
 | --- | --- | --- |
-| Main process | `src/main/main.cjs` | Tạo cửa sổ, chọn cổng, sinh session token, chạy backend, inject header xác thực, IPC, quản lý file/dialog/cache, hot-update và dọn tiến trình con. |
-| Preload | `src/preload/preload.cjs` | `contextBridge` expose API an toàn cho renderer; không bật `nodeIntegration`. |
-| Backend | `src/backend/server.cjs` | Express bundle kín: API dự án, media, export, TTS/voice clone, footage, AI, catalog, settings, static UI. |
+| Main process | `src/main/index.ts`, `src/main/{bootstrap,backend,ipc,logging,paths,updater,window}/**` | Tạo cửa sổ, chọn cổng, sinh session token, chạy backend (`utilityProcess` mặc định), inject header xác thực, IPC có Zod + origin guard, cấp quyền thư mục export và `safeStorage` qua `parentPort`, hot-update và dọn tiến trình con. |
+| Preload | `src/preload/index.ts`, `src/preload/{api,bridge}/**` | `contextBridge` expose API an toàn cho renderer; không bật `nodeIntegration`, không giữ session token. |
+| Backend (TypeScript) | `src/backend/{app,auth,broll,catalog,core,dashboard-reads,debug-log,export,feedback,jobs,media,platform,projects,system,telemetry,update}/**` | Biên dịch thành một file `out/backend/server.cjs` (không kèm `node_modules` trong `app.asar`), phục vụ toàn bộ luồng khởi động, Dashboard, projects, media/proxy, catalog `.dat`/R2, export helpers, và các router vệ tinh. |
+| Backend fallback (Phase 5) | `src/backend/server.cjs` → `legacy-server.cjs` | Nạp lười trong cùng tiến trình chỉ khi nhận request thuộc các route chưa tách (render video đầy đủ, TTS/voice clone/voice studio native, AI clipping/recap, auto captions, footage finder, video reverse, gl-seam). |
 | UI | `catcut-clone/dist/` | React SPA đã format lại từ Vite bundle; asset/font/icon nằm cùng thư mục. |
-| Native resources | `catcut-clone/bin/`, `server/`, `scripts/` | FFmpeg/ffprobe và DLL, wrapper `.py` gọi module `.pyd` CPython 3.12. |
+| Native resources | `native/bin/`, `catcut-clone/{server,scripts}/` | FFmpeg/ffprobe và DLL, wrapper `.py` gọi module `.pyd` CPython 3.12. |
 
 Chi tiết vị trí code UI: [docs/UI-MAP.md](UI-MAP.md). Hợp đồng dữ liệu dự án: [docs/contracts/project-format.md](contracts/project-format.md). Hợp đồng IPC: [docs/contracts/ipc.md](contracts/ipc.md).
 
@@ -49,19 +52,19 @@ Khi chạy dev, main bật `remote-debugging-port=9223`; khi chạy packaged th�
 
 ## Dev và packaged khác nhau ở đâu
 
-| Mục | Dev (`catcut-clone/run.cmd`) | Packaged (`catcut-portable/`) |
+| Mục | Dev (`pnpm dev`) | Packaged (`release/win-unpacked/CatCut.exe`) |
 | --- | --- | --- |
 | `app.isPackaged` | `false` | `true` |
-| Thư mục làm việc | Bắt buộc là `catcut-clone` | Không phụ thuộc cwd |
-| UI | `<cwd>/dist` | `resources/app.asar/ui` |
-| Backend entry | `<cwd>/dist-server/server.cjs` (fallback `<cwd>/dist/server.cjs`) | `resources/app.asar/backend/server.cjs` |
-| Native resources | `<cwd>/` (`bin`, `scripts`, `server`) | `resources/` |
-| Electron binary | `catcut-clone/runtime/electron.exe` (chung, chính thức) | `catcut-portable/CatCut.exe` (cũng từ Electron chung, đã đổi tên) |
+| Thư mục làm việc | Không phụ thuộc cwd (`scripts/dev-launch.mjs` cô lập data vào `.cache/dev-data`) | Không phụ thuộc cwd |
+| UI | `out/runtime/dist` | `resources/app.asar/ui` |
+| Backend entry | `out/runtime/dist-server/server.cjs` (companion `legacy-server.cjs`) | `resources/app.asar/backend/server.cjs` (companion `legacy-server.cjs`) |
+| Native resources | `out/runtime/` (`bin`, `scripts`, `server`) | `resources/` |
+| Electron binary | `node_modules/electron/dist/electron.exe` | `release/win-unpacked/CatCut.exe` (7 fuses + ASAR integrity) |
 | DevTools | Tự mở detached, có debug port 9223 | Tắt; chỉ mở khi truyền cờ debug thủ công |
 | Log main | Ghi vào `<userData>/logs/catcut-main.log` | Chỉ ghi khi đặt `CATCUT_DEBUG_LOG=1` |
-| Phiên bản | Đọc `catcut-clone/package.json` | Đọc `package.json` trong asar |
+| Phiên bản | Đọc `package.json` | Đọc `package.json` trong asar |
 
-`src/main/main.cjs` dùng `process.cwd()` cho các đường dẫn dev, nên phải chạy qua `catcut-clone/run.ps1` hoặc đặt đúng working directory. Launcher cũng xoá `ELECTRON_RUN_AS_NODE` để Electron chung không khởi động nhầm thành Node.
+Đường rollback legacy vẫn được giữ nguyên qua `catcut-clone/run.cmd` (dev, bắt buộc cwd là `catcut-clone`) và `catcut-portable/` (portable dựng từ `tools/build-portable.ps1` chạy các file `.cjs` legacy).
 
 ## Xác thực và cách ly
 
@@ -92,15 +95,19 @@ Thư mục gốc mặc định là `%LOCALAPPDATA%\CatCut`. Hai launcher mặc �
 
 Schema chi tiết của dự án nằm ở [docs/contracts/project-format.md](contracts/project-format.md).
 
-## Backend
+## Backend (Hybrid TypeScript)
 
-- Là một file bundle duy nhất; các thư viện như Express, ws, iconv-lite, `@google/genai`, dữ liệu GLSL `gl-transitions` đã được bundle sẵn. Repo không cần `node_modules` để chạy backend.
-- `express.json` và `urlencoded` nhận tới `2000mb`. Route công khai được gắn theo router; toàn bộ router được mount sau middleware xác thực, parser body và trước error handler cuối.
-- Các nhóm route lớn: project và media, export/GPU pipeline, Voice Studio/TTS/voice clone, Footage Finder, AI Clipping/Recap, captions/video reverse, catalog R2, auth Google, hệ thống/settings/update/feedback.
-- Vị trí route tiêu biểu trong bản formatted hiện tại: `/api/system/paths` khoảng dòng 66.860, `/api/voice-studio/generate` khoảng 68.434, `/api/projects` khoảng 82.584, `/api/export-video` khoảng 103.604, middleware phiên khoảng 110.993. Số dòng có thể lệch sau khi sửa.
-- Danh sách 156 đường dẫn tĩnh: [API-MAP.md](../API-MAP.md).
-
-Một số router con được gắn lồng vào router khác thay vì mount trực tiếp trên `Yn` (ví dụ `yf` được alias thành `oH` và gắn bằng `dd.use(oH)` trong router export). Khi thêm route, hãy tìm router đang được mount tương ứng thay vì chỉ dựa vào tên biến.
+- `scripts/build-backend.mjs` đóng gói `src/backend/index.ts` qua `esbuild` cùng Express `4.22.3` (pin trong `devDependencies`) thành một file CJS duy nhất `out/backend/server.cjs`, không cần `node_modules` lúc runtime và không chứa top-level `require("electron")` (chỉ `src/backend/platform/adapters.ts` nạp lười bên trong hàm).
+- Trong chế độ `utilityProcess` mặc định, `safeStorage` không có sẵn trong tiến trình backend nên `SecretStore` gọi RPC bất đồng bộ (`readJsonAsync`/`writeJsonAsync`) qua `process.parentPort`; tương tự, thư mục export do người dùng chọn qua hộp thoại được main đồng bộ tường minh qua thông điệp `parentPort`.
+- Middleware xác thực `x-catcut-session` và bộ lọc file nhạy cảm (`.cjs`, `.map`, `.env*`) chạy trước mọi router. Body parser (`express.json` / `urlencoded`) gắn **theo từng route** để các route upload luồng nhị phân thô chưa tách vẫn nhận nguyên `IncomingMessage`.
+- **Các module đã chạy 100% trên TypeScript:**
+  - `core/` (`paths`, `settings`, `http-auth`, `errors`), `platform/` (`runtime`, `adapters`), `jobs/registry.ts`, `app/` (`createApp`, `startServer`, `cleanup`, `legacy-bridge`).
+  - `projects/` (`store`, `import-zip`, `history-router`, `router`, `static-routes`), `media/` (`url`, `direct-links`, `ffprobe`, `proxy`, `router`, `static-routes`), `catalog/` (`sealed`, `r2`, `router`).
+  - `export/` (`approved-dirs`, `jobs`, `runner`, `progress-router`, `cleanup-router`, `still-frame-router`).
+  - Router vệ tinh & Dashboard boot: `system/router.ts`, `debug-log/router.ts`, `broll/router.ts`, `update/router.ts`, `auth/router.ts`, `feedback/router.ts`, `telemetry/router.ts`, và `dashboard-reads/router.ts` (6 GET đọc khởi động Dashboard: `/api/cloned-voices`, `/api/voice-studio/{draft-state,history,engines,models/status}`, `/api/footage/projects` cùng `POST /api/voice-studio/draft-state` do Dashboard auto-save 400ms sau khi mount; riêng `models/status` tự delegate sang `legacyBridge` nếu legacy đã nạp để giữ tiến độ tải live).
+- **Cầu nối fallback lười (`src/backend/app/legacy-bridge.ts`):** giữ nguyên `legacy-server.cjs` (bản sao `src/backend/server.cjs`) ngoài đường boot mặc định. Khi đặt `CATCUT_FORBID_LEGACY_LOAD=1`, backend từ chối nạp legacy với HTTP `503`. Khi tắt cờ này, chỉ các route Phase 5 chưa tách (export video render, native STT/auto-captions, TTS/voice clone/voice studio mutation, AI clipping/recap, footage finder, video reverse, gl-seam) mới nạp lười `legacy-server.cjs` một lần trong cùng tiến trình với timer đã `.unref()` và chặn bind cổng thứ hai.
+- **Mặc định privacy/offline (ADR 0009):** telemetry và feedback tắt mặc định (feedback chỉ lưu cục bộ nếu chưa cấu hình `CATCUT_FEEDBACK_URL`, không gọi worker upstream), `update` và `R2` không phát request mạng khi chưa cấu hình URL, `auth` trả `configured: false` khi thiếu `SUPABASE_URL`/`SUPABASE_ANON_KEY`, secret luôn được mask/redact.
+- Tổng số đăng ký route khi hợp nhất TS + legacy giữ nguyên **177 đăng ký** (165 `/api` + 12 static GET, 155 path `/api` duy nhất). Danh sách đường dẫn tĩnh: [API-MAP.md](../API-MAP.md).
 
 ## UI
 
@@ -111,10 +118,9 @@ Một số router con được gắn lồng vào router khác thay vì mount tr�
 
 ## Quy trình build
 
-1. `catcut-clone/run.cmd` đồng bộ `src/main/main.cjs`, `src/preload/preload.cjs`, `src/backend/server.cjs` sang các đường dẫn runtime bị gitignore (`dist-electron/`, `dist-server/`) rồi mới chạy.
-2. Khi đóng gói portable, `tools/build-portable.ps1` stage main/preload/backend, UI `catcut-clone/dist`, `package.json` và hai file `extracted/backend/data/*.dat` vào `build/app/`.
-3. `tools/pack-asar.mjs` tạo `build/app.asar`, tính SHA-256 từng file và từng block 4 MiB, ghi header asar chuẩn Electron.
-4. Script ghi đè `catcut-portable/resources/app.asar`. Thư mục runtime Win32 (Electron, DLL, locale, `bin`, `scripts`, `server`, `elevate.exe`) nằm cố định trong `catcut-portable` và bị gitignore.
+1. `pnpm build` chạy `verify:electron`, biên dịch main/preload/renderer TypeScript qua `electron-vite`, chạy `scripts/build-backend.mjs` (`esbuild` → `out/backend/server.cjs`), rồi gọi `scripts/stage-runtime.mjs` để dựng `out/runtime/` gồm UI bundle, `server.cjs`, companion `legacy-server.cjs`, `.dat` catalogs, Python wrappers và `native/bin/` FFmpeg.
+2. `pnpm run package` (`scripts/package-win.mjs` + `electron-builder.yml`) đóng gói `release/win-unpacked/CatCut.exe` và archive `.zip` x64 với zero `node_modules` trong `resources/app.asar`, đầy đủ `resources/{bin,server,scripts}`, ASAR integrity và cả 7 `electronFuses` (ADR 0004).
+3. Các tệp legacy (`src/main/main.cjs`, `src/preload/preload.cjs`, `src/backend/server.cjs`, `catcut-clone/`, `extracted/`, `tools/`) được giữ nguyên làm mốc đối chiếu và rollback.
 
 Chi tiết thao tác và checklist: [docs/DEVELOPMENT.md](DEVELOPMENT.md). Lý do dùng Electron chung thay vì executable gốc: [docs/adr/0002-electron-runtime-and-asar.md](adr/0002-electron-runtime-and-asar.md).
 

@@ -149,6 +149,21 @@ function isFalsyFlag(raw: unknown): boolean {
   return lower === "0" || lower === "false" || lower === "off" || lower === "no";
 }
 
+export function isAllowedServiceUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.username || parsed.password) return false;
+    if (parsed.protocol === "https:") return true;
+    if (parsed.protocol === "http:") {
+      const host = parsed.hostname.toLowerCase();
+      return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function resolveExternalEndpoints(env: NodeJS.ProcessEnv = process.env): ExternalServiceEndpoints {
   return {
     telemetryEnabledEnv: isTruthyFlag(env.CATCUT_TELEMETRY),
@@ -163,7 +178,11 @@ export function resolveExternalEndpoints(env: NodeJS.ProcessEnv = process.env): 
 
 export function isMaskedSecret(value: unknown): boolean {
   const trimmed = String(value ?? "").trim();
-  return !trimmed || /^[•*]+$/.test(trimmed) || trimmed.includes("\u2022\u2022");
+  return !trimmed || /^[•*]+$/.test(trimmed) || trimmed.includes("\u2022\u2022") || trimmed.includes("**");
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function clampImageDuration(raw: unknown): number {
@@ -240,8 +259,8 @@ export function maskSettings(
     draftsDir: settings.draftsDir,
     downloadDir: settings.downloadDir,
     audioDraftsDir: settings.audioDraftsDir,
-    footageDraftsDir: settings.footageDraftsDir,
-    footageExportDir: settings.footageExportDir,
+    footageDraftsDir: extras.footageDraftsDir ?? settings.footageDraftsDir,
+    footageExportDir: extras.footageExportDir ?? settings.footageExportDir,
     materialsDir: settings.materialsDir,
     videoRecordDir: settings.videoRecordDir,
     selectedModel: settings.selectedModel,
@@ -401,17 +420,20 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       if (item?.id) existingKeysById.set(item.id, item);
     }
 
-    const restoreMaskedKey = (entry: StoredAiKey): StoredAiKey => {
-      if (!entry || typeof entry !== "object") return entry;
+    const restoreMaskedKey = (entry: StoredAiKey): StoredAiKey | null => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
       const existing = entry.id ? existingKeysById.get(entry.id) : undefined;
-      return existing && isMaskedSecret(entry.key) ? { ...entry, key: existing.key } : entry;
+      if (isMaskedSecret(entry.key)) {
+        return existing?.key ? { ...entry, key: existing.key } : null;
+      }
+      return entry;
     };
 
     let nextAiKeys: StoredAiKey[];
     if (patch.aiKeys !== undefined) {
-      const incoming = (Array.isArray(patch.aiKeys) ? patch.aiKeys : []).map((entry) =>
-        restoreMaskedKey(entry as StoredAiKey),
-      );
+      const incoming = (Array.isArray(patch.aiKeys) ? patch.aiKeys : [])
+        .map((entry) => restoreMaskedKey(entry as StoredAiKey))
+        .filter((entry): entry is StoredAiKey => entry !== null);
       if (patch.isDeleteAction === true) {
         nextAiKeys = incoming;
       } else {
@@ -514,33 +536,40 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     }
     delete nextTtsSettings.history;
 
-    if (
-      restPatch.voiceAiKeys !== undefined &&
-      restPatch.voiceAiKeys &&
-      typeof restPatch.voiceAiKeys === "object"
-    ) {
-      const prevVoiceKeys =
-        current.voiceAiKeys && typeof current.voiceAiKeys === "object" ? current.voiceAiKeys : {};
-      const incomingVoiceKeys = restPatch.voiceAiKeys as Record<string, unknown>;
+    if (isPlainObject(restPatch.voiceAiKeys)) {
+      const prevVoiceKeys = isPlainObject(current.voiceAiKeys) ? current.voiceAiKeys : {};
+      const incomingVoiceKeys = restPatch.voiceAiKeys;
       const providers = Array.isArray(nextTtsSettings.providers)
         ? (nextTtsSettings.providers as StoredTtsProvider[])
         : [];
-      const findProviderKey = (id: string, needle: string): string => {
+      const findProviderKey = (id: string): string => {
+        const needle = id === "elevenlabs" ? "eleven" : id.toLowerCase();
         const match = providers.find(
-          (p) => p?.id === id || String(p?.name || "").toLowerCase().includes(needle),
+          (p) =>
+            p?.id?.toLowerCase() === id.toLowerCase() ||
+            String(p?.name || "").toLowerCase().includes(needle),
         );
         return String(match?.savedApiKey || match?.apiKey || prevVoiceKeys[id] || "");
       };
-      restPatch.voiceAiKeys = {
-        ...prevVoiceKeys,
-        ...incomingVoiceKeys,
-        elevenlabs: isMaskedSecret(incomingVoiceKeys.elevenlabs)
-          ? findProviderKey("elevenlabs", "eleven")
-          : String(incomingVoiceKeys.elevenlabs).trim(),
-        minimax: isMaskedSecret(incomingVoiceKeys.minimax)
-          ? findProviderKey("minimax", "minimax")
-          : String(incomingVoiceKeys.minimax).trim(),
-      };
+      const mergedVoiceKeys: Record<string, unknown> = { ...prevVoiceKeys };
+      for (const [k, rawVal] of Object.entries(incomingVoiceKeys)) {
+        if (isMaskedSecret(rawVal)) {
+          const existing = findProviderKey(k);
+          if (existing) mergedVoiceKeys[k] = existing;
+          else delete mergedVoiceKeys[k];
+        } else {
+          mergedVoiceKeys[k] = String(rawVal).trim();
+        }
+      }
+      for (const k of ["elevenlabs", "minimax"]) {
+        if (!(k in incomingVoiceKeys) && !(k in mergedVoiceKeys)) {
+          const fallback = findProviderKey(k);
+          if (fallback) mergedVoiceKeys[k] = fallback;
+        }
+      }
+      restPatch.voiceAiKeys = mergedVoiceKeys;
+    } else if (restPatch.voiceAiKeys !== undefined) {
+      delete restPatch.voiceAiKeys;
     }
 
     const nextSettings: StoredSettings = {
@@ -588,6 +617,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     nextTts.processingDevice = "auto";
 
     const nextSettings: StoredSettings = {
+      ...current,
       draftsDir: defaultDrafts,
       downloadDir: paths.defaultVideosDir,
       audioDraftsDir: paths.defaultAudiosDir,

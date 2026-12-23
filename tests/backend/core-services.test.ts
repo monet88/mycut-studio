@@ -13,6 +13,7 @@ import {
 } from "../../src/backend/core/paths";
 import {
   createSettingsService,
+  isAllowedServiceUrl,
   isMaskedSecret,
   maskSettings,
   resolveExternalEndpoints,
@@ -285,18 +286,32 @@ describe("core/settings", () => {
 
     // Updating with masked placeholders preserves stored secrets without leaking them in masked output.
     expect(isMaskedSecret("••••••")).toBe(true);
+    expect(isMaskedSecret("**")).toBe(true);
     expect(isMaskedSecret("sk-real")).toBe(false);
+    expect(isAllowedServiceUrl("http://[::1]:8080")).toBe(true);
     settings.write({
       apiKey: "••••",
-      aiKeys: [{ id: "k1", provider: "gemini", key: "••••", enabled: true }],
+      aiKeys: [
+        { id: "k1", provider: "gemini", key: "••••", enabled: true },
+        { id: "unmatched", provider: "gemini", key: "••••", enabled: true },
+      ],
       ttsSettings: {
         providers: [{ id: "elevenlabs", name: "ElevenLabs", enabled: true, apiKey: "****" }],
       },
-      voiceAiKeys: { elevenlabs: "••••", minimax: "" },
+      voiceAiKeys: { elevenlabs: "••••", minimax: "", customVendor: "custom-raw" },
     });
     expect(settings.read().apiKey).toBe("gemini-raw-secret");
+    expect(settings.read().aiKeys.map((item) => item.id)).toEqual(["k1"]);
     expect((settings.read().voiceAiKeys as Record<string, string>).elevenlabs).toBe("el-raw-secret");
     expect((settings.read().voiceAiKeys as Record<string, string>).minimax).toBe("mm-raw-secret");
+    expect((settings.read().voiceAiKeys as Record<string, string>).customVendor).toBe("custom-raw");
+
+    // Non-plain-object voiceAiKeys are ignored and masked custom vendor keys are preserved.
+    settings.write({ voiceAiKeys: ["bad"] as unknown as Record<string, unknown> });
+    settings.write({ voiceAiKeys: null as unknown as Record<string, unknown> });
+    settings.write({ voiceAiKeys: { customVendor: "••••", unknownVendor: "**" } });
+    expect((settings.read().voiceAiKeys as Record<string, string>).customVendor).toBe("custom-raw");
+    expect((settings.read().voiceAiKeys as Record<string, string>).unknownVendor).toBeUndefined();
 
     const masked = maskSettings(settings.read()) as Record<string, unknown>;
     expect(masked.apiKey).toBeUndefined();
@@ -314,11 +329,12 @@ describe("core/settings", () => {
       hasApiKey: true,
     });
 
-    // Reset keeps telemetryEnabled off and preserves secrets/known dirs.
+    // Reset keeps telemetryEnabled off and preserves secrets/known dirs/unknown top-level keys (ADR 0010).
     const resetResult = settings.reset();
     expect(resetResult.telemetryEnabled).toBe(false);
     expect(resetResult.defaultFrameRate).toBe(30);
     expect(resetResult.apiKey).toBe("gemini-raw-secret");
+    expect(resetResult.futureCustomFlag).toBe("keep-me");
 
     // Telemetry turns on only when both flag and URL are explicitly configured.
     settings.write({ telemetryEnabled: true });

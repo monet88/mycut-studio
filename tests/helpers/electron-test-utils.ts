@@ -123,10 +123,11 @@ function wrapElectronHandle(
 
 export async function launchIsolatedElectron(
   entryDir: string,
-  options: { prefix?: string; timeout?: number } = {},
+  options: { prefix?: string; timeout?: number; env?: Record<string, string> } = {},
 ): Promise<IsolatedElectronHandle> {
   const { tempRoot, userDataDir, env } = createIsolatedElectronEnv(options.prefix ?? "catcut-electron-test-");
   env.CATCUT_DISABLE_DEVTOOLS = "1";
+  if (options.env) Object.assign(env, options.env);
   const electronExecutable = require("electron") as string;
   const electronApp = await electron.launch({
     executablePath: electronExecutable,
@@ -140,9 +141,10 @@ export async function launchIsolatedElectron(
 
 export async function launchPackagedElectron(
   exePath: string,
-  options: { prefix?: string; timeout?: number } = {},
+  options: { prefix?: string; timeout?: number; env?: Record<string, string> } = {},
 ): Promise<IsolatedElectronHandle> {
   const { tempRoot, userDataDir, env } = createIsolatedElectronEnv(options.prefix ?? "catcut-packaged-test-");
+  if (options.env) Object.assign(env, options.env);
   const electronApp = await electron.launch({
     executablePath: exePath,
     args: [...SOFTWARE_WEBGL_FLAGS],

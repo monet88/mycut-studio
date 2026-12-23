@@ -28,6 +28,7 @@ import {
   streamRequestToFile,
 } from "../../src/backend/projects/import-zip";
 import { createProjectsRouter } from "../../src/backend/projects/router";
+import { createFilmstripTelemetryStore } from "../../src/backend/telemetry/router";
 import { createProjectStore } from "../../src/backend/projects/store";
 import { APPROVE_EXPORT_DIR_MESSAGE_TYPE } from "../../src/shared/contracts";
 
@@ -1344,11 +1345,22 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
       const clip2 = path.join(proj2.projectDir!, "videos", "clip.mp4");
       writeFileSync(clip2, "mp4");
       const spawned: Array<{ args: string[]; killed: boolean }> = [];
+      const filmstripTelemetry = createFilmstripTelemetryStore();
       const handle = createProjectsRouter({
         paths: h.paths,
         settings: h.settings,
         projectStore: h.store,
         directLinks: h.directLinks,
+        filmstripTelemetry,
+        mediaProbe: {
+          probeVideo: async () => null,
+          probeVideoSync: () => null,
+          probeDuration: async () => null,
+          probeTiming: async () => {
+            await new Promise((resolve) => setTimeout(resolve, 120));
+            return { fps: 30, fpsNum: 30, fpsDen: 1, nbFrames: 30, isVfr: false, startTime: 0, duration: 1 };
+          },
+        },
         runtime: { getFFmpegBin: () => "ffmpeg", getFFprobeBin: () => "ffprobe", getSpawnEnv: () => ({}) },
         spawn: ((_bin: string, args: string[]) => {
           const rec = { args, killed: false };
@@ -1406,8 +1418,70 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
             resolve();
           }, 50);
         });
-        await new Promise((resolve) => setTimeout(resolve, 60));
-        expect(spawned.some((s) => s.killed)).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(spawned.some((s) => s.killed)).toBe(false);
+        expect(filmstripTelemetry.snapshot().ffmpegAborts).toBeGreaterThanOrEqual(1);
+        expect(filmstripTelemetry.snapshot().completedRequests).toBe(0);
+
+        // Also confirm abort during active FFmpeg kills child without incrementing completedRequests.
+        const handle2 = createProjectsRouter({
+          paths: h.paths,
+          settings: h.settings,
+          projectStore: h.store,
+          directLinks: h.directLinks,
+          filmstripTelemetry,
+          runtime: { getFFmpegBin: () => "ffmpeg", getFFprobeBin: () => "ffprobe", getSpawnEnv: () => ({}) },
+          spawn: ((_bin: string, args: string[]) => {
+            const rec = { args, killed: false };
+            spawned.push(rec);
+            const proc = Object.assign(new EventEmitter(), {
+              stdout: new EventEmitter(),
+              kill: () => {
+                rec.killed = true;
+                setImmediate(() => proc.emit("close", 1));
+                return true;
+              },
+            });
+            return proc as never;
+          }) as never,
+        });
+        const srv2 = http.createServer(express().use(handle2.router));
+        await new Promise<void>((resolve) => srv2.listen(0, "127.0.0.1", resolve));
+        const port2 = (srv2.address() as { port: number }).port;
+        try {
+          await new Promise<void>((resolve) => {
+            const body = JSON.stringify({
+              videoUrl: `/projects/${proj2.id}/videos/clip.mp4`,
+              items: [{ key: "abort_2", timestamp: 0 }],
+            });
+            const req = http.request(
+              {
+                hostname: "127.0.0.1",
+                port: port2,
+                path: `/api/projects/${proj2.id}/filmstrip-extract`,
+                method: "POST",
+                headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
+              },
+              () => resolve(),
+            );
+            req.on("error", () => resolve());
+            req.write(body);
+            req.end();
+            setTimeout(() => {
+              req.destroy();
+              resolve();
+            }, 50);
+          });
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          expect(spawned.some((s) => s.killed)).toBe(true);
+          expect(filmstripTelemetry.snapshot().completedRequests).toBe(0);
+        } finally {
+          await new Promise<void>((resolve) => {
+            srv2.closeAllConnections?.();
+            srv2.close(() => resolve());
+          });
+          handle2.dispose();
+        }
       } finally {
         await new Promise<void>((resolve) => {
           srv.closeAllConnections?.();

@@ -43,7 +43,7 @@ function isProjectsPath(rawPath: string): boolean {
   return normalized === "/projects" || normalized.startsWith("/projects/");
 }
 
-function normalizeFootageDir(rawDir: unknown, fallbackDir: string): string {
+export function normalizeFootageDir(rawDir: unknown, fallbackDir: string): string {
   if (typeof rawDir !== "string" || !rawDir.trim()) return fallbackDir;
   const trimmed = rawDir.trim();
   if (/^[a-zA-Z]:[/\\]*$/.test(trimmed)) {
