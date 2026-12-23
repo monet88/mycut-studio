@@ -1,0 +1,38 @@
+{
+  "name": "catcut",
+  "version": "1.0.3",
+  "private": true,
+  "description": "CatCut desktop application",
+  "main": "out/main/index.js",
+  "packageManager": "pnpm@12.30.1",
+  "scripts": {
+    "postinstall": "install-electron",
+    "verify:electron": "node scripts/verify-electron.mjs",
+    "native:fetch": "node scripts/native-fetch.mjs",
+    "dev": "node scripts/dev-launch.mjs",
+    "build": "node scripts/verify-electron.mjs && electron-vite build && node scripts/stage-runtime.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "lint": "oxlint --deny-warnings src tests scripts && node scripts/check-invariants.mjs",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "verify": "pnpm lint && pnpm typecheck && pnpm build && pnpm test && pnpm test:e2e"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "electron": "45.5.0",
+    "electron-vite": "6.0.0",
+    "esbuild": "0.28.2",
+    "jsdom": "31.3.0",
+    "oxlint": "1.99.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "6.0.3",
+    "vite": "8.4.5",
+    "vitest": "5.1.2",
+    "zod": "4.6.7"
+  }
+}

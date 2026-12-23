@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": [
+    "src/main/main.cjs",
+    "src/preload/preload.cjs",
+    "src/backend/server.cjs",
+    "catcut-clone/**",
+    "extracted/**",
+    "tools/**"
+  ]
+}

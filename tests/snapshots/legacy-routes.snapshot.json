@@ -1,0 +1,719 @@
+{
+  "note": "Runtime baseline from Express router stack (177 registrations: 165 /api + 12 static GET, 155 unique /api paths). API-MAP.md's 156 is a static-string rough count, not the runtime baseline.",
+  "summary": {
+    "totalRegistrations": 177,
+    "apiRegistrations": 165,
+    "staticGetRegistrations": 12,
+    "uniqueApiPaths": 155
+  },
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/api/debug-log"
+    },
+    {
+      "method": "GET",
+      "path": "/public/audio/:folder/:filename"
+    },
+    {
+      "method": "GET",
+      "path": "/audio/:folder/:filename"
+    },
+    {
+      "method": "GET",
+      "path": "/promo/:filename"
+    },
+    {
+      "method": "GET",
+      "path": "/public/notifications/:filename"
+    },
+    {
+      "method": "GET",
+      "path": "/notifications/:filename"
+    },
+    {
+      "method": "GET",
+      "path": "/public/support/:filename"
+    },
+    {
+      "method": "GET",
+      "path": "/support/:filename"
+    },
+    {
+      "method": "GET",
+      "path": "/public/stickers/:filename"
+    },
+    {
+      "method": "GET",
+      "path": "/stickers/:filename"
+    },
+    {
+      "method": "GET",
+      "path": "/public/stickers/:folder/:filename"
+    },
+    {
+      "method": "GET",
+      "path": "/stickers/:folder/:filename"
+    },
+    {
+      "method": "GET",
+      "path": "/voice-previews/:filename"
+    },
+    {
+      "method": "GET",
+      "path": "/api/system/paths"
+    },
+    {
+      "method": "GET",
+      "path": "/api/font-favorites"
+    },
+    {
+      "method": "POST",
+      "path": "/api/font-favorites"
+    },
+    {
+      "method": "GET",
+      "path": "/api/favorites"
+    },
+    {
+      "method": "POST",
+      "path": "/api/favorites"
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings"
+    },
+    {
+      "method": "POST",
+      "path": "/api/settings"
+    },
+    {
+      "method": "POST",
+      "path": "/api/verify-and-list-models"
+    },
+    {
+      "method": "GET",
+      "path": "/api/system/cache-info"
+    },
+    {
+      "method": "POST",
+      "path": "/api/settings/reset"
+    },
+    {
+      "method": "POST",
+      "path": "/api/system/clear-app-cache"
+    },
+    {
+      "method": "POST",
+      "path": "/api/system/clear-cache"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tts/voices"
+    },
+    {
+      "method": "GET",
+      "path": "/api/cloned-voices"
+    },
+    {
+      "method": "GET",
+      "path": "/api/cloned-voices/preview-script"
+    },
+    {
+      "method": "GET",
+      "path": "/api/cloned-voices/preview-pools"
+    },
+    {
+      "method": "POST",
+      "path": "/api/cloned-voices/upload-sample"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/cloned-voices/temp-sample"
+    },
+    {
+      "method": "POST",
+      "path": "/api/cloned-voices/link-sample"
+    },
+    {
+      "method": "GET",
+      "path": "/api/cloned-voices/local-sample"
+    },
+    {
+      "method": "POST",
+      "path": "/api/cloned-voices/transcribe-sample"
+    },
+    {
+      "method": "POST",
+      "path": "/api/cloned-voices"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/cloned-voices/:id"
+    },
+    {
+      "method": "GET",
+      "path": "/api/system/diagnostic-info"
+    },
+    {
+      "method": "POST",
+      "path": "/api/benchmark/save-report"
+    },
+    {
+      "method": "GET",
+      "path": "/api/voice-studio/engines"
+    },
+    {
+      "method": "POST",
+      "path": "/api/voice-studio/dismiss-model-prompt"
+    },
+    {
+      "method": "GET",
+      "path": "/api/voice-studio/models/status"
+    },
+    {
+      "method": "POST",
+      "path": "/api/voice-studio/models/download"
+    },
+    {
+      "method": "POST",
+      "path": "/api/voice-studio/models/cancel"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/voice-studio/models/:engineId"
+    },
+    {
+      "method": "GET",
+      "path": "/api/voice-studio/draft-state"
+    },
+    {
+      "method": "POST",
+      "path": "/api/voice-studio/draft-state"
+    },
+    {
+      "method": "POST",
+      "path": "/api/voice-studio/generate"
+    },
+    {
+      "method": "GET",
+      "path": "/api/voice-studio/audio/:filename"
+    },
+    {
+      "method": "GET",
+      "path": "/api/voice-studio/history"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/voice-studio/history/:id"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/voice-studio/history"
+    },
+    {
+      "method": "POST",
+      "path": "/api/voice-studio/add-to-editor"
+    },
+    {
+      "method": "GET",
+      "path": "/api/broll-files"
+    },
+    {
+      "method": "POST",
+      "path": "/api/upload-broll"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/delete-broll/:name"
+    },
+    {
+      "method": "GET",
+      "path": "/api/download-placeholder"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auto-captions/whisper-models"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auto-captions/progress"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auto-captions/cancel"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auto-captions"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-clipping"
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/:id/history/:type"
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/:id/history/:type/:historyId"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/projects/:id/history/:type"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/projects/:id/history/:type/:historyId"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-recap-script"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-recap-translate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-recap-preview-audio"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-recap-digest"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-recap-rescan"
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects/create"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects/import-zip"
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/:id/audit-media"
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/:id"
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/:id/proxy-status"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects/:id/save"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/projects/:id"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects/:id/duplicate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects/:id/touch-open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects/:id/timeline-zoom"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects/:id/upload-stream"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects/:id/upload"
+    },
+    {
+      "method": "POST",
+      "path": "/api/generate-proxy"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/projects/:id/delete-asset"
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/:id/cache-info"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects/:id/clear-cache"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects/:id/cache/waveform"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects/:id/cache/generate-waveform"
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/:id/media-timing"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects/:id/filmstrip-extract"
+    },
+    {
+      "method": "GET",
+      "path": "/api/telemetry/filmstrip-stats"
+    },
+    {
+      "method": "POST",
+      "path": "/api/telemetry/filmstrip-stats/reset"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects/:id/cache/filmstrip"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects/:id/cache/bootstrap"
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/:id/cache/manifest"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export-still-frame"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects/:id/link-media"
+    },
+    {
+      "method": "GET",
+      "path": "/api/media/stream"
+    },
+    {
+      "method": "POST",
+      "path": "/api/media/check-file-exists"
+    },
+    {
+      "method": "POST",
+      "path": "/api/media/reveal-in-folder"
+    },
+    {
+      "method": "GET",
+      "path": "/api/export-progress/:jobId"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export/check-unique-name"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export/captions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/export-performance-report-latest"
+    },
+    {
+      "method": "GET",
+      "path": "/api/export-performance-report/:jobId"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export-cancel"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export-benchmark-10s"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export/gl-seam-extract"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export/gl-seam-cache-check-batch"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export/gl-seam-bin"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export/gl-seam"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export-timeline-zip"
+    },
+    {
+      "method": "POST",
+      "path": "/api/cleanup-export-file"
+    },
+    {
+      "method": "POST",
+      "path": "/api/cleanup-all-old-exports"
+    },
+    {
+      "method": "GET",
+      "path": "/api/video/reverse/progress/:jobId"
+    },
+    {
+      "method": "POST",
+      "path": "/api/video/reverse/cancel"
+    },
+    {
+      "method": "POST",
+      "path": "/api/video/reverse"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export/sticker-cache-check"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export/sticker-upload"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export/filter-overlay-cache-check"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export/filter-overlay-upload"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export/text-overlay-cache-check-batch"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export/text-overlay-upload-batch"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export/text-anim-cache-check"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export/text-anim-upload"
+    },
+    {
+      "method": "POST",
+      "path": "/api/export-video"
+    },
+    {
+      "method": "GET",
+      "path": "/api/update/manifest"
+    },
+    {
+      "method": "GET",
+      "path": "/api/update/download-demo"
+    },
+    {
+      "method": "POST",
+      "path": "/api/update/install"
+    },
+    {
+      "method": "POST",
+      "path": "/api/update/relaunch"
+    },
+    {
+      "method": "GET",
+      "path": "/api/footage/projects"
+    },
+    {
+      "method": "GET",
+      "path": "/api/footage/projects/:id"
+    },
+    {
+      "method": "POST",
+      "path": "/api/footage/projects/:id/save"
+    },
+    {
+      "method": "POST",
+      "path": "/api/footage/projects/create"
+    },
+    {
+      "method": "POST",
+      "path": "/api/footage/projects/:id/rename"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/footage/projects/:id"
+    },
+    {
+      "method": "POST",
+      "path": "/api/footage/projects/:id/duplicate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/footage/projects/batch-delete"
+    },
+    {
+      "method": "POST",
+      "path": "/api/footage/search"
+    },
+    {
+      "method": "GET",
+      "path": "/api/footage/heatmap/:videoId"
+    },
+    {
+      "method": "GET",
+      "path": "/api/footage/formats/:videoId"
+    },
+    {
+      "method": "POST",
+      "path": "/api/footage/publish-dates"
+    },
+    {
+      "method": "GET",
+      "path": "/api/footage/cuts/events"
+    },
+    {
+      "method": "POST",
+      "path": "/api/footage/cuts/batch"
+    },
+    {
+      "method": "POST",
+      "path": "/api/footage/cuts/:jobId/cancel"
+    },
+    {
+      "method": "GET",
+      "path": "/api/footage/cuts/project/:projectId"
+    },
+    {
+      "method": "POST",
+      "path": "/api/footage/download-cut"
+    },
+    {
+      "method": "POST",
+      "path": "/api/footage/download-all-cuts"
+    },
+    {
+      "method": "POST",
+      "path": "/api/footage/open-export-folder"
+    },
+    {
+      "method": "GET",
+      "path": "/api/footage/stream-cut"
+    },
+    {
+      "method": "POST",
+      "path": "/api/footage/cuts/export-zip"
+    },
+    {
+      "method": "POST",
+      "path": "/api/footage/add-to-editor"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/session"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/google/start"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/callback"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/signout"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/status"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/audio"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/models"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/promo"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/stickers"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/filters"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/transitions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/effects"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/voices"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/text-effects"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/text-animations"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/animations"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/cache-status"
+    },
+    {
+      "method": "POST",
+      "path": "/api/r2/prefetch"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/notifications"
+    },
+    {
+      "method": "POST",
+      "path": "/api/r2/notifications/read"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/community"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/legal"
+    },
+    {
+      "method": "GET",
+      "path": "/api/r2/catalog/support"
+    },
+    {
+      "method": "POST",
+      "path": "/api/feedback"
+    }
+  ]
+}

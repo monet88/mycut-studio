@@ -1,0 +1,208 @@
+{
+  "schema": 1,
+  "profile": "catcut-1.0.3-win64",
+  "assets": [
+    {
+      "id": "ffmpeg",
+      "group": "ffmpeg",
+      "required": true,
+      "kind": "zip",
+      "version": "e1b5b99-catcut-lean",
+      "filename": "native-win64-v1.zip",
+      "githubRelease": {
+        "owner": "monet88",
+        "repo": "catcut",
+        "tag": "native-assets-v1",
+        "asset": "native-win64-v1.zip"
+      },
+      "size": 36466152,
+      "sha256": "541d2196b1b540eb29ba70ee804f3df5c8a406b216abaf3c4a272ab537c72a43",
+      "extractTo": "native/bin",
+      "license": "GPL-3.0-only",
+      "redistribution": "private-only",
+      "files": [
+        {
+          "name": "ffmpeg.exe",
+          "size": 553984,
+          "sha256": "1f4dbbd57c4e836d6034e1a60e56f8e1bc0959f528a5e4c521e412c0e395e64a",
+          "license": "GPL-3.0-only"
+        },
+        {
+          "name": "ffprobe.exe",
+          "size": 267264,
+          "sha256": "46a91c59a9d0c865aabe3bf719b5f687edaf677fb596f6cd9f3564aee45a47ef",
+          "license": "GPL-3.0-only"
+        },
+        {
+          "name": "avcodec-62.dll",
+          "size": 62801920,
+          "sha256": "a15045a4ab4bdf4a7ef1a3a4f1d043a552529dd1df183ac9c02693efff58905e",
+          "license": "GPL-3.0-only"
+        },
+        {
+          "name": "avdevice-62.dll",
+          "size": 153088,
+          "sha256": "b56e87ca386431fa6af9dc3c2cb8875fbd1586dc90f41ceecfc008b61914e16e",
+          "license": "GPL-3.0-only"
+        },
+        {
+          "name": "avfilter-11.dll",
+          "size": 19492864,
+          "sha256": "0c639ba5bb8c01f107aec20e17582494ff5f5a87922e139f60a8bd0d7860cf3e",
+          "license": "GPL-3.0-only"
+        },
+        {
+          "name": "avformat-62.dll",
+          "size": 5187584,
+          "sha256": "6884135233145f3b82c92cb2f65b5cdcb2a5cfe84b4d3d4940691eca36b02f71",
+          "license": "GPL-3.0-only"
+        },
+        {
+          "name": "avutil-60.dll",
+          "size": 2550784,
+          "sha256": "fcb5aced8079dbd4c39fb1e99f28dff119a405659c49814886d48e07301ca8a8",
+          "license": "GPL-3.0-only"
+        },
+        {
+          "name": "swresample-6.dll",
+          "size": 748544,
+          "sha256": "0ced764af896ca71a68f52d65b1a850d715eb1c115e6353b8bbd2b003b9cf77f",
+          "license": "GPL-3.0-only"
+        },
+        {
+          "name": "swscale-9.dll",
+          "size": 2082304,
+          "sha256": "6f936d472444378223d9d6af95e16a4dc612dcb32101fa35c77b679089ae3bcd",
+          "license": "GPL-3.0-only"
+        },
+        {
+          "name": "FFMPEG-LICENSE.txt",
+          "size": 35147,
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "license": "GPL-3.0-only"
+        }
+      ]
+    },
+    {
+      "id": "python-runtime",
+      "group": "python-runtime",
+      "required": false,
+      "kind": "zip",
+      "version": "3.12.10-catcut-py312-win64-v1",
+      "filename": "catcut-python-runtime-win64.zip",
+      "url": "https://pub-105337751dc7470abf9b2a18d0032964.r2.dev/runtime/catcut-python-runtime-win64.zip",
+      "size": 125941021,
+      "sha256": "9866d30eb5653f7317dde333f8e961e63057aab83477f4d778691564a20123a0",
+      "extractTo": "native/runtime/python",
+      "requiredPaths": [
+        "python.exe",
+        "python312.dll",
+        "python3.dll",
+        "Lib/site-packages/onnxruntime"
+      ],
+      "marker": {
+        "file": ".catcut-py312-ready",
+        "content": "py312-win64-v1\n"
+      },
+      "license": "PSF-2.0 + third-party notices inside archive",
+      "redistribution": "private-cache-only"
+    },
+    {
+      "id": "vieneu",
+      "group": "vieneu",
+      "required": false,
+      "kind": "zip",
+      "version": "v1.0.0",
+      "filename": "vieneu-tts-v3-turbo.zip",
+      "url": "https://github.com/datnvpnp/catcut-models/releases/download/v1.0.0/vieneu-tts-v3-turbo.zip",
+      "size": 551023834,
+      "sha256": "d0f8050bd123b1a58a56a89638557d44ef592a18c31a48e9be25216a7c3c9d1f",
+      "extractTo": "native/models",
+      "requiredPaths": [
+        "vieneu-tts-v3-turbo",
+        "moss-audio-tokenizer-nano-onnx"
+      ],
+      "license": "Apache-2.0",
+      "redistribution": "upstream-apache-2.0"
+    },
+    {
+      "id": "audio8",
+      "group": "audio8",
+      "required": false,
+      "kind": "zip",
+      "version": "v1.0.0",
+      "filename": "audio8-tts-0.6b-int4.zip",
+      "url": "https://github.com/datnvpnp/catcut-models/releases/download/v1.0.0/audio8-tts-0.6b-int4.zip",
+      "size": 938396769,
+      "sha256": "4236f67e658fc892802947228f075765a06409ede26bde083f28309f770d98e3",
+      "extractTo": "native/models/audio8-tts-0.6b-int4",
+      "license": "Apache-2.0",
+      "redistribution": "private-cache-only"
+    },
+    {
+      "id": "whisper",
+      "group": "whisper",
+      "required": false,
+      "kind": "file",
+      "version": "ggml-small-q5_1@5359861c739e955e79d9a303bcbc70fb988958b1",
+      "filename": "ggml-small-q5_1.bin",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin",
+      "size": 190085487,
+      "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+      "installTo": "native/models/whisper-ggml/ggml-small-q5_1.bin",
+      "license": "MIT",
+      "redistribution": "upstream-mit"
+    },
+    {
+      "id": "stt-runtime-cpu",
+      "group": "stt-runtime",
+      "required": false,
+      "kind": "zip",
+      "version": "v1.0.0-cpu",
+      "filename": "catcut-speech-runtime-win64.zip",
+      "url": "https://github.com/datnvpnp/catcut-models/releases/download/v1.0.0/catcut-speech-runtime-win64.zip",
+      "size": 17662232,
+      "sha256": "747a043e8887f130e7b03b952ac06505d2556b01f02e9a08a04d6bd629183351",
+      "extractTo": "native/bin/stt/cpu",
+      "requiredPaths": [
+        "catcut-stt.exe",
+        "whisper.dll"
+      ],
+      "license": "Proprietary / unverified (private-only)",
+      "redistribution": "private-only"
+    },
+    {
+      "id": "stt-runtime-vulkan",
+      "group": "stt-runtime",
+      "required": false,
+      "kind": "zip",
+      "version": "v1.0.0-vulkan",
+      "filename": "catcut-speech-runtime-vulkan-win64.zip",
+      "url": "https://github.com/datnvpnp/catcut-models/releases/download/v1.0.0/catcut-speech-runtime-vulkan-win64.zip",
+      "size": 19759137,
+      "sha256": "165e049712a695ebf99734369648c56d79fe250159685780d57ef366150c8793",
+      "extractTo": "native/bin/stt/vulkan",
+      "requiredPaths": [
+        "catcut-stt.exe",
+        "whisper.dll",
+        "ggml-vulkan.dll"
+      ],
+      "license": "Proprietary / unverified (private-only)",
+      "redistribution": "private-only"
+    },
+    {
+      "id": "yt-dlp",
+      "group": "yt-dlp",
+      "required": false,
+      "kind": "file",
+      "version": "2026.12.12",
+      "filename": "yt-dlp.exe",
+      "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe",
+      "size": 23676803,
+      "sha256": "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6",
+      "installTo": "native/bin/yt-dlp.exe",
+      "license": "Unlicense + third-party notices",
+      "redistribution": "upstream-unlicense"
+    }
+  ]
+}
