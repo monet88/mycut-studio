@@ -1,0 +1,17 @@
+{
+  "name": "catcut",
+  "private": true,
+  "version": "1.0.3",
+  "description": "CatCut - PC Video Editor",
+  "author": "CatCut",
+  "type": "module",
+  "main": "dist-electron/main.cjs",
+  "dependencies": {
+    "@google/genai": "^2.4.0",
+    "@huggingface/transformers": "^4.3.2",
+    "dotenv": "^17.2.3",
+    "express": "^4.21.2",
+    "gl-transitions": "^3.3.0",
+    "mediabunny": "^1.66.5"
+  }
+}

@@ -1,0 +1,7 @@
+import asyncio, inspect, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _batch_audio8_tts_core as _m
+if __name__ == "__main__":
+    _r = _m.main()
+    if inspect.iscoroutine(_r):
+        asyncio.run(_r)

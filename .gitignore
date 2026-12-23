@@ -1,0 +1,27 @@
+# Installer, runtime and packaged outputs (too large for git; stay local)
+/CatCut-Setup-*.exe
+/build/
+/catcut-portable/
+/catcut-clone/runtime/
+/catcut-clone/bin/
+/.cache/
+/.smoke*/
+
+# Local app data used by the dev/portable launchers
+**/.data/
+
+# Generated intermediates
+*.deob.cjs
+__pycache__/
+*.pyc
+/catcut-clone/dist-electron/main.cjs
+/catcut-clone/dist-electron/preload.cjs
+/catcut-clone/dist-server/server.cjs
+
+# Tooling and local secrets
+node_modules/
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db
