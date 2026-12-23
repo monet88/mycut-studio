@@ -1,8 +1,58 @@
-# Bản đồ UI đã khôi phục
+# Bản đồ UI CatCut
 
-UI là Vite SPA đã build, được format lại bằng Prettier. Không có source map hay mã TS/TSX gốc, tên biến/component đã bị minify. Tài liệu này ánh xạ các chunk, màn hình và ký hiệu quan trọng để tìm code nhanh. Số dòng tính theo file đã format hiện tại trong `catcut-clone/dist/assets/` và có thể lệch sau khi sửa.
+Màn hình Dashboard mặc định (`/`, `/index.html`) chạy trên **Dashboard v2** xây bằng React 19 + TypeScript tại `src/renderer/` (đóng gói vào `out/runtime/ui-next/` và `resources/app.asar/ui-next/`). Các route chưa tách (`/?legacy=1`, `/project/:projectId`, `/trdemo`) và cờ opt-out `CATCUT_UI_DASHBOARD_V2=0` phục vụ bản **Legacy SPA** tại `catcut-clone/dist/`.
 
-## 1. File bundle
+## 1. Dashboard v2 mặc định (`src/renderer/`)
+
+### 1.1 Mount `ui-next` và handoff sang legacy
+
+- `electron.vite.config.ts` build `src/renderer/index.html` cùng `assetsDir: "v2-assets"` và `copyPublicDir: false`; plugin `catcutBootScriptPlugin` phát `v2-assets/boot-<hash>.js` trước khi mount React.
+- Shared font và tài sản thương hiệu (`/fonts/inter-*.woff2`, `/catcut-logo.png`, `/catcut-white.svg`, `/favicon.*`) được phục vụ từ `activeDistDir` mà không nhân bản vào `ui-next/`.
+- Backend chèn `<script nonce="...">window.__CATCUT_BOOT_PREFS__=...</script>` trước `</head>` và áp header `Content-Security-Policy` strict nonce trên `ui-next/index.html`.
+- `src/renderer/src/platform/bridge.ts` điều hướng toàn trang khi rời Dashboard v2:
+  - `navigateToEditor(projectId)` → `/project/:projectId` (legacy Editor).
+  - `navigateToLegacyDashboard()` → `/?legacy=1` (dùng cho tab `tts`, `clone_voices`, `footage_finder`, settings và liên kết thoát trên `ErrorBoundary`).
+  - `/trdemo` tiếp tục đi thẳng tới legacy `TransitionDemoPage`.
+
+### 1.2 Cây component
+
+| File | Vai trò |
+| --- | --- |
+| `src/renderer/src/csp-init.ts` | Gọi `z.config({ jitless: true })` trước khi khởi tạo schema Zod v4; được import đầu tiên từ cả `main.tsx` và `api/client.ts`. |
+| `src/renderer/src/main.tsx` | Khởi tạo splash helper, hydrate `__CATCUT_BOOT_PREFS__`, bọc `ErrorBoundary` và `DashboardApp` (truyền `renderModal` cho các modal project). |
+| `src/renderer/src/ErrorBoundary.tsx` | Fallback khi render lỗi: tắt splash, hiển thị `[role="alert"]` và liên kết thoát `href="/?legacy=1"`. |
+| `src/renderer/src/components/AppShell.tsx` | Khung ứng dụng: `Header`, `Sidebar`, `HeroSection`, vùng `[data-testid="workspace-slot"]`, đồng bộ `<html lang>` và render modal stack. |
+| `src/renderer/src/components/Header.tsx` | Phiên bản app, banner kiểm tra cập nhật (`window.catcut.*`), thông báo, cộng đồng, nút mở modal `feedback`/`support` tại chỗ trên Dashboard v2, đổi ngôn ngữ `en`/`vi` (`data-testid="language-toggle"`), nút `settings` (`/?legacy=1`) và điều khiển cửa sổ. |
+| `src/renderer/src/components/Sidebar.tsx` | Lời chào theo giờ, điều hướng tab (`video_home` tại chỗ; `tts`, `clone_voices`, `footage_finder` handoff `/?legacy=1`), promo card và thẻ auth/đăng nhập. |
+| `src/renderer/src/components/HeroSection.tsx` | Nút tạo project (`create_project` modal) cùng lối tắt TTS và Footage Finder (`/?legacy=1`). |
+| `src/renderer/src/components/ProjectsSection.tsx` | Workspace project: tìm kiếm, 4 chế độ sort, toggle `grid`/`list`, chọn nhiều (`Ctrl/Cmd/Shift+Click`, `Ctrl/Cmd+A`, `Escape`), menu `...` không clip/auto-flip, duplicate, clear cache, trigger rename/delete/batch delete. |
+| `src/renderer/src/components/CreateProjectModal.tsx` | Modal tạo project mới (mặc định `MMDD`) và tab nhập ZIP (`POST /api/projects/import-zip`). |
+| `src/renderer/src/components/RenameProjectModal.tsx` | Đổi tên project (`POST /api/projects/:id/save`). |
+| `src/renderer/src/components/DeleteProjectModal.tsx` | Xác nhận xoá đơn (`DELETE /api/projects/:id`). |
+| `src/renderer/src/components/BatchDeleteModal.tsx` | Xác nhận xoá hàng loạt các project đang chọn. |
+| `src/renderer/src/components/AuthModal.tsx` | Modal đăng nhập Google (hiển thị trạng thái chưa cấu hình khi thiếu Supabase env) kèm nút mở điều khoản/bảo mật. |
+| `src/renderer/src/components/FeedbackModal.tsx` | Gửi phản hồi (`POST /api/feedback`, mặc định lưu cục bộ theo ADR 0009). |
+| `src/renderer/src/components/SupportModal.tsx` | Nội dung hỗ trợ từ `/api/r2/catalog/support`. |
+| `src/renderer/src/components/LegalModal.tsx` | Tab Terms/Privacy từ `/api/r2/catalog/legal`. |
+| `src/renderer/src/components/ModalDialog.tsx`, `icons.tsx` | Khung dialog dùng chung (focus/`Escape` theo `isTopmost`) và bộ SVG icon nội bộ. |
+
+### 1.3 State, API client, Design Tokens và `i18n`
+
+- **API client (`src/renderer/src/api/client.ts`):** Chỉ gọi path tương đối cùng origin, validate toàn bộ response bằng schema Zod v4 từ `src/shared/contracts/`.
+- **State stores (`src/renderer/src/state/`):**
+  - `store.ts`: helper reducer store nhẹ dựa trên `useSyncExternalStore`.
+  - `settings.ts`: `language`, `defaultFrameRate`, `defaultImageDuration`, `totalRamGb`, `isLowRamDevice`, và trạng thái auth (`loading`, `signed_out`, `signed_in`, `unconfigured`, `polling`).
+  - `projects.ts`: danh sách project, `searchQuery`, `sortBy` (`modified_desc`, `modified_asc`, `name_asc`, `duration_desc`), `viewMode` (`grid`/`list`), `selectedIds`, `anchorIndex` (giữ trong bộ nhớ để tránh xoá `localStorage`).
+  - `ui.ts`: modal stack reducer (`push`, `pop`, `replace`, `close_by_type`, `clear`) trên union `ModalDescriptor` (`create_project`, `rename_project`, `delete_project`, `batch_delete_projects`, `auth_login`, `feedback`, `settings`, `legal`, `support`, `notifications`, `update`); `AppShell` truyền `isTopmost` để phím `Escape` chỉ đóng modal trên cùng.
+- **Design tokens (`src/renderer/src/styles/tokens.css`, `base.css`, `dashboard.css`):** Khai báo `@font-face` cục bộ `Inter` (`inter-vi.woff2`, `inter-latin.woff2`), palette `--ui-*`/`--glass-*`/`--surface-*`/`--text-*`/`--danger*`, radius, spacing `--space-*`, z-index `--z-*`, motion `--ease-out`/`--transition-*`, và `--hairline` theo mật độ pixel (`1.5dppx`, `2dppx`).
+- **`i18n` (`src/renderer/src/i18n/index.ts`):** 8 namespace (`auth`, `sidebar`, `header`, `hero`, `projects`, `modal`, `common`, `errors`) hỗ trợ `en`/`vi`, khởi tạo từ `window.__CATCUT_BOOT_PREFS__.language` với fallback `en`.
+- **AST hard-coded UI string guard:** Hàm `findHardcodedUiStrings` trong `scripts/check-invariants.mjs` (được kiểm tra bởi `tests/scaffold/invariants-ui-strings.test.ts` và chạy trong `pnpm lint`) chặn JSX text và thuộc tính `title`/`placeholder`/`aria-label` hard-code trong `src/renderer/src/**/*.tsx` (cho phép brand `CatCut`, semver, ký tự số/dấu câu và lời gọi `t(...)`).
+
+## 2. Legacy SPA (`catcut-clone/dist/`)
+
+UI legacy là Vite SPA đã build, được format lại bằng Prettier (không có source map hay mã TS/TSX gốc, tên biến/component đã bị minify). Dùng cho `/project/:projectId`, `/trdemo`, `/?legacy=1`, và `CATCUT_UI_DASHBOARD_V2=0`. Số dòng tính theo file đã format hiện tại trong `catcut-clone/dist/assets/`.
+
+### 2.1 File bundle
 
 | File | Vai trò |
 | --- | --- |
@@ -13,7 +63,7 @@ UI là Vite SPA đã build, được format lại bằng Prettier. Không có so
 | `index-kamC-xu7.css` | CSS build sẵn (Tailwind + token CatCut). |
 | `r2AssetCacheStore-Co2gKM4x.js` | Store cache asset R2: gọi `/api/r2/cache-status`, `/api/r2/prefetch`. |
 
-## 2. Route và màn hình gốc
+### 2.2 Route và màn hình gốc
 
 Render root nằm khoảng dòng 125.552 của `index-JcJKhAqs.js`:
 
@@ -26,7 +76,7 @@ Render root nằm khoảng dòng 125.552 của `index-JcJKhAqs.js`:
 
 Các mục Voice Studio, Text to Speech, Voice Clone, Footage Finder **không phải route URL riêng**; chúng là `activeNavTab` trong Dashboard (`"video_home"`, `"tts"`, `"clone_voices"`, `"footage_finder"`).
 
-## 3. Dashboard (`Km` khi state `"dashboard"`)
+### 2.3 Dashboard legacy (`Km` khi state `"dashboard"`)
 
 | Ký hiệu / vị trí | Vai trò |
 | --- | --- |
@@ -44,7 +94,7 @@ Các mục Voice Studio, Text to Speech, Voice Clone, Footage Finder **không ph
 
 Luồng chuyển tab: trong `Km`, state `X` (active nav tab) chuyển qua `J(...)` khoảng dòng 108.252; `"tts"`/`"clone_voices"` dùng `nD`, `"footage_finder"` dùng `VA`, `"video_home"` render `$A` + `zA`.
 
-## 4. Editor và các modal/chunk động
+### 2.4 Editor và các modal/chunk động
 
 Editor nằm trong `Km` (khoảng dòng 123.218–125.500) cùng nhiều helper phía trước. Các mốc dễ tìm:
 
@@ -73,7 +123,7 @@ Editor nằm trong `Km` (khoảng dòng 123.218–125.500) cùng nhiều helper 
 | `CropModal-BbJL7x-7.js` | `CropModal` | Crop ảnh/video. |
 | `city-DhxADzHK.js` | dữ liệu asset (`c`, `p`, `s`) | Metadata/hình ảnh minh hoạ dùng cho preview. |
 
-## 5. API được gọi từ UI
+### 2.5 API được gọi từ UI legacy
 
 Quét chuỗi `/api/` trong từng bundle cho kết quả tóm tắt:
 
@@ -89,7 +139,7 @@ Select-String -Path catcut-clone\dist\assets\*.js -Pattern '/api/export-video'
 
 Lưu ý: UI có thể gọi endpoint không còn tồn tại hoặc route được ghép động bằng chuỗi; ngược lại API-MAP chỉ quét chuỗi tĩnh trong backend. Khi thêm API mới, nên cập nhật cả hai phía và kiểm chứng bằng DevTools.
 
-## 6. Global debug hook
+### 2.6 Global debug hook
 
 Bundle chính gắn một số đối tượng lên `window` để debug/hiệu năng. Chúng là nội bộ, có thể đổi khi sửa code:
 
@@ -101,7 +151,7 @@ Bundle chính gắn một số đối tượng lên `window` để debug/hiệu 
 - `window.__webAudioGainService` — dịch vụ gain audio.
 - `window.__dismissAppSplash` — hàm dismiss splash có thể gọi từ DevTools.
 
-## 7. Mẹo đọc và sửa bundle
+### 2.7 Mẹo đọc và sửa bundle legacy
 
 - Format lại chỉ là whitespace; logic và tên minified giữ nguyên. Có thể format từng chunk bằng Prettier nếu cần.
 - Tìm theo chuỗi UI hoặc key dịch sẽ hiệu quả hơn tìm tên component (tên đã minify như `Km`, `BA`, `zA`).

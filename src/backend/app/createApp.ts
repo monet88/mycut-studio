@@ -462,7 +462,7 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
       return;
     }
 
-    if (env.CATCUT_UI_DASHBOARD_V2 === "1" && isDashboardV2Request(req)) {
+    if (env.CATCUT_UI_DASHBOARD_V2 !== "0" && isDashboardV2Request(req)) {
       const uiNextDir = resolveUiNextDir(activeDistDir);
       if (uiNextDir) {
         const uiNextIndexPath = path.join(uiNextDir, "index.html");

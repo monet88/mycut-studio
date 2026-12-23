@@ -113,8 +113,8 @@ afterEach(() => {
   }
 });
 
-describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3.1)", () => {
-  it("gates Dashboard v2 on CATCUT_UI_DASHBOARD_V2 and bypasses cleanly for ?legacy=1, /project/:id, /trdemo, and other routes", async () => {
+describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3)", () => {
+  it("defaults to Dashboard v2 when CATCUT_UI_DASHBOARD_V2 is unset, opts out with 0, enables with 1, and bypasses cleanly for ?legacy=1, /project/:id, /trdemo, and other routes", async () => {
     const root = makeTempDir("catcut-dual-ui-gate-");
     const distDir = path.join(root, "dist");
     const uiNextDir = path.join(root, "ui-next");
@@ -125,23 +125,32 @@ describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3.1)", ()
     const instance = createApp({ appDataDir: root, resourcesDir: root, env, sessionToken: "tok" });
     const srv = await listenEphemeral(instance.app);
     try {
-      // Flag unset -> legacy HTML, no CSP header
-      const offRes = await fetch(`${srv.baseUrl}/`);
-      expect(offRes.status).toBe(200);
-      expect(offRes.headers.get("content-security-policy")).toBeNull();
-      expect(await offRes.text()).toContain("LEGACY_UI");
+      // Flag unset -> default ui-next HTML on / and /index.html with strict nonce CSP
+      for (const route of ["/", "/index.html"]) {
+        const defaultRes = await fetch(`${srv.baseUrl}${route}`);
+        expect(defaultRes.status, `default GET ${route}`).toBe(200);
+        const csp = defaultRes.headers.get("content-security-policy");
+        const nonce = extractCspNonce(csp);
+        expect(csp).toBe(
+          `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`,
+        );
+        expect(await defaultRes.text()).toContain("V2_UI");
+      }
 
       // Flag "0" -> legacy HTML, no CSP header
       env.CATCUT_UI_DASHBOARD_V2 = "0";
-      const zeroRes = await fetch(`${srv.baseUrl}/`);
-      expect(zeroRes.headers.get("content-security-policy")).toBeNull();
-      expect(await zeroRes.text()).toContain("LEGACY_UI");
+      for (const route of ["/", "/index.html"]) {
+        const zeroRes = await fetch(`${srv.baseUrl}${route}`);
+        expect(zeroRes.status, `flag 0 GET ${route}`).toBe(200);
+        expect(zeroRes.headers.get("content-security-policy")).toBeNull();
+        expect(await zeroRes.text()).toContain("LEGACY_UI");
+      }
 
       // Flag "1" -> ui-next HTML on / and /index.html (not bypassed by express.static)
       env.CATCUT_UI_DASHBOARD_V2 = "1";
       for (const route of ["/", "/index.html"]) {
         const v2Res = await fetch(`${srv.baseUrl}${route}`);
-        expect(v2Res.status, `GET ${route}`).toBe(200);
+        expect(v2Res.status, `flag 1 GET ${route}`).toBe(200);
         const csp = v2Res.headers.get("content-security-policy");
         const nonce = extractCspNonce(csp);
         expect(csp).toBe(
@@ -149,6 +158,8 @@ describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3.1)", ()
         );
         expect(await v2Res.text()).toContain("V2_UI");
       }
+
+      delete env.CATCUT_UI_DASHBOARD_V2;
 
       // Bypass routes -> legacy HTML, never strict CSP
       for (const route of [
@@ -196,7 +207,7 @@ describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3.1)", ()
     const instance = createApp({
       appDataDir: root,
       resourcesDir: root,
-      env: { CATCUT_ACTIVE_DIST: distDir, CATCUT_UI_DASHBOARD_V2: "1" },
+      env: { CATCUT_ACTIVE_DIST: distDir },
       sessionToken: "tok",
       settings: {
         readBootPrefs: () => customPrefs,
@@ -246,7 +257,7 @@ describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3.1)", ()
     const instance = createApp({
       appDataDir: root,
       resourcesDir: root,
-      env: { CATCUT_ACTIVE_DIST: distDir, CATCUT_UI_DASHBOARD_V2: "1" },
+      env: { CATCUT_ACTIVE_DIST: distDir },
       sessionToken: "tok",
     });
     const srv = await listenEphemeral(instance.app);
@@ -324,7 +335,6 @@ describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3.1)", ()
 
     const env: NodeJS.ProcessEnv = {
       CATCUT_ACTIVE_DIST: pkgUi,
-      CATCUT_UI_DASHBOARD_V2: "1",
     };
     const instance = createApp({ appDataDir: root, resourcesDir: root, env, sessionToken: "tok" });
     const srv = await listenEphemeral(instance.app);
@@ -376,7 +386,7 @@ describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3.1)", ()
     const instance = createApp({
       appDataDir: root,
       resourcesDir: root,
-      env: { CATCUT_ACTIVE_DIST: distDir, CATCUT_UI_DASHBOARD_V2: "1" },
+      env: { CATCUT_ACTIVE_DIST: distDir },
       sessionToken: "tok",
     });
     const srv = await listenEphemeral(instance.app);
@@ -459,17 +469,17 @@ describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3.1)", ()
         expect(legacyRes.body, `flag off body ${rawPath}`).toContain("LEGACY_NORM");
       }
 
-      env.CATCUT_UI_DASHBOARD_V2 = "1";
+      delete env.CATCUT_UI_DASHBOARD_V2;
       for (const rawPath of ["/%69ndex.html", "//index.html", "/index.html.", "//"]) {
         const v2Res = await rawGet(srv.baseUrl, rawPath);
-        expect(v2Res.status, `flag on ${rawPath}`).toBe(200);
+        expect(v2Res.status, `default ${rawPath}`).toBe(200);
         const csp = typeof v2Res.headers["content-security-policy"] === "string"
           ? v2Res.headers["content-security-policy"]
           : null;
         const nonce = extractCspNonce(csp);
-        expect(csp, `flag on CSP ${rawPath}`).toBe(buildStrictCspHeader(nonce));
-        expect(v2Res.headers["cache-control"], `flag on CC ${rawPath}`).toBe("no-cache");
-        expect(v2Res.body, `flag on body ${rawPath}`).toContain("V2_NORM");
+        expect(csp, `default CSP ${rawPath}`).toBe(buildStrictCspHeader(nonce));
+        expect(v2Res.headers["cache-control"], `default CC ${rawPath}`).toBe("no-cache");
+        expect(v2Res.body, `default body ${rawPath}`).toContain("V2_NORM");
       }
 
       // Missing /v2-assets/* returns 404 (not legacy 200 HTML) with ui-next present and absent

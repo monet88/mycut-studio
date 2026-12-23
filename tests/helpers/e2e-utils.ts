@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { type ElectronApplication, expect, type Page, type TestInfo } from "@playwright/test";
+import { type BrowserContext, type ElectronApplication, expect, type Page, type TestInfo } from "@playwright/test";
+import { buildStrictCspHeader } from "../../src/backend/app/ui-serving";
 
 const EXTERNAL_NET_RE = /^(?:https?|wss?):\/\/(?!(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$))/i;
 
@@ -99,6 +100,90 @@ export function trackWindowDiagnostics(electronApp: ElectronApplication): Window
   electronApp.on("window", attach);
 
   return { pageErrors, consoleErrors, failedRequests };
+}
+
+export function assertStrictCspHeader(csp: string | undefined): void {
+  expect(csp, "Dashboard v2 HTML must include Content-Security-Policy").toBeTruthy();
+  const match = /(?:^|;\s*)script-src 'self' 'nonce-([A-Za-z0-9+/=]+)'(?:;|$)/.exec(csp!);
+  expect(match, `Unexpected script-src directive in CSP: ${csp}`).not.toBeNull();
+  const nonce = match![1]!;
+  expect(Buffer.from(nonce, "base64").byteLength).toBeGreaterThanOrEqual(16);
+  expect(csp).toBe(buildStrictCspHeader(nonce));
+}
+
+export interface RootResponseRecord {
+  status: number;
+  csp: string | undefined;
+}
+
+export function trackInitialRootResponses(electronApp: ElectronApplication): RootResponseRecord[] {
+  const responses: RootResponseRecord[] = [];
+  electronApp.context().on("response", (res) => {
+    try {
+      const req = res.request();
+      const parsed = new URL(res.url());
+      if (
+        req.isNavigationRequest() &&
+        (parsed.pathname === "/" || parsed.pathname === "/index.html") &&
+        !parsed.searchParams.getAll("legacy").includes("1")
+      ) {
+        responses.push({
+          status: res.status(),
+          csp: res.headers()["content-security-policy"],
+        });
+      }
+    } catch {
+      // Ignore non-URL responses.
+    }
+  });
+  return responses;
+}
+
+const cspViolationLists = new WeakMap<BrowserContext, string[]>();
+
+function installCspViolationDomListener(): void {
+  const g = globalThis as unknown as {
+    document?: {
+      addEventListener: (
+        type: string,
+        listener: (event: { effectiveDirective: string; blockedURI: string }) => void,
+        useCapture: boolean,
+      ) => void;
+    };
+    __catcutE2eCspViolation?: (s: string) => void;
+    __catcutE2eCspAttached?: boolean;
+  };
+  if (!g.document || g.__catcutE2eCspAttached) return;
+  g.__catcutE2eCspAttached = true;
+  g.document.addEventListener(
+    "securitypolicyviolation",
+    (event) => {
+      g.__catcutE2eCspViolation?.(`${event.effectiveDirective}: ${event.blockedURI || "inline"}`);
+    },
+    true,
+  );
+}
+
+export async function attachContextCspViolationListener(electronApp: ElectronApplication): Promise<string[]> {
+  const context = electronApp.context();
+  let violations = cspViolationLists.get(context);
+  if (!violations) {
+    violations = [];
+    cspViolationLists.set(context, violations);
+    try {
+      await context.exposeFunction("__catcutE2eCspViolation", (detail: string) => {
+        violations!.push(detail);
+      });
+      await context.addInitScript(installCspViolationDomListener);
+    } catch (err) {
+      cspViolationLists.delete(context);
+      throw err;
+    }
+  }
+  await Promise.all(
+    context.pages().map((page) => page.evaluate(installCspViolationDomListener).catch(() => {})),
+  );
+  return violations;
 }
 
 export async function waitForDashboardReady(mainWindow: Page): Promise<void> {

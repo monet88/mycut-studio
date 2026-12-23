@@ -1,12 +1,15 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { type ElectronApplication, expect, type Page, test } from "@playwright/test";
+import { type Page, expect, test } from "@playwright/test";
 import {
   assertNoUnexpectedExternalRequests,
+  assertStrictCspHeader,
   attachApi503Tracker,
+  attachContextCspViolationListener,
   attachDiagnostics,
   installExternalNetworkBlocker,
+  trackInitialRootResponses,
   trackWindowDiagnostics,
   waitForDashboardReady,
 } from "../helpers/e2e-utils";
@@ -228,19 +231,6 @@ function seedFixtureProjects(userDataDir: string): void {
   }
 }
 
-function assertStrictCspHeader(csp: string | undefined): void {
-  expect(csp, "Dashboard v2 HTML must include Content-Security-Policy").toBeTruthy();
-  expect(csp).toMatch(/script-src\s+'self'\s+'nonce-[A-Za-z0-9+/=]+'/);
-  expect(csp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
-  expect(csp).toContain("connect-src 'self'");
-  expect(csp).toContain("font-src 'self'");
-}
-
-interface RootResponseRecord {
-  status: number;
-  csp: string | undefined;
-}
-
 function seedFixtureUserData(userDataDir: string): void {
   writeFileSync(
     path.join(userDataDir, "server_config.json"),
@@ -248,56 +238,6 @@ function seedFixtureUserData(userDataDir: string): void {
     "utf8",
   );
   seedFixtureProjects(userDataDir);
-}
-
-function trackInitialRootResponses(electronApp: ElectronApplication): RootResponseRecord[] {
-  const responses: RootResponseRecord[] = [];
-  electronApp.context().on("response", (res) => {
-    try {
-      const req = res.request();
-      const parsed = new URL(res.url());
-      if (req.isNavigationRequest() && parsed.pathname === "/" && !parsed.searchParams.has("legacy")) {
-        responses.push({
-          status: res.status(),
-          csp: res.headers()["content-security-policy"],
-        });
-      }
-    } catch {
-      // Ignore non-URL responses.
-    }
-  });
-  return responses;
-}
-
-async function attachContextCspViolationListener(electronApp: ElectronApplication): Promise<string[]> {
-  const violations: string[] = [];
-  const context = electronApp.context();
-  await context.exposeFunction("__catcutE2eCspViolation", (detail: string) => {
-    violations.push(detail);
-  });
-  await context.addInitScript(() => {
-    const g = globalThis as unknown as {
-      document: {
-        addEventListener: (
-          type: string,
-          listener: (event: { effectiveDirective: string; blockedURI: string }) => void,
-          useCapture: boolean,
-        ) => void;
-      };
-      __catcutE2eCspViolation?: (s: string) => void;
-      __catcutE2eCspListenerAttached?: boolean;
-    };
-    if (g.__catcutE2eCspListenerAttached) return;
-    g.__catcutE2eCspListenerAttached = true;
-    g.document.addEventListener(
-      "securitypolicyviolation",
-      (event) => {
-        g.__catcutE2eCspViolation?.(`${event.effectiveDirective}: ${event.blockedURI || "inline"}`);
-      },
-      true,
-    );
-  });
-  return violations;
 }
 
 async function waitForAssetsSettled(page: Page): Promise<void> {
@@ -386,7 +326,6 @@ test("Dashboard v2 parity: strict CSP, zero external requests, screenshots, sear
   const { electronApp, tempRoot, userDataDir, getStdioLogs } = await launchIsolatedElectron(ROOT, {
     prefix: "catcut-e2e-dashboard-",
     env: {
-      CATCUT_UI_DASHBOARD_V2: "1",
       CATCUT_FORBID_LEGACY_LOAD: "1",
       TZ: "UTC",
     },
@@ -395,14 +334,14 @@ test("Dashboard v2 parity: strict CSP, zero external requests, screenshots, sear
   });
 
   const diagnostics = trackWindowDiagnostics(electronApp);
+  const api503Responses = attachApi503Tracker(electronApp);
+  const initialRootResponses = trackInitialRootResponses(electronApp);
   let mainWindow: Page | null = null;
   let backendPort: number | null = null;
   let closed = false;
 
   try {
     const blockedExternalRequests = await installExternalNetworkBlocker(electronApp);
-    const api503Responses = attachApi503Tracker(electronApp);
-    const initialRootResponses = trackInitialRootResponses(electronApp);
     const cspViolations = await attachContextCspViolationListener(electronApp);
     // Stabilize greeting text ("Good morning") across wall-clock run times for deterministic screenshots.
     await electronApp.context().addInitScript(() => {
@@ -411,6 +350,7 @@ test("Dashboard v2 parity: strict CSP, zero external requests, screenshots, sear
 
     mainWindow = await waitForLoopbackWindow(electronApp, 30_000);
     await waitForDashboardReady(mainWindow);
+    await expect(mainWindow.getByTestId("workspace-slot")).toBeVisible();
 
     if (initialRootResponses.length > 0) {
       expect(initialRootResponses[0]!.status).toBe(200);
@@ -682,7 +622,6 @@ test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab h
   const { electronApp, tempRoot, userDataDir, getStdioLogs } = await launchIsolatedElectron(ROOT, {
     prefix: "catcut-e2e-dashboard-handoff-",
     env: {
-      CATCUT_UI_DASHBOARD_V2: "1",
       CATCUT_FORBID_LEGACY_LOAD: "1",
       TZ: "UTC",
     },
@@ -690,14 +629,14 @@ test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab h
   });
 
   const diagnostics = trackWindowDiagnostics(electronApp);
+  const api503Responses = attachApi503Tracker(electronApp);
+  const initialRootResponses = trackInitialRootResponses(electronApp);
   let mainWindow: Page | null = null;
   let backendPort: number | null = null;
   let closed = false;
 
   try {
     const blockedExternalRequests = await installExternalNetworkBlocker(electronApp);
-    const api503Responses = attachApi503Tracker(electronApp);
-    const initialRootResponses = trackInitialRootResponses(electronApp);
     const cspViolations = await attachContextCspViolationListener(electronApp);
     await electronApp.context().addInitScript(() => {
       const g = globalThis as unknown as { location?: { search?: string } };
@@ -713,6 +652,7 @@ test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab h
 
     mainWindow = await waitForLoopbackWindow(electronApp, 30_000);
     await waitForDashboardReady(mainWindow);
+    await expect(mainWindow.getByTestId("workspace-slot")).toBeVisible();
 
     if (initialRootResponses.length > 0) {
       expect(initialRootResponses[0]!.status).toBe(200);
@@ -732,6 +672,7 @@ test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab h
     expect(defaultName).toMatch(/^\d{4}$/);
     await mainWindow.getByTestId("create-project-name").fill("Created E2E Project");
 
+    assertNoUnexpectedExternalRequests(blockedExternalRequests, { allowGoogleFonts: false });
     const createNavPromise = mainWindow.waitForResponse(
       (res) => res.request().isNavigationRequest() && new URL(res.url()).pathname.startsWith("/project/cc_"),
     );
@@ -755,6 +696,8 @@ test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab h
       waitUntil: "domcontentloaded",
     });
 
+    assertNoUnexpectedExternalRequests(blockedExternalRequests);
+    blockedExternalRequests.length = 0;
     const backAfterCreate = await mainWindow.goto(`${origin}/`, { waitUntil: "load" });
     assertStrictCspHeader(backAfterCreate?.headers()["content-security-policy"]);
     await waitForDashboardReady(mainWindow);
@@ -790,6 +733,7 @@ test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab h
     });
     await mainWindow.getByTestId("import-zip-name").fill("Imported ZIP Project");
 
+    assertNoUnexpectedExternalRequests(blockedExternalRequests, { allowGoogleFonts: false });
     const importNavPromise = mainWindow.waitForResponse(
       (res) => res.request().isNavigationRequest() && new URL(res.url()).pathname.startsWith("/project/cc_"),
     );
@@ -810,6 +754,8 @@ test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab h
       waitUntil: "domcontentloaded",
     });
 
+    assertNoUnexpectedExternalRequests(blockedExternalRequests);
+    blockedExternalRequests.length = 0;
     const backAfterImport = await mainWindow.goto(`${origin}/`, { waitUntil: "load" });
     assertStrictCspHeader(backAfterImport?.headers()["content-security-policy"]);
     await waitForDashboardReady(mainWindow);
@@ -834,6 +780,8 @@ test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab h
     });
 
     // 4. ErrorBoundary recovery: splash dismissed + /?legacy=1 escape link serves legacy HTML.
+    assertNoUnexpectedExternalRequests(blockedExternalRequests);
+    blockedExternalRequests.length = 0;
     const boundaryRes = await mainWindow.goto(`${origin}/?__e2e_boundary=1`, { waitUntil: "load" });
     assertStrictCspHeader(boundaryRes?.headers()["content-security-policy"]);
     const alert = mainWindow.locator('[role="alert"]');
@@ -861,6 +809,7 @@ test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab h
       )
       .toBe(true);
 
+    assertNoUnexpectedExternalRequests(blockedExternalRequests, { allowGoogleFonts: false });
     const escapeNavPromise = mainWindow.waitForResponse(
       (res) => res.request().isNavigationRequest() && new URL(res.url()).searchParams.get("legacy") === "1",
     );
