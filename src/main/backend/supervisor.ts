@@ -1,6 +1,14 @@
 import type nodeChildProcess from "node:child_process";
 import nodeFs from "node:fs";
 import type nodeHttp from "node:http";
+import path from "node:path";
+import {
+  APPROVE_EXPORT_DIR_MESSAGE_TYPE,
+  isSafeStorageRequestMessage,
+  SAFE_STORAGE_RESPONSE_MESSAGE_TYPE,
+  type SafeStorageRequestMessage,
+  type SafeStorageResponseMessage,
+} from "../../shared/contracts";
 import { BACKEND_READY_TIMEOUT_MS } from "../paths";
 import { buildBackendEnv, type ServerMode } from "./env";
 import { killProcessTree } from "./process-tree";
@@ -14,6 +22,7 @@ export interface UtilityProcessLike {
   pid?: number;
   stdout?: NodeJS.ReadableStream | null;
   stderr?: NodeJS.ReadableStream | null;
+  postMessage?(message: unknown): void;
   on(event: "message", listener: (message: unknown) => void): unknown;
   once(event: "spawn", listener: () => void): unknown;
   once(event: "exit", listener: (code: number) => void): unknown;
@@ -37,6 +46,12 @@ export interface BackendSupervisorLogger {
   getRecentServerLogs: (count?: number) => string[];
 }
 
+export interface MainSafeStorageLike {
+  isEncryptionAvailable(): boolean;
+  encryptString(plainText: string): Buffer;
+  decryptString(encrypted: Buffer): string;
+}
+
 export interface BackendSupervisorOptions {
   mode: ServerMode;
   backendEntry: string;
@@ -50,11 +65,13 @@ export interface BackendSupervisorOptions {
   env?: NodeJS.ProcessEnv;
   cwd?: string;
   fs?: Pick<typeof nodeFs, "existsSync">;
+  safeStorage?: MainSafeStorageLike | null;
   utilityProcessFork?: UtilityProcessForkFn;
   inprocessLoader?: (entryPath: string) => unknown;
   killTree?: (pid: number | undefined) => void;
   httpGet?: typeof nodeHttp.get;
   onUnexpectedExit?: (message: string, code: number) => void;
+  onInprocessExportDirApproved?: (dir: string) => void;
   readySignalTimeoutMs?: number;
   readyTimeoutMs?: number;
   pollIntervalMs?: number;
@@ -90,6 +107,17 @@ function defaultUtilityProcessFork(): UtilityProcessForkFn {
   return (modulePath, args, options) => electron.utilityProcess.fork(modulePath, args, options);
 }
 
+function loadMainSafeStorage(): MainSafeStorageLike | null {
+  if (!process.versions?.electron) return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const electron = require("electron") as typeof import("electron");
+    return electron.safeStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export class BackendSupervisor {
   private readonly options: BackendSupervisorOptions;
   private readonly fs: Pick<typeof nodeFs, "existsSync">;
@@ -103,6 +131,9 @@ export class BackendSupervisor {
   private inprocessReadyPromise: Promise<void> | null = null;
   private readonly inprocessChildren = new Map<number, nodeChildProcess.ChildProcess>();
   private readonly inprocessServers: nodeHttp.Server[] = [];
+  private readonly approvedExportDirs = new Set<string>();
+  private inprocessApproveExportDir: ((dir: string) => void) | null = null;
+  private inprocessStopBackend: (() => Promise<void> | void) | null = null;
   private patchedGlobals: PatchedGlobals | null = null;
   private isQuitting = false;
   private unexpectedExitError: string | null = null;
@@ -215,8 +246,33 @@ export class BackendSupervisor {
     );
   }
 
+  approveExportDir(dir: string): void {
+    const trimmed = String(dir ?? "").trim();
+    if (!trimmed) return;
+    const resolved = path.resolve(trimmed);
+    this.approvedExportDirs.add(resolved);
+    if (this.options.mode === "utility") {
+      this.postApproveExportDir(resolved);
+      return;
+    }
+    this.options.onInprocessExportDirApproved?.(resolved);
+    this.inprocessApproveExportDir?.(resolved);
+  }
+
   shutdown(): void {
     this.isQuitting = true;
+    this.inprocessApproveExportDir = null;
+    this.inprocessReadyPromise = null;
+
+    const stopInprocess = this.inprocessStopBackend;
+    this.inprocessStopBackend = null;
+    if (stopInprocess) {
+      try {
+        void Promise.resolve(stopInprocess()).catch(() => {});
+      } catch {
+        // Ignore teardown errors during shutdown.
+      }
+    }
 
     if (this.utilityChild) {
       const child = this.utilityChild;
@@ -262,10 +318,17 @@ export class BackendSupervisor {
       serviceName: "CatCut Server",
     });
     this.utilityChild = child;
+    for (const dir of this.approvedExportDirs) {
+      this.postApproveExportDir(dir);
+    }
 
     child.stdout?.on("data", (chunk) => logger.pushServerLog(chunk));
     child.stderr?.on("data", (chunk) => logger.pushServerLog(chunk));
     child.on("message", (msg) => {
+      if (isSafeStorageRequestMessage(msg)) {
+        this.handleSafeStorageRequest(child, msg);
+        return;
+      }
       if (msg && typeof msg === "object" && (msg as { type?: unknown }).type === "ready" && resolveReady) {
         const done = resolveReady;
         resolveReady = null;
@@ -291,25 +354,129 @@ export class BackendSupervisor {
   }
 
   private startInProcess(backendEntry: string, env: NodeJS.ProcessEnv): void {
-    Object.assign(process.env, env);
+    const manualEnv: NodeJS.ProcessEnv = { ...env, CATCUT_INPROCESS_MANUAL: "1" };
+    Object.assign(process.env, manualEnv);
     this.patchInProcessGlobals();
 
     const g = globalThis as GlobalWithReadyHook;
+    let resolveReady: (() => void) | null = null;
     this.inprocessReadyPromise = new Promise<void>((resolve) => {
+      resolveReady = resolve;
       g.__catcutServerReady = () => {
         delete g.__catcutServerReady;
-        resolve();
+        const done = resolveReady;
+        resolveReady = null;
+        done?.();
       };
     });
 
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const loadEntry = this.options.inprocessLoader ?? ((entryPath: string) => require(entryPath));
     try {
-      loadEntry(backendEntry);
+      const loaded = loadEntry(backendEntry) as
+        | {
+            approveExportDir?: unknown;
+            startInprocessBackend?: unknown;
+            stopInprocessBackend?: unknown;
+          }
+        | undefined;
+      if (loaded && typeof loaded.approveExportDir === "function") {
+        this.inprocessApproveExportDir = loaded.approveExportDir as (dir: string) => void;
+        for (const dir of this.approvedExportDirs) {
+          this.inprocessApproveExportDir(dir);
+        }
+      }
+      if (loaded && typeof loaded.startInprocessBackend === "function") {
+        this.inprocessStopBackend =
+          typeof loaded.stopInprocessBackend === "function"
+            ? (loaded.stopInprocessBackend as () => Promise<void> | void)
+            : null;
+        const port = Number.parseInt(manualEnv.PORT || "", 10);
+        void Promise.resolve(
+          (loaded.startInprocessBackend as (opts: { port?: number; env: NodeJS.ProcessEnv }) => unknown)({
+            port: Number.isInteger(port) && port > 0 ? port : undefined,
+            env: manualEnv,
+          }),
+        ).catch((err) => {
+          delete g.__catcutServerReady;
+          if (!this.isQuitting) {
+            const message = err instanceof Error ? err.message : String(err);
+            this.unexpectedExitError = message;
+            const done = resolveReady;
+            resolveReady = null;
+            done?.();
+            this.options.onUnexpectedExit?.(message, 1);
+          }
+        });
+      }
     } catch (err) {
       delete g.__catcutServerReady;
+      this.inprocessStopBackend = null;
       this.restoreInProcessGlobals();
       throw err;
+    }
+  }
+
+  private handleSafeStorageRequest(child: UtilityProcessLike, req: SafeStorageRequestMessage): void {
+    const reply = (response: SafeStorageResponseMessage): void => {
+      try {
+        child.postMessage?.(response);
+      } catch {
+        // Ignore postMessage failures when the utility process is already exiting.
+      }
+    };
+
+    const storage =
+      this.options.safeStorage !== undefined ? this.options.safeStorage : loadMainSafeStorage();
+    let available = false;
+    if (storage && typeof storage.isEncryptionAvailable === "function") {
+      try {
+        available = Boolean(storage.isEncryptionAvailable());
+      } catch {
+        available = false;
+      }
+    }
+
+    if (req.op === "isEncryptionAvailable") {
+      reply({ type: SAFE_STORAGE_RESPONSE_MESSAGE_TYPE, id: req.id, ok: true, result: available });
+      return;
+    }
+    if (!available || !storage) {
+      reply({
+        type: SAFE_STORAGE_RESPONSE_MESSAGE_TYPE,
+        id: req.id,
+        ok: false,
+        error: "safeStorage unavailable",
+      });
+      return;
+    }
+
+    try {
+      if (req.op === "encryptString") {
+        const encrypted = storage.encryptString(req.payload ?? "").toString("base64");
+        reply({ type: SAFE_STORAGE_RESPONSE_MESSAGE_TYPE, id: req.id, ok: true, result: encrypted });
+        return;
+      }
+      const decrypted = storage.decryptString(Buffer.from(req.payload ?? "", "base64"));
+      reply({ type: SAFE_STORAGE_RESPONSE_MESSAGE_TYPE, id: req.id, ok: true, result: decrypted });
+    } catch (err) {
+      reply({
+        type: SAFE_STORAGE_RESPONSE_MESSAGE_TYPE,
+        id: req.id,
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  private postApproveExportDir(resolvedDir: string): void {
+    try {
+      this.utilityChild?.postMessage?.({
+        type: APPROVE_EXPORT_DIR_MESSAGE_TYPE,
+        dir: resolvedDir,
+      });
+    } catch {
+      // Ignore postMessage failures when the utility process is already exiting.
     }
   }
 

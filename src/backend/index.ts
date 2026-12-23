@@ -1,4 +1,4 @@
-import { startServer } from "./app/startServer";
+import { startServer, type StartedServer, type StartServerOptions } from "./app/startServer";
 
 export { runStartupCleanup, scheduleStartupCleanup } from "./app/cleanup";
 export { createApp, resolveAppDataDir, type AppInstance, type CreateAppDeps, type RouteEntry } from "./app/createApp";
@@ -18,16 +18,180 @@ export {
   normalizeRequestPath,
   PROTECTED_PREFIXES,
 } from "./core/http-auth";
+export { errorMessage, HttpError, sendError, sendOkError } from "./core/errors";
+export {
+  createPathResolver,
+  isPathInsideRoot,
+  normalizeAudioDraftsDir,
+  normalizeDraftsDir,
+  resolveContainedPath,
+  type BackendPaths,
+  type BackendPathsOptions,
+} from "./core/paths";
+export {
+  createSettingsService,
+  DEFAULT_APP_FAVORITES,
+  DEFAULT_FONT_FAVORITES,
+  DEFAULT_GEMINI_MODELS,
+  isMaskedSecret,
+  maskSettings,
+  resolveExternalEndpoints,
+  type AppFavorites,
+  type ExternalServiceEndpoints,
+  type SettingsService,
+  type SettingsServiceOptions,
+  type StoredSettings,
+} from "./core/settings";
+export {
+  APPROVE_EXPORT_DIR_MESSAGE_TYPE,
+  createApprovedExportDirStore,
+  type ApprovedExportDirStore,
+  type ApprovedExportDirStoreOptions,
+  type ParentPortLike,
+} from "./export/approved-dirs";
+export { CLEANUP_EXPORT_EXTENSIONS, createExportCleanupRouter } from "./export/cleanup-router";
+export { createExportJobManager, type ExportJobManager, type ExportProgressState } from "./export/jobs";
+export { createExportProgressRouter } from "./export/progress-router";
+export {
+  createExportReportStore,
+  ExportProfiler,
+  runFfmpeg,
+  type ExportPerformanceReport,
+  type ExportReportStore,
+  type FfmpegProcessProfile,
+  type RunFfmpegOptions,
+} from "./export/runner";
+export {
+  ChildProcessRegistry,
+  defaultKillProcessTree,
+  JobRegistry,
+  type ChildProcessLike,
+  type KillTreeFn,
+  type RegisteredJob,
+} from "./jobs/registry";
+export {
+  createElectronShellAdapter,
+  createSecretStore,
+  type ElectronShellLike,
+  type SafeStorageLike,
+  type SafeStoragePortLike,
+  type SecretStore,
+  type ShellAdapter,
+} from "./platform/adapters";
+export {
+  CPU_FAST_ENCODER,
+  createRuntimeService,
+  normalizeTtsDevice,
+  PORTABLE_PYTHON_MARKER,
+  STANDARD_BT709_COLOR_FLAGS,
+  type EncoderSpec,
+  type RuntimeDiscoveryOptions,
+  type RuntimeService,
+  type TtsDevice,
+} from "./platform/runtime";
+
+let activeStartedServer: StartedServer | null = null;
+let inprocessStartPromise: Promise<StartedServer> | null = null;
+let inprocessStartGen = 0;
+let activeApproveExportDir: ((dir: string) => void) | null = null;
+const pendingInprocessApprovals = new Set<string>();
+
+function flushPendingApprovals(approve: (dir: string) => void): void {
+  for (const dir of pendingInprocessApprovals) {
+    approve(dir);
+  }
+  pendingInprocessApprovals.clear();
+}
+
+export function approveExportDir(dir: string): void {
+  const trimmed = String(dir ?? "").trim();
+  if (!trimmed) return;
+  if (activeApproveExportDir) {
+    activeApproveExportDir(trimmed);
+  } else {
+    pendingInprocessApprovals.add(trimmed);
+  }
+}
+
+export async function startInprocessBackend(options: StartServerOptions = {}): Promise<StartedServer> {
+  if (activeStartedServer) return activeStartedServer;
+  if (inprocessStartPromise) return inprocessStartPromise;
+
+  const gen = ++inprocessStartGen;
+  const startPromise = startServer({
+    ...options,
+    exitOnBindError: options.exitOnBindError ?? false,
+    onBeforeReady: (instance) => {
+      if (gen === inprocessStartGen) {
+        activeApproveExportDir = instance.approveExportDir;
+        flushPendingApprovals(instance.approveExportDir);
+      }
+      options.onBeforeReady?.(instance);
+    },
+  });
+  inprocessStartPromise = startPromise;
+
+  try {
+    const started = await startPromise;
+    if (gen !== inprocessStartGen) {
+      await started.close();
+      throw new Error("In-process backend start aborted by shutdown.");
+    }
+    activeStartedServer = started;
+    return started;
+  } finally {
+    if (inprocessStartPromise === startPromise) {
+      inprocessStartPromise = null;
+    }
+  }
+}
+
+export async function stopInprocessBackend(): Promise<void> {
+  inprocessStartGen += 1;
+  activeApproveExportDir = null;
+  pendingInprocessApprovals.clear();
+  const started = activeStartedServer;
+  activeStartedServer = null;
+  const inflight = inprocessStartPromise;
+  inprocessStartPromise = null;
+  if (started) {
+    await started.close();
+  }
+  if (inflight) {
+    try {
+      const resolved = await inflight;
+      await resolved.close();
+    } catch {
+      // Ignore failures from an aborted in-flight start.
+    }
+  }
+}
+
+const isElectronMainProcess =
+  Boolean(process.versions?.electron) && !(process as NodeJS.Process & { parentPort?: unknown }).parentPort;
 
 const shouldAutoStart =
-  process.env.CATCUT_EMBEDDED === "1" ||
-  (process.env.NODE_ENV !== "test" &&
-    !process.env.TEST_RUNNER &&
-    !process.argv.some((arg) => arg.includes("test_") || arg.includes("scratch")));
+  process.env.CATCUT_INPROCESS_MANUAL !== "1" &&
+  (process.env.CATCUT_EMBEDDED === "1" ||
+    (process.env.NODE_ENV !== "test" &&
+      !process.env.TEST_RUNNER &&
+      !process.argv.some((arg) => arg.includes("test_") || arg.includes("scratch"))));
 
 if (shouldAutoStart) {
-  void startServer({ exitOnBindError: true }).catch((err) => {
-    console.error("[Server] Fatal startup error:", err);
-    process.exit(1);
-  });
+  void startServer({
+    exitOnBindError: !isElectronMainProcess,
+    onBeforeReady: (instance) => {
+      activeApproveExportDir = instance.approveExportDir;
+      flushPendingApprovals(instance.approveExportDir);
+    },
+  })
+    .then((started) => {
+      activeStartedServer = started;
+    })
+    .catch((err) => {
+      console.error("[Server] Fatal startup error:", err);
+      if (!isElectronMainProcess) {
+        process.exit(1);
+      }
+    });
 }

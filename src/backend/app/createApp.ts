@@ -3,6 +3,17 @@ import os from "node:os";
 import path from "node:path";
 import express, { type ErrorRequestHandler, type Express } from "express";
 import { createHttpAuthMiddleware, normalizeRequestPath } from "../core/http-auth";
+import { createPathResolver, type BackendPaths } from "../core/paths";
+import { createSettingsService, type SettingsService } from "../core/settings";
+import {
+  createApprovedExportDirStore,
+  type ApprovedExportDirStore,
+  type ParentPortLike,
+} from "../export/approved-dirs";
+import { createExportCleanupRouter } from "../export/cleanup-router";
+import { createExportJobManager, type ExportJobManager } from "../export/jobs";
+import { createExportProgressRouter } from "../export/progress-router";
+import { createExportReportStore, type ExportReportStore } from "../export/runner";
 import {
   createLegacyBridge,
   isLegacyRoutePath,
@@ -19,27 +30,28 @@ export interface RouteEntry {
 export interface CreateAppDeps extends LegacyBridgeOptions {
   totalMemBytes?: number;
   legacyBridge?: LegacyBridge;
+  paths?: BackendPaths;
+  settings?: SettingsService;
+  approvedExportDirs?: ApprovedExportDirStore;
+  exportJobs?: ExportJobManager;
+  exportReports?: ExportReportStore;
+  parentPort?: ParentPortLike | null;
 }
 
 export interface AppInstance {
   app: Express;
   dispose: () => void;
   isLegacyLoaded: () => boolean;
+  approveExportDir: (dir: string) => void;
   getRegisteredRoutes: (opts?: { loadLegacy?: boolean }) => RouteEntry[];
 }
 
 export function resolveAppDataDir(deps: CreateAppDeps): string {
-  if (deps.appDataDir) return path.resolve(deps.appDataDir);
-  const env = deps.env ?? process.env;
-  if (env.APP_DATA_DIR) return path.resolve(env.APP_DATA_DIR);
-  if (env.ELECTRON_USER_DATA) return path.resolve(env.ELECTRON_USER_DATA);
-  const localAppData =
-    env.LOCALAPPDATA ||
-    (process.platform === "win32" ? path.join(env.USERPROFILE || "", "AppData", "Local") : "");
-  if (localAppData) {
-    return path.join(localAppData, "CatCut", "User Data");
-  }
-  return process.cwd();
+  return (deps.paths ?? createPathResolver(deps)).appDataDir;
+}
+
+export function resolveResourcesDir(deps: CreateAppDeps): string {
+  return (deps.paths ?? createPathResolver(deps)).resourcesDir;
 }
 
 function resolveExplicitResourcesDir(deps: CreateAppDeps): string | undefined {
@@ -48,36 +60,12 @@ function resolveExplicitResourcesDir(deps: CreateAppDeps): string | undefined {
   return env.RESOURCES_DIR ? path.resolve(env.RESOURCES_DIR) : undefined;
 }
 
-export function resolveResourcesDir(deps: CreateAppDeps): string {
-  const explicit = resolveExplicitResourcesDir(deps);
-  if (explicit) return explicit;
-  const procResources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
-  if (procResources) return path.resolve(procResources);
-  const parentDir = path.resolve(__dirname, "..");
-  if (fs.existsSync(parentDir)) return parentDir;
-  return process.cwd();
-}
-
 export function resolveDistDir(
   deps: CreateAppDeps,
   resourcesDir: string,
   baseDir = path.resolve(__dirname, ".."),
 ): string | null {
-  const env = deps.env ?? process.env;
-  const candidates = [
-    deps.activeDistDir,
-    env.CATCUT_ACTIVE_DIST,
-    path.join(resourcesDir, "dist"),
-    path.join(baseDir, "ui"),
-    path.join(baseDir, "dist"),
-    path.join(process.cwd(), "dist"),
-  ];
-  for (const candidate of candidates) {
-    if (candidate && fs.existsSync(candidate)) {
-      return path.resolve(candidate);
-    }
-  }
-  return null;
+  return createPathResolver({ ...deps, resourcesDir, baseDir }).activeDistDir();
 }
 
 function sanitizeSensitiveCheckPath(rawPath: string): { ok: true; segments: string[] } | { ok: false } {
@@ -103,52 +91,6 @@ function sanitizeSensitiveCheckPath(rawPath: string): { ok: true; segments: stri
   const normalized = decoded.replace(/\\/g, "/").replace(/\/+/g, "/");
   const segments = normalized.split("/").map((seg) => seg.replace(/[. ]+$/, ""));
   return { ok: true, segments };
-}
-
-function readInstallerLanguage(appDataDir: string): "en" | "vi" {
-  try {
-    const langPath = path.join(appDataDir, "installer_language.txt");
-    if (fs.existsSync(langPath)) {
-      const value = fs.readFileSync(langPath, "utf-8").replace(/^\uFEFF/, "").trim().toLowerCase();
-      if (value === "vi" || value.startsWith("vi")) return "vi";
-      if (value === "en" || value.startsWith("en")) return "en";
-    }
-  } catch {
-    // Fall back to English on unreadable language hint.
-  }
-  return "en";
-}
-
-function readBootPrefs(appDataDir: string, totalMemBytes: number): Record<string, unknown> {
-  let raw: Record<string, unknown> = {};
-  try {
-    const configPath = path.join(appDataDir, "server_config.json");
-    if (fs.existsSync(configPath)) {
-      const parsed = JSON.parse(fs.readFileSync(configPath, "utf-8").replace(/^\uFEFF/, "")) as unknown;
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        raw = parsed as Record<string, unknown>;
-      }
-    }
-  } catch {
-    // Fall back to default boot prefs on corrupt or missing config.
-  }
-
-  const language =
-    raw.language === "vi" ? "vi" : raw.language === "en" ? "en" : readInstallerLanguage(appDataDir);
-  const defaultFrameRate = Number(raw.defaultFrameRate) === 60 ? 60 : 30;
-  const defaultImageDuration =
-    raw.defaultImageDuration !== undefined && Number.isFinite(Number(raw.defaultImageDuration))
-      ? Math.max(0.5, Math.min(30, Number(raw.defaultImageDuration)))
-      : 5;
-  const totalRamGb = Math.round((totalMemBytes / (1024 * 1024 * 1024)) * 10) / 10;
-
-  return {
-    language,
-    defaultFrameRate,
-    defaultImageDuration,
-    totalRamGb,
-    isLowRamDevice: totalRamGb <= 6.5,
-  };
 }
 
 function isApiPath(rawPath: string): boolean {
@@ -177,12 +119,19 @@ function collectExpressRoutes(stack: ExpressLayerLike[], out: RouteEntry[] = [])
 
 export function createApp(deps: CreateAppDeps = {}): AppInstance {
   const env = deps.env ?? process.env;
-  const appDataDir = resolveAppDataDir(deps);
+  const paths = deps.paths ?? createPathResolver(deps);
+  const appDataDir = paths.appDataDir;
   const explicitResourcesDir = resolveExplicitResourcesDir(deps);
-  const resourcesDir = explicitResourcesDir ?? resolveResourcesDir(deps);
-  const initialDistDir = resolveDistDir(deps, resourcesDir);
+  const initialDistDir = paths.activeDistDir();
   const sessionToken = (deps.sessionToken ?? env.CATCUT_SESSION_TOKEN ?? "").trim();
   const totalMemBytes = deps.totalMemBytes ?? os.totalmem();
+  const settings = deps.settings ?? createSettingsService({ paths, env: deps.env, totalMemBytes });
+  const approvedExportDirs = deps.approvedExportDirs ?? createApprovedExportDirStore({ paths });
+  if (deps.parentPort) {
+    approvedExportDirs.attachParentPort(deps.parentPort);
+  }
+  const exportJobs = deps.exportJobs ?? createExportJobManager({ paths });
+  const exportReports = deps.exportReports ?? createExportReportStore();
 
   const legacyBridge =
     deps.legacyBridge ??
@@ -215,7 +164,19 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
     next();
   });
 
-  // 3. Lazy legacy fallback for unextracted Phase 5 API & asset routes.
+  // 3. TS-owned core export routes with route-scoped JSON parsing (unextracted upload routes stay raw).
+  app.use(
+    createExportProgressRouter({
+      paths,
+      approvedExportDirs,
+      exportJobs,
+      exportReports,
+      legacyBridge,
+    }),
+  );
+  app.use(createExportCleanupRouter({ paths }));
+
+  // 4. Lazy legacy fallback for unextracted Phase 5 API & asset routes.
   app.use((req, res, next) => {
     if (!isLegacyRoutePath(req.path)) {
       next();
@@ -238,7 +199,7 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
   let cachedHtml: { path: string; mtimeMs: number; size: number; content: string } | null = null;
 
   app.use((req, res, next) => {
-    const activeDistDir = resolveDistDir(deps, resourcesDir);
+    const activeDistDir = paths.activeDistDir();
     if (!activeDistDir) {
       next();
       return;
@@ -255,7 +216,7 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
       next();
       return;
     }
-    const activeDistDir = resolveDistDir(deps, resourcesDir);
+    const activeDistDir = paths.activeDistDir();
     if (!activeDistDir) {
       next();
       return;
@@ -277,7 +238,7 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
             content: fs.readFileSync(indexHtmlPath, "utf-8"),
           };
         }
-        const prefs = readBootPrefs(appDataDir, totalMemBytes);
+        const prefs = settings.readBootPrefs();
         const script = `<script>window.__CATCUT_BOOT_PREFS__=${JSON.stringify(prefs)};</script>`;
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.setHeader("Cache-Control", "no-cache");
@@ -327,17 +288,31 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
 
   return {
     app,
-    dispose: () => legacyBridge.dispose(),
+    dispose: () => {
+      approvedExportDirs.dispose();
+      exportJobs.dispose();
+      legacyBridge.dispose();
+    },
     isLegacyLoaded: () => legacyBridge.isLegacyLoaded(),
+    approveExportDir: (dir: string) => approvedExportDirs.approve(dir),
     getRegisteredRoutes(opts?: { loadLegacy?: boolean }): RouteEntry[] {
       const tsStack = (app as unknown as { _router?: { stack?: ExpressLayerLike[] } })._router?.stack ?? [];
-      const routes = collectExpressRoutes(tsStack);
+      const tsRoutes = collectExpressRoutes(tsStack);
       if (opts?.loadLegacy || legacyBridge.isLegacyLoaded()) {
         const legacyApp = legacyBridge.getLegacyApp();
         const legacyStack = legacyApp._router?.stack ?? legacyApp.router?.stack ?? [];
-        collectExpressRoutes(legacyStack, routes);
+        const legacyRoutes = collectExpressRoutes(legacyStack);
+        const merged: RouteEntry[] = [];
+        const seen = new Set<string>();
+        for (const entry of [...legacyRoutes, ...tsRoutes]) {
+          const key = `${entry.method} ${entry.path}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          merged.push(entry);
+        }
+        return merged;
       }
-      return routes;
+      return tsRoutes;
     },
   };
 }

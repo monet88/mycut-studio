@@ -4,6 +4,7 @@ export * from "./domain/export";
 export * from "./domain/project";
 export * from "./domain/settings";
 export * from "./http/schemas";
+export * from "./ipc/backend-messages";
 export * from "./ipc/bridge";
 export * from "./ipc/channels";
 export * from "./ipc/schemas";

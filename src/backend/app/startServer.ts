@@ -10,6 +10,7 @@ export interface StartServerOptions extends CreateAppDeps {
   port?: number;
   startupCleanupDelayMs?: number;
   exitOnBindError?: boolean;
+  onBeforeReady?: (instance: AppInstance) => void;
 }
 
 export interface StartedServer {
@@ -18,6 +19,7 @@ export interface StartedServer {
   baseUrl: string;
   app: AppInstance["app"];
   isLegacyLoaded: AppInstance["isLegacyLoaded"];
+  approveExportDir: AppInstance["approveExportDir"];
   getRegisteredRoutes: AppInstance["getRegisteredRoutes"];
   close: () => Promise<void>;
 }
@@ -56,7 +58,13 @@ async function resolveListenPort(options: StartServerOptions): Promise<number> {
 
 export async function startServer(options: StartServerOptions = {}): Promise<StartedServer> {
   const port = await resolveListenPort(options);
-  const instance = createApp(options);
+  const parentPort =
+    options.parentPort !== undefined
+      ? options.parentPort
+      : ((process as NodeJS.Process & {
+          parentPort?: StartServerOptions["parentPort"];
+        }).parentPort ?? null);
+  const instance = createApp({ ...options, parentPort });
   const server = http.createServer(instance.app);
   server.requestTimeout = 0;
   server.timeout = 0;
@@ -113,6 +121,9 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
 
   console.log(`CatCut Server running directly on ${baseUrl}`);
 
+  if (options.onBeforeReady) {
+    options.onBeforeReady(instance);
+  }
   const readyHook = (globalThis as { __catcutServerReady?: () => void }).__catcutServerReady;
   if (typeof readyHook === "function") {
     try {
@@ -144,6 +155,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     baseUrl,
     app: instance.app,
     isLegacyLoaded: instance.isLegacyLoaded,
+    approveExportDir: instance.approveExportDir,
     getRegisteredRoutes: instance.getRegisteredRoutes,
     close,
   };
