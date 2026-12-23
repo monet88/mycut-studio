@@ -1,9 +1,10 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { builtinModules } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const errors = [];
 
 function walk(dir, results = []) {
   if (!existsSync(dir)) return results;
@@ -20,68 +21,6 @@ function rel(filePath) {
   return path.relative(ROOT, filePath).replace(/\\/g, "/");
 }
 
-// 1. Root package.json invariants (ADR 0004)
-const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
-if (pkg.type === "module") {
-  errors.push("package.json must not set \"type\": \"module\" (sandboxed preload must remain CJS).");
-}
-if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
-  errors.push("package.json must not have runtime \"dependencies\" (ADR 0004: zero node_modules shipped).");
-}
-for (const scriptName of ["native:fetch", "dev", "build", "typecheck", "test", "test:e2e", "lint", "verify"]) {
-  if (!pkg.scripts?.[scriptName]) {
-    errors.push(`package.json is missing required script "${scriptName}".`);
-  }
-}
-
-// 2. src/shared/contracts/** must remain pure TS + Zod (no Node built-ins or Electron)
-const NODE_OR_ELECTRON_IMPORT =
-  /(?:from\s+["'](?:electron|node:[^"']+|fs|path|os|net|http|https|crypto|child_process|stream|url|util|zlib)["']|require\(\s*["'](?:electron|node:[^"']+|fs|path|os|net|http|https|crypto|child_process|stream|url|util|zlib)["']\s*\))/;
-for (const file of walk(path.join(ROOT, "src", "shared", "contracts"))) {
-  if (!/\.(ts|tsx|js|mjs|cjs)$/.test(file)) continue;
-  const text = readFileSync(file, "utf8");
-  if (NODE_OR_ELECTRON_IMPORT.test(text)) {
-    errors.push(`${rel(file)} imports Node built-in or Electron (prohibited in src/shared/contracts).`);
-  }
-}
-
-// 3. No private local machine paths or personal proxy domains in root *.md, tests/**, or docs/**
-const PRIVATE_USER_PATH =
-  /[A-Z]:(?:\\+|\/)Users(?:\\+|\/)(?!(?:FakeUser|test)(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+/i;
-const rootMarkdownFiles = readdirSync(ROOT, { withFileTypes: true })
-  .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
-  .map((entry) => path.join(ROOT, entry.name));
-const filesToScan = [
-  ...rootMarkdownFiles,
-  ...walk(path.join(ROOT, "tests")),
-  ...walk(path.join(ROOT, "docs")),
-];
-for (const file of filesToScan) {
-  if (!/\.(ts|tsx|js|mjs|cjs|json|md)$/.test(file)) continue;
-  const text = readFileSync(file, "utf8");
-  if (PRIVATE_USER_PATH.test(text)) {
-    errors.push(`${rel(file)} contains a machine-specific user path (C:\\Users\\...).`);
-  }
-  if (/local\.adguard\.org/i.test(text)) {
-    errors.push(`${rel(file)} contains personal machine domain "local.adguard.org".`);
-  }
-}
-
-// 4. native-assets.manifest.json must have non-null 64-hex sha256 on every asset & file
-const manifest = JSON.parse(readFileSync(path.join(ROOT, "native-assets.manifest.json"), "utf8"));
-const HEX64 = /^[a-f0-9]{64}$/i;
-for (const [id, asset] of Object.entries(manifest.assets || {})) {
-  if (!HEX64.test(String(asset.sha256 || ""))) {
-    errors.push(`native-assets.manifest.json asset "${id}" has invalid or null sha256.`);
-  }
-  for (const f of asset.files || []) {
-    if (!HEX64.test(String(f.sha256 || ""))) {
-      errors.push(`native-assets.manifest.json file "${id}/${f.name}" has invalid or null sha256.`);
-    }
-  }
-}
-
-// 5. src/preload/** must not pull Zod or the shared/contracts barrel into runtime bundle
 function stripComments(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 }
@@ -113,34 +52,295 @@ const IMPORT_EXPORT_FROM = /\b(?:import|export)\s+([^;]+?)\s+from\s+["']([^"']+)
 const BARE_IMPORT = /\bimport\s+["']([^"']+)["']/g;
 const DYNAMIC_IMPORT_OR_REQUIRE = /\b(?:import|require)\s*\(\s*["']([^"']+)["']\s*\)/g;
 
-for (const file of walk(path.join(ROOT, "src", "preload"))) {
-  if (!/\.(ts|tsx|js|mjs|cjs)$/.test(file) || /\.d\.(ts|mts|cts)$/.test(file)) continue;
-  const text = stripComments(readFileSync(file, "utf8"));
-  for (const match of text.matchAll(IMPORT_EXPORT_FROM)) {
-    const clause = match[1];
-    const specifier = match[2];
-    if (!isAllowedPreloadSpecifier(specifier) && !isTypeOnlyNamedClause(clause)) {
-      errors.push(`${rel(file)} has runtime import/export from "${specifier}" (use import type or shared/contracts/ipc/channels).`);
-    }
+const NODE_BUILTINS = new Set(
+  builtinModules.flatMap((m) => [m, m.replace(/^node:/, ""), `node:${m.replace(/^node:/, "")}`]),
+);
+
+function getScriptKind(filePath) {
+  if (/\.tsx$/i.test(filePath)) return ts.ScriptKind.TSX;
+  if (/\.(ts|mts|cts)$/i.test(filePath)) return ts.ScriptKind.TS;
+  if (/\.jsx$/i.test(filePath)) return ts.ScriptKind.JSX;
+  return ts.ScriptKind.JS;
+}
+
+function isElectronExpr(expr) {
+  if (!expr) return false;
+  if (ts.isStringLiteralLike(expr)) {
+    return expr.text === "electron" || expr.text.startsWith("electron/");
   }
-  for (const match of text.matchAll(BARE_IMPORT)) {
-    const specifier = match[1];
-    if (!isAllowedPreloadSpecifier(specifier)) {
-      errors.push(`${rel(file)} has bare side-effect import "${specifier}" (prohibited in src/preload).`);
-    }
+  if (ts.isTemplateExpression(expr)) {
+    return expr.head.text === "electron/" || expr.head.text.startsWith("electron/");
   }
-  for (const match of text.matchAll(DYNAMIC_IMPORT_OR_REQUIRE)) {
-    const specifier = match[1];
-    if (!isAllowedPreloadSpecifier(specifier)) {
-      errors.push(`${rel(file)} loads "${specifier}" at runtime (prohibited in src/preload).`);
+  return false;
+}
+
+function isTypeOnlyNamedBindings(bindings) {
+  return (
+    Boolean(bindings) &&
+    (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)) &&
+    bindings.elements.length > 0 &&
+    bindings.elements.every((el) => el.isTypeOnly)
+  );
+}
+
+function unwrapCallee(expr) {
+  let current = expr;
+  while (true) {
+    if (ts.isParenthesizedExpression(current)) {
+      current = current.expression;
+      continue;
     }
+    if (ts.isBinaryExpression(current) && current.operatorToken.kind === ts.SyntaxKind.CommaToken) {
+      current = current.right;
+      continue;
+    }
+    return current;
   }
 }
 
-if (errors.length > 0) {
-  console.error("[check-invariants] Failed:");
-  for (const err of errors) console.error(`  - ${err}`);
-  process.exit(1);
+function isInsideFunctionNamed(node, fnName) {
+  let cur = node.parent;
+  while (cur) {
+    if (ts.isFunctionDeclaration(cur) && cur.name?.text === fnName) return true;
+    cur = cur.parent;
+  }
+  return false;
 }
 
-console.log("[check-invariants] All repo invariants passed.");
+export function findElectronImportViolations(source, relPath) {
+  const violations = [];
+  const allowLazyInFunction = relPath === "src/backend/platform/adapters.ts";
+  const sf = ts.createSourceFile(relPath, source, ts.ScriptTarget.Latest, true, getScriptKind(relPath));
+
+  const visit = (node, fnDepth) => {
+    if (ts.isImportDeclaration(node)) {
+      const clause = node.importClause;
+      const isTypeOnly =
+        Boolean(clause?.isTypeOnly) || (!clause?.name && isTypeOnlyNamedBindings(clause?.namedBindings));
+      if (!isTypeOnly && isElectronExpr(node.moduleSpecifier)) {
+        violations.push(`${relPath} has runtime static "electron" import (prohibited in src/backend).`);
+      }
+      return;
+    }
+    if (ts.isExportDeclaration(node)) {
+      const isTypeOnly = Boolean(node.isTypeOnly) || isTypeOnlyNamedBindings(node.exportClause);
+      if (!isTypeOnly && isElectronExpr(node.moduleSpecifier)) {
+        violations.push(`${relPath} has runtime "electron" re-export (prohibited in src/backend).`);
+      }
+      return;
+    }
+    if (ts.isImportEqualsDeclaration(node)) {
+      if (
+        !node.isTypeOnly &&
+        ts.isExternalModuleReference(node.moduleReference) &&
+        isElectronExpr(node.moduleReference.expression)
+      ) {
+        violations.push(`${relPath} has runtime "electron" import-equals (prohibited in src/backend).`);
+      }
+      return;
+    }
+    if (ts.isCallExpression(node)) {
+      const callee = unwrapCallee(node.expression);
+      const isRequire =
+        (ts.isIdentifier(callee) && callee.text === "require") ||
+        (ts.isPropertyAccessExpression(callee) && callee.name.text === "require");
+      const isDynamicImport = callee.kind === ts.SyntaxKind.ImportKeyword;
+      if ((isRequire || isDynamicImport) && isElectronExpr(node.arguments[0])) {
+        if (!allowLazyInFunction) {
+          violations.push(`${relPath} loads "electron" outside src/backend/platform/adapters.ts.`);
+        } else if (fnDepth === 0) {
+          violations.push(`${relPath} has top-level "electron" load (must be lazy inside a function body).`);
+        }
+      }
+    }
+
+    const nextDepth = ts.isFunctionLike(node) ? fnDepth + 1 : fnDepth;
+    ts.forEachChild(node, (child) => visit(child, nextDepth));
+  };
+
+  visit(sf, 0);
+  return violations;
+}
+
+export function findDisallowedBundleRequires(source, fileName = "server.cjs") {
+  const disallowed = [];
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+
+  const visit = (node) => {
+    if (ts.isCallExpression(node)) {
+      const callee = unwrapCallee(node.expression);
+      const arg0 = node.arguments[0];
+      const isPlainRequire = ts.isIdentifier(callee) && callee.text === "require";
+      const isPropRequire = ts.isPropertyAccessExpression(callee) && callee.name.text === "require";
+      const isDynamicImport = callee.kind === ts.SyntaxKind.ImportKeyword;
+      const isCreateRequire =
+        (ts.isIdentifier(callee) && callee.text === "createRequire") ||
+        (ts.isPropertyAccessExpression(callee) && callee.name.text === "createRequire");
+
+      if (isPlainRequire) {
+        if (arg0 && ts.isStringLiteralLike(arg0)) {
+          const specifier = arg0.text;
+          if (!NODE_BUILTINS.has(specifier) && specifier !== "electron" && specifier !== "./legacy-server.cjs") {
+            disallowed.push(`require("${specifier}")`);
+          }
+        } else {
+          // Allow only Express lib/view.js: var fn = require(mod).__express;
+          const isExpressViewRequire =
+            Boolean(arg0) &&
+            ts.isIdentifier(arg0) &&
+            arg0.text === "mod" &&
+            ts.isPropertyAccessExpression(node.parent) &&
+            node.parent.expression === node &&
+            node.parent.name.text === "__express" &&
+            isInsideFunctionNamed(node, "View");
+          if (!isExpressViewRequire) {
+            disallowed.push(`require(${arg0 ? arg0.getText(sf) : ""})`);
+          }
+        }
+      } else if (isPropRequire) {
+        disallowed.push(`${callee.getText(sf)}(${arg0 ? arg0.getText(sf) : ""})`);
+      } else if (isDynamicImport) {
+        disallowed.push(`import(${arg0 ? arg0.getText(sf) : ""})`);
+      } else if (isCreateRequire) {
+        // Allow only legacy-bridge.ts loadLegacyModuleGuarded: const reqFromPath = createRequire(__filename);
+        const isLegacyBridgeCreateRequire =
+          Boolean(arg0) &&
+          ts.isIdentifier(arg0) &&
+          arg0.text === "__filename" &&
+          ts.isVariableDeclaration(node.parent) &&
+          ts.isIdentifier(node.parent.name) &&
+          node.parent.name.text === "reqFromPath" &&
+          isInsideFunctionNamed(node, "loadLegacyModuleGuarded");
+        if (!isLegacyBridgeCreateRequire) {
+          disallowed.push(`${callee.getText(sf)}(${arg0 ? arg0.getText(sf) : ""})`);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sf);
+  return disallowed;
+}
+
+function runChecks() {
+  const errors = [];
+
+  // 1. Root package.json invariants (ADR 0004)
+  const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  if (pkg.type === "module") {
+    errors.push("package.json must not set \"type\": \"module\" (sandboxed preload must remain CJS).");
+  }
+  if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
+    errors.push("package.json must not have runtime \"dependencies\" (ADR 0004: zero node_modules shipped).");
+  }
+  for (const scriptName of ["native:fetch", "dev", "build", "typecheck", "test", "test:e2e", "lint", "verify"]) {
+    if (!pkg.scripts?.[scriptName]) {
+      errors.push(`package.json is missing required script "${scriptName}".`);
+    }
+  }
+
+  // 2. src/shared/contracts/** must remain pure TS + Zod (no Node built-ins or Electron)
+  const NODE_OR_ELECTRON_IMPORT =
+    /(?:from\s+["'](?:electron|node:[^"']+|fs|path|os|net|http|https|crypto|child_process|stream|url|util|zlib)["']|require\(\s*["'](?:electron|node:[^"']+|fs|path|os|net|http|https|crypto|child_process|stream|url|util|zlib)["']\s*\))/;
+  for (const file of walk(path.join(ROOT, "src", "shared", "contracts"))) {
+    if (!/\.(ts|tsx|js|mjs|cjs)$/.test(file)) continue;
+    const text = readFileSync(file, "utf8");
+    if (NODE_OR_ELECTRON_IMPORT.test(text)) {
+      errors.push(`${rel(file)} imports Node built-in or Electron (prohibited in src/shared/contracts).`);
+    }
+  }
+
+  // 3. No private local machine paths or personal proxy domains in root *.md, tests/**, or docs/**
+  const PRIVATE_USER_PATH =
+    /[A-Z]:(?:\\+|\/)Users(?:\\+|\/)(?!(?:FakeUser|test)(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+/i;
+  const rootMarkdownFiles = readdirSync(ROOT, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+    .map((entry) => path.join(ROOT, entry.name));
+  const filesToScan = [
+    ...rootMarkdownFiles,
+    ...walk(path.join(ROOT, "tests")),
+    ...walk(path.join(ROOT, "docs")),
+  ];
+  for (const file of filesToScan) {
+    if (!/\.(ts|tsx|js|mjs|cjs|json|md)$/.test(file)) continue;
+    const text = readFileSync(file, "utf8");
+    if (PRIVATE_USER_PATH.test(text)) {
+      errors.push(`${rel(file)} contains a machine-specific user path (C:\\Users\\...).`);
+    }
+    if (/local\.adguard\.org/i.test(text)) {
+      errors.push(`${rel(file)} contains personal machine domain "local.adguard.org".`);
+    }
+  }
+
+  // 4. native-assets.manifest.json must have non-null 64-hex sha256 on every asset & file
+  const manifest = JSON.parse(readFileSync(path.join(ROOT, "native-assets.manifest.json"), "utf8"));
+  const HEX64 = /^[a-f0-9]{64}$/i;
+  for (const [id, asset] of Object.entries(manifest.assets || {})) {
+    if (!HEX64.test(String(asset.sha256 || ""))) {
+      errors.push(`native-assets.manifest.json asset "${id}" has invalid or null sha256.`);
+    }
+    for (const f of asset.files || []) {
+      if (!HEX64.test(String(f.sha256 || ""))) {
+        errors.push(`native-assets.manifest.json file "${id}/${f.name}" has invalid or null sha256.`);
+      }
+    }
+  }
+
+  // 5. src/preload/** must not pull Zod or the shared/contracts barrel into runtime bundle
+  for (const file of walk(path.join(ROOT, "src", "preload"))) {
+    if (!/\.(ts|tsx|js|mjs|cjs)$/.test(file) || /\.d\.(ts|mts|cts)$/.test(file)) continue;
+    const text = stripComments(readFileSync(file, "utf8"));
+    for (const match of text.matchAll(IMPORT_EXPORT_FROM)) {
+      const clause = match[1];
+      const specifier = match[2];
+      if (!isAllowedPreloadSpecifier(specifier) && !isTypeOnlyNamedClause(clause)) {
+        errors.push(`${rel(file)} has runtime import/export from "${specifier}" (use import type or shared/contracts/ipc/channels).`);
+      }
+    }
+    for (const match of text.matchAll(BARE_IMPORT)) {
+      const specifier = match[1];
+      if (!isAllowedPreloadSpecifier(specifier)) {
+        errors.push(`${rel(file)} has bare side-effect import "${specifier}" (prohibited in src/preload).`);
+      }
+    }
+    for (const match of text.matchAll(DYNAMIC_IMPORT_OR_REQUIRE)) {
+      const specifier = match[1];
+      if (!isAllowedPreloadSpecifier(specifier)) {
+        errors.push(`${rel(file)} loads "${specifier}" at runtime (prohibited in src/preload).`);
+      }
+    }
+  }
+
+  // 6. src/backend/** must ban top-level electron imports (lazy require/import allowed only inside function body of platform/adapters.ts)
+  const LEGACY_BACKEND_FILES = new Set([
+    "src/backend/server.cjs",
+    "src/backend/server.deob.cjs",
+  ]);
+  for (const file of walk(path.join(ROOT, "src", "backend"))) {
+    const relPath = rel(file);
+    if (LEGACY_BACKEND_FILES.has(relPath)) continue;
+    if (!/\.(ts|tsx|js|mjs|cjs)$/.test(file) || /\.d\.(ts|mts|cts)$/.test(file)) continue;
+    errors.push(...findElectronImportViolations(readFileSync(file, "utf8"), relPath));
+  }
+
+  // 7. Compiled out/backend/server.cjs must not leak third-party npm require/import/createRequire calls
+  const BUILT_BACKEND = path.join(ROOT, "out", "backend", "server.cjs");
+  if (existsSync(BUILT_BACKEND)) {
+    for (const bad of findDisallowedBundleRequires(readFileSync(BUILT_BACKEND, "utf8"))) {
+      errors.push(`out/backend/server.cjs contains disallowed ${bad}.`);
+    }
+  }
+
+  if (errors.length > 0) {
+    console.error("[check-invariants] Failed:");
+    for (const err of errors) console.error(`  - ${err}`);
+    process.exit(1);
+  }
+
+  console.log("[check-invariants] All repo invariants passed.");
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  runChecks();
+}

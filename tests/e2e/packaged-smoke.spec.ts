@@ -4,6 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { PRELOAD_GLOBALS } from "../../src/shared/contracts/ipc/channels";
 import {
   assertNoUnexpectedExternalRequests,
+  attachApi503Tracker,
   attachDiagnostics,
   installExternalNetworkBlocker,
   trackWindowDiagnostics,
@@ -28,6 +29,7 @@ test("Packaged CatCut.exe smoke: ASAR boot, preload, catalogs, auth, project cre
 
   const { electronApp, tempRoot, userDataDir, getStdioLogs } = await launchPackagedElectron(PACKAGED_EXE, {
     prefix: "catcut-packaged-e2e-",
+    env: { CATCUT_FORBID_LEGACY_LOAD: "1" },
   });
 
   const diagnostics = trackWindowDiagnostics(electronApp);
@@ -37,6 +39,7 @@ test("Packaged CatCut.exe smoke: ASAR boot, preload, catalogs, auth, project cre
 
   try {
     const blockedExternalRequests = await installExternalNetworkBlocker(electronApp);
+    const api503Responses = attachApi503Tracker(electronApp);
 
     mainWindow = await waitForLoopbackWindow(electronApp, 30_000);
 
@@ -82,6 +85,12 @@ test("Packaged CatCut.exe smoke: ASAR boot, preload, catalogs, auth, project cre
         const sysPathsRes = await fetch("/api/system/paths");
         const sysPathsStatus = sysPathsRes.status;
 
+        const settingsRes = await fetch("/api/settings");
+        const settingsStatus = settingsRes.status;
+
+        const projectsRes = await fetch("/api/projects");
+        const projectsStatus = projectsRes.status;
+
         const createRes = await fetch("/api/projects/create", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -108,6 +117,8 @@ test("Packaged CatCut.exe smoke: ASAR boot, preload, catalogs, auth, project cre
           poolsStatus,
           poolCount: Object.keys(poolsJson.pools ?? {}).length,
           sysPathsStatus,
+          settingsStatus,
+          projectsStatus,
           createStatus,
           createBody,
         };
@@ -149,6 +160,8 @@ test("Packaged CatCut.exe smoke: ASAR boot, preload, catalogs, auth, project cre
     expect(result.poolsStatus).toBe(200);
     expect(result.poolCount).toBe(12);
     expect(result.sysPathsStatus).toBe(200);
+    expect(result.settingsStatus).toBe(200);
+    expect(result.projectsStatus).toBe(200);
 
     const unauthRes = await fetch(`http://127.0.0.1:${backendPort}/api/system/paths`);
     expect(unauthRes.status).toBe(403);
@@ -171,7 +184,15 @@ test("Packaged CatCut.exe smoke: ASAR boot, preload, catalogs, auth, project cre
     expect(projectConfig.name).toBe("Packaged E2E Smoke");
 
     assertNoUnexpectedExternalRequests(blockedExternalRequests);
+    expect(api503Responses).toEqual([]);
     expect(diagnostics.pageErrors).toEqual([]);
+
+    // Confirm CATCUT_FORBID_LEGACY_LOAD=1 reached the utilityProcess backend and blocks Phase 5 legacy routes.
+    const legacyBlockStatus = await mainWindow.evaluate(async () => {
+      const res = await fetch("/api/auto-captions/whisper-models");
+      return res.status;
+    });
+    expect(legacyBlockStatus).toBe(503);
 
     const closeStart = Date.now();
     closed = true;

@@ -38,6 +38,7 @@ export async function startCatCutMain(): Promise<void> {
     ipcMain,
     nativeTheme,
     powerMonitor,
+    safeStorage,
     screen,
     session,
     shell,
@@ -153,6 +154,7 @@ export async function startCatCutMain(): Promise<void> {
     activeVersion: activeRelease.currentVersion,
     sessionToken,
     logger,
+    safeStorage,
     onUnexpectedExit: (message) => {
       // During startup, waitForReady rejects into catch so only one Launch Error modal appears.
       if (isQuitting || !startupComplete) return;
@@ -180,14 +182,9 @@ export async function startCatCutMain(): Promise<void> {
     factoryVersion,
     updater,
     logger,
-    onFolderApproved:
-      serverMode === "inprocess"
-        ? (selectedDir) => {
-            const g = globalThis as { __catcutApprovedExportDirs?: Set<string> };
-            g.__catcutApprovedExportDirs ||= new Set();
-            g.__catcutApprovedExportDirs.add(selectedDir);
-          }
-        : undefined,
+    onFolderApproved: (selectedDir) => {
+      activeSupervisor.approveExportDir(selectedDir);
+    },
   });
 
   if (app.isPackaged) {

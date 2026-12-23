@@ -52,7 +52,7 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
       "verify:electron": "node scripts/verify-electron.mjs",
       "native:fetch": "node scripts/native-fetch.mjs",
       dev: "node scripts/dev-launch.mjs",
-      build: "node scripts/verify-electron.mjs && electron-vite build && node scripts/stage-runtime.mjs",
+      build: "node scripts/verify-electron.mjs && electron-vite build && node scripts/build-backend.mjs && node scripts/stage-runtime.mjs",
       package: "pnpm build && node scripts/package-win.mjs",
       typecheck: "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
       lint: "oxlint --deny-warnings src tests scripts && node scripts/check-invariants.mjs",
@@ -69,6 +69,7 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
       "@electron/asar": "3.4.1",
       "@electron/fuses": "2.1.3",
       "@playwright/test": "1.66.1",
+      "@types/express": "4.17.25",
       "@types/node": "24.19.5",
       "@types/react": "19.3.4",
       "@types/react-dom": "19.3.0",
@@ -77,6 +78,7 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
       "electron-builder": "26.18.0",
       "electron-vite": "6.0.0",
       esbuild: "0.28.2",
+      express: "4.22.3",
       jsdom: "31.3.0",
       oxlint: "1.99.0",
       react: "19.3.1",
@@ -120,6 +122,9 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
     );
     expect(existsSync(path.join(RUNTIME_DIR, "dist-electron"))).toBe(false);
     expect(readFileSync(path.join(RUNTIME_DIR, "dist-server", "server.cjs"))).toEqual(
+      readFileSync(path.join(ROOT, "out", "backend", "server.cjs")),
+    );
+    expect(readFileSync(path.join(RUNTIME_DIR, "dist-server", "legacy-server.cjs"))).toEqual(
       readFileSync(path.join(ROOT, "src", "backend", "server.cjs")),
     );
 

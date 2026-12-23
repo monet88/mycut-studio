@@ -11,10 +11,11 @@ files:
   - package.json
   - out/main/**/*
   - out/preload/**/*
-  - from: src/backend
+  - from: out/backend
     to: backend
     filter:
       - server.cjs
+      - legacy-server.cjs
   - from: extracted/backend/data
     to: backend/data
     filter:

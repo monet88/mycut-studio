@@ -7,6 +7,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { PRELOAD_GLOBALS } from "../../src/shared/contracts/ipc/channels";
 import {
   assertNoUnexpectedExternalRequests,
+  attachApi503Tracker,
   attachDiagnostics,
   installExternalNetworkBlocker,
   trackWindowDiagnostics,
@@ -96,6 +97,7 @@ test("CatCut TS main/preload E2E smoke: boot, preload, auth, project creation, o
 
   const { electronApp, tempRoot, userDataDir, getStdioLogs } = await launchIsolatedElectron(ROOT, {
     prefix: "catcut-e2e-smoke-",
+    env: { CATCUT_FORBID_LEGACY_LOAD: "1" },
   });
 
   const diagnostics = trackWindowDiagnostics(electronApp);
@@ -105,6 +107,7 @@ test("CatCut TS main/preload E2E smoke: boot, preload, auth, project creation, o
 
   try {
     const blockedExternalRequests = await installExternalNetworkBlocker(electronApp);
+    const api503Responses = attachApi503Tracker(electronApp);
 
     mainWindow = await waitForLoopbackWindow(electronApp, 30_000);
 
@@ -142,6 +145,20 @@ test("CatCut TS main/preload E2E smoke: boot, preload, auth, project creation, o
         const sysPathsRes = await fetch("/api/system/paths");
         const sysPathsStatus = sysPathsRes.status;
 
+        const settingsRes = await fetch("/api/settings");
+        const settingsStatus = settingsRes.status;
+
+        const projectsRes = await fetch("/api/projects");
+        const projectsStatus = projectsRes.status;
+
+        const voicesRes = await fetch("/api/tts/voices");
+        const voicesStatus = voicesRes.status;
+        const voicesJson = (await voicesRes.json()) as { voices?: unknown[] };
+
+        const poolsRes = await fetch("/api/cloned-voices/preview-pools");
+        const poolsStatus = poolsRes.status;
+        const poolsJson = (await poolsRes.json()) as { pools?: Record<string, unknown> };
+
         const createRes = await fetch("/api/projects/create", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -164,6 +181,12 @@ test("CatCut TS main/preload E2E smoke: boot, preload, auth, project creation, o
           appVersion,
           updateCheck,
           sysPathsStatus,
+          settingsStatus,
+          projectsStatus,
+          voicesStatus,
+          voiceCount: voicesJson.voices?.length ?? 0,
+          poolsStatus,
+          poolCount: Object.keys(poolsJson.pools ?? {}).length,
           createStatus,
           createBody,
         };
@@ -202,6 +225,12 @@ test("CatCut TS main/preload E2E smoke: boot, preload, auth, project creation, o
     });
 
     expect(domAndBridge.sysPathsStatus).toBe(200);
+    expect(domAndBridge.settingsStatus).toBe(200);
+    expect(domAndBridge.projectsStatus).toBe(200);
+    expect(domAndBridge.voicesStatus).toBe(200);
+    expect(domAndBridge.voiceCount).toBe(3647);
+    expect(domAndBridge.poolsStatus).toBe(200);
+    expect(domAndBridge.poolCount).toBe(12);
 
     // Unauthenticated direct loopback request must be rejected with 403 { error: "Forbidden" }
     const unauthRes = await fetch(`http://127.0.0.1:${backendPort}/api/system/paths`);
@@ -268,7 +297,15 @@ test("CatCut TS main/preload E2E smoke: boot, preload, auth, project creation, o
     }
 
     assertNoUnexpectedExternalRequests(blockedExternalRequests);
+    expect(api503Responses).toEqual([]);
     expect(diagnostics.pageErrors).toEqual([]);
+
+    // Confirm CATCUT_FORBID_LEGACY_LOAD=1 reached the utilityProcess backend and blocks Phase 5 legacy routes.
+    const legacyBlockStatus = await mainWindow.evaluate(async () => {
+      const res = await fetch("/api/auto-captions/whisper-models");
+      return res.status;
+    });
+    expect(legacyBlockStatus).toBe(503);
 
     const mainLogPath = path.join(userDataDir, "logs", "catcut-main.log");
     if (existsSync(mainLogPath)) {

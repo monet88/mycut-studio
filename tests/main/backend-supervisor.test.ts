@@ -57,15 +57,17 @@ function createFakeUtilityProcess(pid = 43210) {
   const emitter = new EventEmitter();
   const stdout = new EventEmitter();
   const stderr = new EventEmitter();
+  const postMessage = vi.fn();
   const proc: UtilityProcessLike = {
     pid,
     stdout: stdout as unknown as NodeJS.ReadableStream,
     stderr: stderr as unknown as NodeJS.ReadableStream,
+    postMessage,
     on: (event, listener) => emitter.on(event, listener),
     once: (event, listener) => emitter.once(event, listener),
     kill: vi.fn(() => true),
   };
-  return { proc, emitter, stdout, stderr };
+  return { proc, emitter, stdout, stderr, postMessage };
 }
 
 async function createTempBackendEntry(): Promise<string> {
@@ -509,5 +511,217 @@ describe("BackendSupervisor", () => {
     });
 
     await expect(supervisor.start(6500)).rejects.toThrow(`Backend entry not found: ${missing}`);
+  });
+
+  it("syncs approveExportDir via utility postMessage (with pre-spawn queue/flush) and inprocess callback without globals", async () => {
+    const entry = await createTempBackendEntry();
+    const preSpawnDir = path.join(path.dirname(entry), "pre-approved");
+    const liveDir = path.join(path.dirname(entry), "live-approved");
+    const { proc, postMessage } = createFakeUtilityProcess(5555);
+
+    const utilitySupervisor = new BackendSupervisor({
+      mode: "utility",
+      backendEntry: entry,
+      userDataDir: path.dirname(entry),
+      resourcesDir: path.dirname(entry),
+      appPath: path.dirname(entry),
+      activeDistDir: path.dirname(entry),
+      activeVersion: "1.0.3",
+      sessionToken: generateSessionToken(),
+      logger: createFakeLogger(),
+      utilityProcessFork: () => proc,
+      killTree: vi.fn(),
+    });
+
+    // Queue before spawn and flush once forked.
+    utilitySupervisor.approveExportDir(preSpawnDir);
+    utilitySupervisor.approveExportDir(preSpawnDir);
+    expect(postMessage).not.toHaveBeenCalled();
+
+    await utilitySupervisor.start(6530);
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenCalledWith({
+      type: "catcut:approve-export-dir",
+      dir: path.resolve(preSpawnDir),
+    });
+
+    utilitySupervisor.approveExportDir(liveDir);
+    expect(postMessage).toHaveBeenNthCalledWith(2, {
+      type: "catcut:approve-export-dir",
+      dir: path.resolve(liveDir),
+    });
+    utilitySupervisor.shutdown();
+
+    // In-process mode dispatches directly to callback and loaded module export without globalThis.
+    const callbackApproved: string[] = [];
+    const moduleApproved: string[] = [];
+    const inprocessSupervisor = new BackendSupervisor({
+      mode: "inprocess",
+      backendEntry: entry,
+      userDataDir: path.dirname(entry),
+      resourcesDir: path.dirname(entry),
+      appPath: path.dirname(entry),
+      activeDistDir: path.dirname(entry),
+      activeVersion: "1.0.3",
+      sessionToken: generateSessionToken(),
+      logger: createFakeLogger(),
+      killTree: vi.fn(),
+      onInprocessExportDirApproved: (dir) => callbackApproved.push(dir),
+      inprocessLoader: () => {
+        const readyHook = (globalThis as { __catcutServerReady?: () => void }).__catcutServerReady;
+        readyHook?.();
+        return {
+          approveExportDir: (dir: string) => moduleApproved.push(dir),
+        };
+      },
+    });
+
+    inprocessSupervisor.approveExportDir(preSpawnDir);
+    await inprocessSupervisor.start(6531);
+    await inprocessSupervisor.waitForReady(6531, 500);
+    inprocessSupervisor.approveExportDir(liveDir);
+
+    expect(callbackApproved).toContain(path.resolve(preSpawnDir));
+    expect(callbackApproved).toContain(path.resolve(liveDir));
+    expect(moduleApproved).toEqual([path.resolve(preSpawnDir), path.resolve(liveDir)]);
+    expect((globalThis as { __catcutApprovedExportDirs?: unknown }).__catcutApprovedExportDirs).toBeUndefined();
+    inprocessSupervisor.shutdown();
+  });
+
+  it("handles safeStorage RPC requests in utility mode and manages inprocess start/stop/restart cleanly", async () => {
+    const entry = await createTempBackendEntry();
+    const { proc, emitter, postMessage } = createFakeUtilityProcess(6666);
+
+    const utilitySupervisor = new BackendSupervisor({
+      mode: "utility",
+      backendEntry: entry,
+      userDataDir: path.dirname(entry),
+      resourcesDir: path.dirname(entry),
+      appPath: path.dirname(entry),
+      activeDistDir: path.dirname(entry),
+      activeVersion: "1.0.3",
+      sessionToken: generateSessionToken(),
+      logger: createFakeLogger(),
+      utilityProcessFork: () => proc,
+      killTree: vi.fn(),
+      safeStorage: {
+        isEncryptionAvailable: () => true,
+        encryptString: (plain) => Buffer.from(`enc:${plain}`, "utf8"),
+        decryptString: (buf) => buf.toString("utf8").replace(/^enc:/, ""),
+      },
+    });
+
+    await utilitySupervisor.start(6540);
+    emitter.emit("message", { type: "catcut:safe-storage-request", id: "1", op: "isEncryptionAvailable" });
+    emitter.emit("message", { type: "catcut:safe-storage-request", id: "2", op: "encryptString", payload: "abc" });
+    const encBase64 = Buffer.from("enc:abc", "utf8").toString("base64");
+    emitter.emit("message", { type: "catcut:safe-storage-request", id: "3", op: "decryptString", payload: encBase64 });
+
+    expect(postMessage).toHaveBeenNthCalledWith(1, {
+      type: "catcut:safe-storage-response",
+      id: "1",
+      ok: true,
+      result: true,
+    });
+    expect(postMessage).toHaveBeenNthCalledWith(2, {
+      type: "catcut:safe-storage-response",
+      id: "2",
+      ok: true,
+      result: encBase64,
+    });
+    expect(postMessage).toHaveBeenNthCalledWith(3, {
+      type: "catcut:safe-storage-response",
+      id: "3",
+      ok: true,
+      result: "abc",
+    });
+    utilitySupervisor.shutdown();
+
+    // Unavailable safeStorage responds ok:false for encryptString without crashing.
+    const second = createFakeUtilityProcess(6667);
+    const noEncSupervisor = new BackendSupervisor({
+      mode: "utility",
+      backendEntry: entry,
+      userDataDir: path.dirname(entry),
+      resourcesDir: path.dirname(entry),
+      appPath: path.dirname(entry),
+      activeDistDir: path.dirname(entry),
+      activeVersion: "1.0.3",
+      sessionToken: generateSessionToken(),
+      logger: createFakeLogger(),
+      utilityProcessFork: () => second.proc,
+      killTree: vi.fn(),
+      safeStorage: {
+        isEncryptionAvailable: () => {
+          throw new Error("locked");
+        },
+        encryptString: (s) => Buffer.from(s),
+        decryptString: (b) => b.toString("utf8"),
+      },
+    });
+    await noEncSupervisor.start(6541);
+    second.emitter.emit("message", { type: "catcut:safe-storage-request", id: "9", op: "isEncryptionAvailable" });
+    second.emitter.emit("message", { type: "catcut:safe-storage-request", id: "10", op: "encryptString", payload: "x" });
+    expect(second.postMessage).toHaveBeenNthCalledWith(1, {
+      type: "catcut:safe-storage-response",
+      id: "9",
+      ok: true,
+      result: false,
+    });
+    expect(second.postMessage).toHaveBeenNthCalledWith(2, {
+      type: "catcut:safe-storage-response",
+      id: "10",
+      ok: false,
+      error: "safeStorage unavailable",
+    });
+    noEncSupervisor.shutdown();
+
+    // In-process start/stop/restart lifecycle + rejected start without process.exit(1).
+    let startCalls = 0;
+    let stopCalls = 0;
+    let shouldFail = false;
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+    try {
+      const inprocSupervisor = new BackendSupervisor({
+        mode: "inprocess",
+        backendEntry: entry,
+        userDataDir: path.dirname(entry),
+        resourcesDir: path.dirname(entry),
+        appPath: path.dirname(entry),
+        activeDistDir: path.dirname(entry),
+        activeVersion: "1.0.3",
+        sessionToken: generateSessionToken(),
+        logger: createFakeLogger(),
+        killTree: vi.fn(),
+        inprocessLoader: () => ({
+          startInprocessBackend: async () => {
+            startCalls += 1;
+            if (shouldFail) throw new Error("EADDRINUSE: busy");
+            const readyHook = (globalThis as { __catcutServerReady?: () => void }).__catcutServerReady;
+            readyHook?.();
+          },
+          stopInprocessBackend: async () => {
+            stopCalls += 1;
+          },
+        }),
+      });
+
+      await inprocSupervisor.start(6542);
+      await inprocSupervisor.waitForReady(6542, 500);
+      expect(process.env.CATCUT_INPROCESS_MANUAL).toBe("1");
+      expect(startCalls).toBe(1);
+      inprocSupervisor.shutdown();
+      expect(stopCalls).toBe(1);
+
+      // Restart cleanly after shutdown; rejected start surfaces error without calling process.exit(1).
+      shouldFail = true;
+      await inprocSupervisor.start(6543);
+      await expect(inprocSupervisor.waitForReady(6543, 500)).rejects.toThrow("EADDRINUSE: busy");
+      expect(startCalls).toBe(2);
+      expect(exitSpy).not.toHaveBeenCalled();
+      inprocSupervisor.shutdown();
+    } finally {
+      exitSpy.mockRestore();
+    }
   });
 });
