@@ -22,6 +22,10 @@ export const commonEn = {
   "common.secondsShort": "s",
   "common.loading": "Loading...",
   "common.dashboardShell": "CatCut Dashboard v2 Shell",
+  "common.retry": "Retry",
+  "common.refresh": "Refresh",
+  "common.markAllRead": "Mark all read",
+  "common.openLink": "Open link",
 } as const;
 
 export const commonVi: Record<keyof typeof commonEn, string> = {
@@ -48,4 +52,8 @@ export const commonVi: Record<keyof typeof commonEn, string> = {
   "common.secondsShort": "giây",
   "common.loading": "Đang tải...",
   "common.dashboardShell": "Khung CatCut Dashboard v2",
+  "common.retry": "Thử lại",
+  "common.refresh": "Làm mới",
+  "common.markAllRead": "Đánh dấu đã đọc",
+  "common.openLink": "Mở liên kết",
 };

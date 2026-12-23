@@ -9,6 +9,7 @@ export type ModalDescriptor =
   | { type: "feedback" }
   | { type: "settings"; section?: string }
   | { type: "legal"; tab?: "terms" | "privacy" }
+  | { type: "support" }
   | { type: "notifications" }
   | { type: "update" };
 

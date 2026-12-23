@@ -16,10 +16,15 @@ function ThrowingFalsyChild({ value }: { value: unknown }): never {
 describe("Splash dismissal and ErrorBoundary (Phase 3.1)", () => {
   let root: Root | null = null;
   let container: HTMLDivElement;
+  let prevActEnv: unknown;
+  let hadActEnv = false;
 
   beforeEach(() => {
     vi.useFakeTimers();
-    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    const g = globalThis as Record<string, unknown>;
+    hadActEnv = "IS_REACT_ACT_ENVIRONMENT" in g;
+    prevActEnv = g.IS_REACT_ACT_ENVIRONMENT;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
     document.body.innerHTML = '<div id="app-splash" style="opacity:1"></div><div id="root"></div>';
     container = document.getElementById("root") as HTMLDivElement;
   });
@@ -31,7 +36,12 @@ describe("Splash dismissal and ErrorBoundary (Phase 3.1)", () => {
       });
       root = null;
     }
-    delete (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+    const g = globalThis as Record<string, unknown>;
+    if (hadActEnv) {
+      g.IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+    } else {
+      delete g.IS_REACT_ACT_ENVIRONMENT;
+    }
     delete window.__dismissAppSplash;
     vi.useRealTimers();
     vi.restoreAllMocks();

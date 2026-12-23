@@ -4,6 +4,7 @@ export const errorsEn = {
   "errors.openLegacyDashboard": "Open legacy dashboard",
   "errors.network": "Network request failed.",
   "errors.generic": "Something went wrong: {message}",
+  "errors.unsafeUrlBlocked": "Blocked unsafe external link.",
 } as const;
 
 export const errorsVi: Record<keyof typeof errorsEn, string> = {
@@ -12,4 +13,5 @@ export const errorsVi: Record<keyof typeof errorsEn, string> = {
   "errors.openLegacyDashboard": "Mở dashboard cũ",
   "errors.network": "Yêu cầu mạng thất bại.",
   "errors.generic": "Đã xảy ra lỗi: {message}",
+  "errors.unsafeUrlBlocked": "Đã chặn liên kết ngoài không an toàn.",
 };

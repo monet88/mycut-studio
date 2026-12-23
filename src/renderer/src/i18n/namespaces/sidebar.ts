@@ -11,6 +11,12 @@ export const sidebarEn = {
   "sidebar.voiceClone": "Voice Clone",
   "sidebar.otherTools": "Other Tools",
   "sidebar.footageFinder": "Footage Finder",
+  "sidebar.navigationAria": "Dashboard navigation",
+  "sidebar.signedOutHint": "Sign in to sync your account",
+  "sidebar.accountLoading": "Checking account...",
+  "sidebar.accountUnconfigured": "Local offline mode",
+  "sidebar.promoBadgeDefault": "NEW",
+  "sidebar.legacyBadge": "Legacy",
 } as const;
 
 export const sidebarVi: Record<keyof typeof sidebarEn, string> = {
@@ -26,4 +32,10 @@ export const sidebarVi: Record<keyof typeof sidebarEn, string> = {
   "sidebar.voiceClone": "Nhân bản giọng nói",
   "sidebar.otherTools": "Công cụ khác",
   "sidebar.footageFinder": "Tìm kiếm Footage",
+  "sidebar.navigationAria": "Điều hướng bảng điều khiển",
+  "sidebar.signedOutHint": "Đăng nhập để đồng bộ tài khoản",
+  "sidebar.accountLoading": "Đang kiểm tra tài khoản...",
+  "sidebar.accountUnconfigured": "Chế độ cục bộ ngoại tuyến",
+  "sidebar.promoBadgeDefault": "MỚI",
+  "sidebar.legacyBadge": "Cũ",
 };
