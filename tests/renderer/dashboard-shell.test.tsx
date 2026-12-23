@@ -10,6 +10,7 @@ import {
   isSafeAuthUrl,
   isSafeExternalUrl,
   isSafeLocalImageUrl,
+  isSafeProjectThumbnailUrl,
   openSafeExternal,
 } from "../../src/renderer/src/platform/bridge";
 import { settingsAuthStore } from "../../src/renderer/src/state/settings";
@@ -229,11 +230,31 @@ describe("Dashboard shell (Phase 3.3)", () => {
     expect(isSafeAuthUrl("https://user:pass@auth.example.com/google")).toBe(false);
 
     expect(isSafeLocalImageUrl("/promo/banner.png")).toBe(true);
+    expect(isSafeLocalImageUrl("/stickers/x.png")).toBe(true);
+    expect(isSafeLocalImageUrl("/projects/p1/cover.jpg")).toBe(true);
+    expect(isSafeLocalImageUrl("/uploads/a.png")).toBe(true);
+    expect(isSafeLocalImageUrl("/api/projects/x")).toBe(false);
+    expect(isSafeLocalImageUrl("/projects/../api/x")).toBe(false);
+    expect(isSafeLocalImageUrl("/projects/%2e%2e/api/x")).toBe(false);
+    expect(isSafeLocalImageUrl("/projects/%2E%2Fcover.jpg")).toBe(false);
+    expect(isSafeLocalImageUrl("/projects/p1/%5ccover.jpg")).toBe(false);
     expect(isSafeLocalImageUrl("//evil.com/banner.png")).toBe(false);
     expect(isSafeLocalImageUrl("/\\evil.com/banner.png")).toBe(false);
+    expect(isSafeLocalImageUrl("\\\\evil")).toBe(false);
     expect(isSafeLocalImageUrl("promo/banner.png")).toBe(false);
     expect(isSafeLocalImageUrl("https://evil.com/banner.png")).toBe(false);
     expect(isSafeLocalImageUrl("/promo/a\nb.png")).toBe(false);
+
+    expect(isSafeProjectThumbnailUrl("/projects/p1/cover.jpg")).toBe(true);
+    expect(isSafeProjectThumbnailUrl("/uploads/a.png")).toBe(true);
+    expect(isSafeProjectThumbnailUrl("/promo/banner.png")).toBe(false);
+    expect(isSafeProjectThumbnailUrl("/stickers/x.png")).toBe(false);
+    expect(isSafeProjectThumbnailUrl("/api/projects/x")).toBe(false);
+    expect(isSafeProjectThumbnailUrl("/projects/../api/x")).toBe(false);
+    expect(isSafeProjectThumbnailUrl("/projects/%2e%2e/api/x")).toBe(false);
+    expect(isSafeProjectThumbnailUrl("/projects/../promo/banner.png")).toBe(false);
+    expect(isSafeProjectThumbnailUrl("\\\\evil")).toBe(false);
+    expect(isSafeProjectThumbnailUrl("/\\evil")).toBe(false);
 
     expect(await openSafeExternal("javascript:alert(1)")).toBe(false);
     expect(bridge.openExternal).not.toHaveBeenCalled();

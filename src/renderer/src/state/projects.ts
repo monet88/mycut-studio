@@ -149,10 +149,18 @@ export function projectsReducer(state: ProjectsState, action: ProjectsAction): P
         anchorIndex,
       };
     }
-    case "set_search_query":
-      return state.searchQuery === action.query
-        ? state
-        : { ...state, searchQuery: action.query, anchorIndex: null };
+    case "set_search_query": {
+      if (state.searchQuery === action.query) return state;
+      const needle = action.query.toLowerCase();
+      const selectedIds =
+        needle && state.selectedIds.length > 0
+          ? state.selectedIds.filter((id) => {
+              const project = state.projects.find((p) => p.id === id);
+              return Boolean(project && project.name.toLowerCase().includes(needle));
+            })
+          : state.selectedIds;
+      return { ...state, searchQuery: action.query, selectedIds, anchorIndex: null };
+    }
     case "set_sort_by":
       return state.sortBy === action.sortBy
         ? state

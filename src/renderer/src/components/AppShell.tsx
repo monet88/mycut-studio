@@ -15,8 +15,20 @@ import { SupportModal } from "./SupportModal";
 export interface AppShellProps {
   api?: ApiClient;
   onNavigateLegacy?: () => void;
-  renderModal?: (modal: ModalDescriptor, close: () => void) => ReactNode;
+  renderModal?: (modal: ModalDescriptor, close: () => void, isTopmost: boolean) => ReactNode;
   children?: ReactNode;
+}
+
+function getModalEntityKey(modal: ModalDescriptor): string {
+  switch (modal.type) {
+    case "rename_project":
+    case "delete_project":
+      return modal.projectId;
+    case "batch_delete_projects":
+      return modal.projectIds.join(",");
+    default:
+      return "";
+  }
 }
 
 export function AppShell({
@@ -44,7 +56,8 @@ export function AppShell({
   const renderModalStack = (): ReactNode[] =>
     modals.map((modal, idx) => {
       const isTopmost = idx === modals.length - 1;
-      const key = `${modal.type}-${idx}`;
+      const entityKey = getModalEntityKey(modal);
+      const key = entityKey ? `${modal.type}-${idx}-${entityKey}` : `${modal.type}-${idx}`;
       const onClose = () => closeModal(modal.type);
       switch (modal.type) {
         case "auth_login":
@@ -93,7 +106,7 @@ export function AppShell({
           // Project/settings modal slots are provided by Phase 3.4 (#43) via renderModal.
           return renderModal ? (
             <div key={key} hidden={!isTopmost}>
-              {renderModal(modal, onClose)}
+              {renderModal(modal, onClose, isTopmost)}
             </div>
           ) : null;
       }

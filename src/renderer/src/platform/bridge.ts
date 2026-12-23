@@ -43,10 +43,29 @@ export function isSafeAuthUrl(raw: unknown): raw is string {
   return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
 }
 
+function parseSafeLocalImageUrl(raw: unknown): URL | null {
+  if (typeof raw !== "string" || hasControlChars(raw)) return null;
+  const trimmed = raw.trim();
+  if (!/^\/(?!\/|\\)/.test(trimmed)) return null;
+  if (trimmed.includes("\\") || /%(?:2e|2f|5c)/i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed, "http://localhost");
+    if (parsed.origin !== "http://localhost") return null;
+    if (parsed.pathname === "/api" || parsed.pathname.startsWith("/api/")) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export function isSafeLocalImageUrl(raw: unknown): raw is string {
-  if (typeof raw !== "string") return false;
-  if (hasControlChars(raw)) return false;
-  return /^\/(?!\/|\\)/.test(raw.trim());
+  return parseSafeLocalImageUrl(raw) !== null;
+}
+
+export function isSafeProjectThumbnailUrl(raw: unknown): raw is string {
+  const parsed = parseSafeLocalImageUrl(raw);
+  if (!parsed) return false;
+  return parsed.pathname.startsWith("/projects/") || parsed.pathname.startsWith("/uploads/");
 }
 
 export async function openSafeExternal(raw: unknown): Promise<boolean> {
@@ -64,6 +83,11 @@ export async function openSafeExternal(raw: unknown): Promise<boolean> {
 export function navigateToLegacyDashboard(): void {
   if (typeof window === "undefined") return;
   window.location.assign("/?legacy=1");
+}
+
+export function navigateToEditor(projectId: string): void {
+  if (typeof window === "undefined") return;
+  window.location.assign(`/project/${encodeURIComponent(projectId)}`);
 }
 
 export function markBootVerifiedOnce(): void {

@@ -279,15 +279,18 @@ export function Header({ api, locale, onNavigateLegacy, onVersionChange }: Heade
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented) return;
       if (event.key === "Escape" && uiStore.getState().modals.length === 0) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
         setActivePopover(null);
       }
     };
     window.addEventListener("mousedown", onMouseDown);
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.removeEventListener("mousedown", onMouseDown);
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
     };
   }, [activePopover]);
 
