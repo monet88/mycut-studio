@@ -16,11 +16,32 @@ const REQUIRED_PATHS = [
   path.join(ROOT, "extracted", "backend", "data", "preview_scripts.dat"),
 ];
 
-export function stageRuntime() {
+const REQUIRED_FFMPEG_FILES = [
+  "ffmpeg.exe",
+  "ffprobe.exe",
+  "avcodec-62.dll",
+  "avdevice-62.dll",
+  "avfilter-11.dll",
+  "avformat-62.dll",
+  "avutil-60.dll",
+  "swresample-6.dll",
+  "swscale-9.dll",
+  "FFMPEG-LICENSE.txt",
+];
+
+export function stageRuntime({ allowMissingNative = process.argv.includes("--allow-missing-native") } = {}) {
   for (const required of REQUIRED_PATHS) {
     if (!existsSync(required)) {
       throw new Error(`Missing required legacy input for staged runtime: ${required}`);
     }
+  }
+
+  const nativeBin = path.join(ROOT, "native", "bin");
+  const missingNative = REQUIRED_FFMPEG_FILES.filter((file) => !existsSync(path.join(nativeBin, file)));
+  if (missingNative.length > 0 && !allowMissingNative) {
+    throw new Error(
+      `Missing native/bin FFmpeg files (${missingNative.join(", ")}). Run pnpm native:fetch before building.`,
+    );
   }
 
   rmSync(RUNTIME, { recursive: true, force: true });
@@ -58,7 +79,6 @@ export function stageRuntime() {
     copyFileSync(src, path.join(RUNTIME, "server", "data", dat));
   }
 
-  const nativeBin = path.join(ROOT, "native", "bin");
   if (existsSync(nativeBin)) {
     cpSync(nativeBin, path.join(RUNTIME, "bin"), { recursive: true });
   }
