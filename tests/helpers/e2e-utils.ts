@@ -49,13 +49,19 @@ export function trackWindowDiagnostics(electronApp: ElectronApplication): Window
   const attach = (page: Page) => {
     if (attached.has(page)) return;
     attached.add(page);
-    page.on("pageerror", (err) => pageErrors.push(err.stack || err.message));
+    const isDevToolsPage = () => page.url().startsWith("devtools://");
+    page.on("pageerror", (err) => {
+      if (isDevToolsPage()) return;
+      pageErrors.push(err.stack || err.message);
+    });
     page.on("console", (msg) => {
+      if (isDevToolsPage()) return;
       if (msg.type() === "error") {
         consoleErrors.push(msg.text());
       }
     });
     page.on("requestfailed", (req) => {
+      if (isDevToolsPage()) return;
       failedRequests.push(`${req.method()} ${req.url()} (${req.failure()?.errorText || "failed"})`);
     });
   };
