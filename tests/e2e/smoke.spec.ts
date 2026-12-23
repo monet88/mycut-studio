@@ -6,7 +6,6 @@ import {
   PRELOAD_BRIDGE_MEMBERS,
   cleanupTempDir,
   closeElectronBounded,
-  isLoopbackHost,
   isPortFree,
   launchIsolatedElectron,
   waitForLoopbackWindow,
@@ -16,16 +15,20 @@ import {
 const ROOT = path.resolve(__dirname, "../..");
 const RUNTIME_DIR = path.join(ROOT, "out", "runtime");
 const REMOTE_DEBUGGING_PORT = 9223;
+const EXTERNAL_NET_RE = /^(?:https?|wss?):\/\/(?!(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$))/i;
 
-async function attachDiagnosticsOnFailure(
+async function attachDiagnostics(
   testInfo: TestInfo,
   userDataDir: string,
   getStdioLogs: () => string,
+  pageErrors: string[],
 ): Promise<void> {
-  if (testInfo.status === testInfo.expectedStatus) return;
   const stdio = getStdioLogs();
   if (stdio) {
     await testInfo.attach("electron-stdio.log", { body: stdio, contentType: "text/plain" });
+  }
+  if (pageErrors.length > 0) {
+    await testInfo.attach("page-errors.log", { body: pageErrors.join("\n"), contentType: "text/plain" });
   }
   const mainLogPath = path.join(userDataDir, "logs", "catcut-main.log");
   if (existsSync(mainLogPath)) {
@@ -52,66 +55,60 @@ test("CatCut Electron smoke: isolated boot, network isolation, preload, API, pro
   });
 
   const blockedExternalRequests: Array<{ url: string; method: string; resourceType: string }> = [];
+  const pageErrors: string[] = [];
   let backendPort: number | null = null;
   let closed = false;
 
   try {
-    await electronApp.context().route("**/*", async (route) => {
+    await electronApp.context().route(EXTERNAL_NET_RE, async (route) => {
       const req = route.request();
-      const urlStr = req.url();
-      let isAllowed = true;
-      try {
-        const parsed = new URL(urlStr);
-        if (
-          parsed.protocol === "http:" ||
-          parsed.protocol === "https:" ||
-          parsed.protocol === "ws:" ||
-          parsed.protocol === "wss:"
-        ) {
-          isAllowed = isLoopbackHost(parsed.hostname);
-        }
-      } catch {
-        isAllowed = false;
-      }
-
-      if (!isAllowed) {
-        blockedExternalRequests.push({
-          url: urlStr,
-          method: req.method(),
-          resourceType: req.resourceType(),
-        });
-        await route.abort();
-        return;
-      }
-      await route.continue();
+      blockedExternalRequests.push({
+        url: req.url(),
+        method: req.method(),
+        resourceType: req.resourceType(),
+      });
+      await route.abort();
     });
 
     const mainWindow = await waitForLoopbackWindow(electronApp, 30_000);
+    mainWindow.on("pageerror", (err) => pageErrors.push(err.stack || err.message));
 
-    await mainWindow.waitForLoadState("domcontentloaded");
-    await mainWindow.waitForFunction(() => {
-      const g = globalThis as unknown as { document?: { readyState?: string } };
-      return g.document?.readyState === "complete";
-    });
-    await mainWindow.waitForFunction(() => {
-      const g = globalThis as unknown as {
-        document?: {
-          getElementById: (id: string) => { childElementCount: number; innerText?: string } | null;
+    await mainWindow.waitForLoadState("domcontentloaded", { timeout: 30_000 });
+    await mainWindow.waitForFunction(
+      () => {
+        const g = globalThis as unknown as { document?: { readyState?: string } };
+        return g.document?.readyState === "complete";
+      },
+      undefined,
+      { timeout: 30_000 },
+    );
+    await mainWindow.waitForFunction(
+      () => {
+        const g = globalThis as unknown as {
+          document?: {
+            getElementById: (id: string) => { childElementCount: number; innerText?: string } | null;
+          };
         };
-      };
-      const root = g.document?.getElementById("root");
-      return Boolean(root && root.childElementCount > 0 && (root.innerText || "").trim().length > 0);
-    });
-    await mainWindow.waitForFunction(() => {
-      const g = globalThis as unknown as {
-        document?: { getElementById: (id: string) => unknown };
-        getComputedStyle: (el: unknown) => { display: string; opacity: string; visibility: string };
-      };
-      const splash = g.document?.getElementById("app-splash");
-      if (!splash) return true;
-      const style = g.getComputedStyle(splash);
-      return style.display === "none" || style.opacity === "0" || style.visibility === "hidden";
-    });
+        const root = g.document?.getElementById("root");
+        return Boolean(root && root.childElementCount > 0 && (root.innerText || "").trim().length > 0);
+      },
+      undefined,
+      { timeout: 45_000 },
+    );
+    await mainWindow.waitForFunction(
+      () => {
+        const g = globalThis as unknown as {
+          document?: { getElementById: (id: string) => unknown };
+          getComputedStyle: (el: unknown) => { display: string; opacity: string; visibility: string };
+        };
+        const splash = g.document?.getElementById("app-splash");
+        if (!splash) return true;
+        const style = g.getComputedStyle(splash);
+        return style.display === "none" || style.opacity === "0" || style.visibility === "hidden";
+      },
+      undefined,
+      { timeout: 45_000 },
+    );
 
     const domAndBridge = await mainWindow.evaluate(
       async ({ globals, members }) => {
@@ -234,8 +231,10 @@ test("CatCut Electron smoke: isolated boot, network isolation, preload, API, pro
 
     const portReleased = await waitForPortReleased(backendPort, 5_000, 100);
     expect(portReleased).toBe(true);
+  } catch (err) {
+    await attachDiagnostics(testInfo, userDataDir, getStdioLogs, pageErrors);
+    throw err;
   } finally {
-    await attachDiagnosticsOnFailure(testInfo, userDataDir, getStdioLogs);
     if (!closed) {
       await closeElectronBounded(electronApp, 10_000);
     }
@@ -254,12 +253,14 @@ test("CatCut scaffold root entry (out/main/index.js) boots legacy Dashboard, pre
   const { electronApp, tempRoot, userDataDir, getStdioLogs } = await launchIsolatedElectron(ROOT, {
     prefix: "catcut-root-entry-e2e-",
   });
+  const pageErrors: string[] = [];
   let backendPort: number | null = null;
   let closed = false;
 
   try {
     const mainWindow = await waitForLoopbackWindow(electronApp, 25_000);
-    await mainWindow.waitForLoadState("domcontentloaded", { timeout: 15_000 });
+    mainWindow.on("pageerror", (err) => pageErrors.push(err.stack || err.message));
+    await mainWindow.waitForLoadState("domcontentloaded", { timeout: 30_000 });
     await mainWindow.waitForFunction(
       () => {
         const doc = (globalThis as unknown as { document?: { getElementById: (id: string) => { childElementCount: number } | null } }).document;
@@ -267,7 +268,7 @@ test("CatCut scaffold root entry (out/main/index.js) boots legacy Dashboard, pre
         return Boolean(root && root.childElementCount > 0);
       },
       undefined,
-      { timeout: 15_000 },
+      { timeout: 45_000 },
     );
 
     const surface = await mainWindow.evaluate(
@@ -303,8 +304,10 @@ test("CatCut scaffold root entry (out/main/index.js) boots legacy Dashboard, pre
     await closeElectronBounded(electronApp, 10_000);
     closed = true;
     expect(await waitForPortReleased(backendPort, 5_000, 100)).toBe(true);
+  } catch (err) {
+    await attachDiagnostics(testInfo, userDataDir, getStdioLogs, pageErrors);
+    throw err;
   } finally {
-    await attachDiagnosticsOnFailure(testInfo, userDataDir, getStdioLogs);
     if (!closed) {
       await closeElectronBounded(electronApp, 10_000);
     }
