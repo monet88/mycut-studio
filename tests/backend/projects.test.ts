@@ -3,19 +3,17 @@ import { EventEmitter } from "node:events";
 import nodeFs, {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
+import { createTempDirManager } from "../helpers/temp-dir";
 import express from "express";
 import { createApp } from "../../src/backend/app/createApp";
 import { startServer } from "../../src/backend/app/startServer";
@@ -33,13 +31,7 @@ import { createProjectStore } from "../../src/backend/projects/store";
 import { APPROVE_EXPORT_DIR_MESSAGE_TYPE } from "../../src/shared/contracts";
 
 const FIXTURES_DIR = path.resolve(__dirname, "../fixtures/projects");
-const tempDirs: string[] = [];
-
-function makeTempDir(prefix = "catcut-proj-test-"): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
-  tempDirs.push(dir);
-  return dir;
-}
+const { makeTempDir, cleanupTempDirs } = createTempDirManager("catcut-proj-test-");
 
 function makeHarness() {
   const root = makeTempDir();
@@ -64,9 +56,7 @@ function loadFixture(name: string): Record<string, unknown> {
 }
 
 afterEach(() => {
-  while (tempDirs.length > 0) {
-    rmSync(tempDirs.pop()!, { recursive: true, force: true });
-  }
+  cleanupTempDirs();
 });
 
 describe("ProjectStore (Slice 2)", () => {
@@ -1138,6 +1128,23 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
           maxUncompressedBytes: 10,
           execFile: ((_bin: string, args: string[], _opts: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => {
             cb(null, args[0] === "-tvf" ? "-rw-r--r-- 0 0 0 11 Jan 1 1980 big.bin\n" : "big.bin\n", "");
+          }) as never,
+        }),
+      ).rejects.toThrow(/uncompressed size/i);
+      // Both bsdtar (parts[4]) and GNU tar (parts[2] with YYYY-MM-DD in parts[3]) parse byte sizes cleanly.
+      await expect(
+        inspectZipEntries("fake.zip", {
+          maxUncompressedBytes: 10,
+          execFile: ((_bin: string, args: string[], _opts: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => {
+            cb(null, args[0] === "-tvf" ? "-rw-r--r-- user/group 10 2026-01-01 12:00 ok.bin\n" : "ok.bin\n", "");
+          }) as never,
+        }),
+      ).resolves.toEqual(["ok.bin"]);
+      await expect(
+        inspectZipEntries("fake.zip", {
+          maxUncompressedBytes: 10,
+          execFile: ((_bin: string, args: string[], _opts: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => {
+            cb(null, args[0] === "-tvf" ? "-rw-r--r-- user/group 11 2026-01-01 12:00 big.bin\n" : "big.bin\n", "");
           }) as never,
         }),
       ).rejects.toThrow(/uncompressed size/i);

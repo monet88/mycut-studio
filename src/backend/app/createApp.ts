@@ -25,7 +25,7 @@ import { createExportStillFrameRouter } from "../export/still-frame-router";
 import { createFeedbackRouter } from "../feedback/router";
 import { createDirectLinkRegistry, type DirectLinkRegistry } from "../media/direct-links";
 import { createMediaProbeService, type MediaProbeService } from "../media/ffprobe";
-import { createProxyJobQueue, type ProxyJobQueue } from "../media/proxy";
+import { createProxyJobQueue, type ProxyJobQueue, type ProxyTask } from "../media/proxy";
 import { createMediaRouter } from "../media/router";
 import { createMediaStaticRouter } from "../media/static-routes";
 import {
@@ -202,10 +202,55 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
   if (!deps.directLinks) {
     directLinks.rebuildFromDisk();
   }
-  const proxyQueue = deps.proxyQueue ?? createProxyJobQueue({ settings, runtime, probe: mediaProbe, env: deps.env });
+  let projectStoreRef: ProjectStore | null = null;
+  const persistProxyStatus = async (task: ProxyTask, status: "ready" | "none"): Promise<void> => {
+    const store = projectStoreRef;
+    if (!store || !task.projectId || !task.assetId) return;
+    const sameFile = (a: string, b: string) => {
+      const ra = path.resolve(a);
+      const rb = path.resolve(b);
+      return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+    };
+    try {
+      if (!store.findExistingProjectDir(task.projectId)) return;
+      await store.updateConfig(
+        task.projectId,
+        (cfg) => {
+          if (!Array.isArray(cfg.mediaAssets)) return;
+          const idx = cfg.mediaAssets.findIndex((item) => item?.id === task.assetId);
+          if (idx === -1) return;
+          const current = cfg.mediaAssets[idx]!;
+          if (current.filePath && task.inputPath && !sameFile(current.filePath, task.inputPath)) return;
+          if (current.proxyUrl && current.proxyUrl !== task.proxyPublicUrl && current.proxyStatus === "ready") return;
+          if (status === "none" && current.proxyStatus === "ready" && current.proxyUrl) return;
+          cfg.mediaAssets[idx] = {
+            ...current,
+            ...(status === "ready"
+              ? { proxyUrl: task.proxyPublicUrl, proxyStatus: "ready" }
+              : { proxyStatus: "none" }),
+          };
+        },
+        { preserveUpdatedAt: true },
+      );
+    } catch {
+      // Ignore deleted or unwritable project while background proxy finishes.
+    }
+  };
+  const proxyQueue =
+    deps.proxyQueue ??
+    createProxyJobQueue({
+      settings,
+      runtime,
+      probe: mediaProbe,
+      env: deps.env,
+      onComplete: (task, result) => persistProxyStatus(task, result.success ? "ready" : "none"),
+      onSkip: (task, status) => persistProxyStatus(task, status),
+    });
   const projectStore = deps.projectStore ?? createProjectStore({ paths, settings, directLinks });
+  projectStoreRef = projectStore;
   const sealedCatalog = deps.sealedCatalog ?? createSealedCatalogLoader({ paths });
-  const r2Catalog = deps.r2Catalog ?? createR2CatalogService({ paths, env: deps.env, fetch: deps.fetch });
+  const r2Catalog =
+    deps.r2Catalog ?? createR2CatalogService({ paths, settings, env: deps.env, fetch: deps.fetch });
   const projectsRouterHandle = createProjectsRouter({
     paths,
     settings,
@@ -292,7 +337,17 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
     }),
   );
   app.use(createMediaStaticRouter({ paths, r2Catalog }));
-  app.use(createMediaRouter({ paths, settings, directLinks, approvedExportDirs, proxyQueue, shellAdapter }));
+  app.use(
+    createMediaRouter({
+      paths,
+      settings,
+      directLinks,
+      approvedExportDirs,
+      proxyQueue,
+      shellAdapter,
+      resolveProjectDir: (id) => projectStore.findExistingProjectDir(id),
+    }),
+  );
   app.use(createTelemetryRouter({ filmstripTelemetry }));
   app.use(createUpdateRouter({ paths, env: deps.env, fetch: deps.fetch, onRelaunch: deps.onUpdateRelaunch }));
   app.use(createAuthRouter({ paths, settings, secretStore, fetch: deps.fetch }));
@@ -413,6 +468,7 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
   return {
     app,
     dispose: () => {
+      projectStoreRef = null;
       projectsRouterHandle.dispose();
       projectStore.dispose();
       proxyQueue.dispose();

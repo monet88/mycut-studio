@@ -1,13 +1,11 @@
 import express, { type Router } from "express";
-import { scrubSecretValues } from "../core/errors";
+import { scrubSecretValues, SENSITIVE_KEY_RE } from "../core/errors";
 
 export interface DebugLogRouterDeps {
   env?: NodeJS.ProcessEnv;
   logger?: (line: string) => void;
 }
 
-const SENSITIVE_KEY_RE =
-  /(?:^(?:voiceAiKeys|aiKeys|elevenlabs|minimax|cookie|set-cookie|authorization|token|secret|password|anonKey|supabaseAnonKey|x-catcut-session|key)$|api[_-]?key|token|secret|password|cookie|anonkey|elevenlabs|minimax)/i;
 const MAX_LOG_CHARS = 2_000;
 
 function stripControlAndAnsi(input: string): string {

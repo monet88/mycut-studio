@@ -2,7 +2,6 @@ import { EventEmitter } from "node:events";
 import fs, {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -12,13 +11,13 @@ import fs, {
   writeFileSync,
 } from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import express from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createTempDirManager } from "../helpers/temp-dir";
 import { createApp } from "../../src/backend/app/createApp";
-import { createR2CatalogService } from "../../src/backend/catalog/r2";
+import { createR2CatalogService, DEFAULT_MODELS_CATALOG } from "../../src/backend/catalog/r2";
 import { createCatalogRouter } from "../../src/backend/catalog/router";
 import { createSealedCatalogLoader } from "../../src/backend/catalog/sealed";
 import { createPathResolver } from "../../src/backend/core/paths";
@@ -50,13 +49,7 @@ import {
   type EncoderSpec,
 } from "../../src/backend/platform/runtime";
 
-const tempDirs: string[] = [];
-
-function makeTempDir(prefix = "catcut-media-"): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
-  tempDirs.push(dir);
-  return dir;
-}
+const { makeTempDir, cleanupTempDirs } = createTempDirManager("catcut-media-");
 
 async function listenEphemeral(app: express.Express): Promise<{ baseUrl: string; close: () => Promise<void> }> {
   const server = http.createServer(app);
@@ -76,9 +69,7 @@ async function listenEphemeral(app: express.Express): Promise<{ baseUrl: string;
 }
 
 afterEach(() => {
-  while (tempDirs.length > 0) {
-    rmSync(tempDirs.pop()!, { recursive: true, force: true });
-  }
+  cleanupTempDirs();
 });
 
 describe("media/url", () => {
@@ -1624,5 +1615,49 @@ describe("review regression fixes", () => {
     } finally {
       await catSrv.close();
     }
+  });
+
+  it("keeps DEFAULT_MODELS_CATALOG URLs empty and routes resolveR2BaseUrl through settings and isAllowedServiceUrl", () => {
+    for (const entry of Object.values(DEFAULT_MODELS_CATALOG.models)) {
+      expect(entry.downloadUrl).toBe("");
+    }
+    const temp = makeTempDir("catcut-r2-policy-");
+    const paths = createPathResolver({ appDataDir: temp, resourcesDir: temp, homedir: temp, cwd: temp });
+    const rejectedR2 = createR2CatalogService({
+      paths,
+      env: { R2_PUBLIC_DOMAIN: "http://untrusted.example.test" },
+      settings: {
+        getExternalEndpoints: () => ({
+          telemetryEnabledEnv: false,
+          telemetryUrl: "",
+          feedbackUrl: "",
+          r2PublicDomain: "http://untrusted.example.test",
+          voicePreviewsCdnUrl: "",
+          supabaseUrl: "",
+          supabaseAnonKey: "",
+        }),
+      },
+    });
+    expect(rejectedR2.getPublicBaseUrl()).toBe("");
+    expect(rejectedR2.isConfigured()).toBe(false);
+    rejectedR2.dispose();
+
+    const customSettingsR2 = createR2CatalogService({
+      paths,
+      env: {},
+      settings: {
+        getExternalEndpoints: () => ({
+          telemetryEnabledEnv: false,
+          telemetryUrl: "",
+          feedbackUrl: "",
+          r2PublicDomain: "https://private-r2.example.test",
+          voicePreviewsCdnUrl: "",
+          supabaseUrl: "",
+          supabaseAnonKey: "",
+        }),
+      },
+    });
+    expect(customSettingsR2.getPublicBaseUrl()).toBe("https://private-r2.example.test");
+    customSettingsR2.dispose();
   });
 });

@@ -5,7 +5,7 @@ import path from "node:path";
 import express, { type Router } from "express";
 import { isSafeToken } from "../../shared/contracts";
 import { errorMessage } from "../core/errors";
-import { resolveContainedPath, type BackendPaths } from "../core/paths";
+import { isSymlink, resolveContainedPath, type BackendPaths } from "../core/paths";
 import { isAllowedServiceUrl } from "../core/settings";
 import { collectAndVerifyExtractedFiles, inspectZipEntries } from "../projects/import-zip";
 
@@ -30,14 +30,6 @@ function normalizeUpdateUrl(raw: unknown): string {
   const trimmed = String(raw ?? "").trim();
   if (!trimmed || DISABLED_FLAGS.has(trimmed.toLowerCase())) return "";
   return trimmed.replace(/\/+$/, "");
-}
-
-function isSymlink(targetPath: string, fsImpl: typeof nodeFs): boolean {
-  try {
-    return fsImpl.lstatSync(targetPath).isSymbolicLink();
-  } catch {
-    return false;
-  }
 }
 
 export function createUpdateRouter(deps: UpdateRouterDeps): Router {

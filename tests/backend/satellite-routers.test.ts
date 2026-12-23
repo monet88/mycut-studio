@@ -2,18 +2,16 @@ import { EventEmitter } from "node:events";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createTempDirManager } from "../helpers/temp-dir";
 import { createApp } from "../../src/backend/app/createApp";
 import { createAuthRouter } from "../../src/backend/auth/router";
 import { createBrollRouter } from "../../src/backend/broll/router";
@@ -38,13 +36,7 @@ import express from "express";
 
 const ROOT = path.resolve(__dirname, "../..");
 const LEGACY_SERVER_SRC = path.join(ROOT, "src", "backend", "server.cjs");
-const tempDirs: string[] = [];
-
-function makeTempDir(prefix = "catcut-sat-"): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
-  tempDirs.push(dir);
-  return dir;
-}
+const { makeTempDir, cleanupTempDirs } = createTempDirManager("catcut-sat-");
 
 function makeDistDir(root: string): string {
   const distDir = path.join(root, "dist");
@@ -132,9 +124,7 @@ function requestWithHost(
 }
 
 afterEach(() => {
-  while (tempDirs.length > 0) {
-    rmSync(tempDirs.pop()!, { recursive: true, force: true });
-  }
+  cleanupTempDirs();
 });
 
 describe("Phase 2.5 satellite routers (CATCUT_FORBID_LEGACY_LOAD=1)", () => {
@@ -207,7 +197,13 @@ describe("Phase 2.5 satellite routers (CATCUT_FORBID_LEGACY_LOAD=1)", () => {
         favorites: ["Inter", "Be Vietnam Pro"],
       });
 
-      // App favorites
+      // App favorites validation & persistence
+      const badFav = await fetch(`${srv.baseUrl}/api/favorites`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ stickers: "not-an-array" }),
+      });
+      expect(badFav.status).toBe(400);
       const saveFav = await fetch(`${srv.baseUrl}/api/favorites`, {
         method: "POST",
         headers: authHeaders,
@@ -1276,6 +1272,9 @@ describe("Ticket #37 review regression guards", () => {
               name: "cfg.json",
               content: JSON.stringify({
                 secret: "drop-me",
+                elevenlabsApiKey: "drop-el",
+                supabaseAnonKey: "drop-supa",
+                cookie: "drop-cookie",
                 knownDraftsDirs: [fakeSpaceWinDir],
                 note: "sk_live_1234567890123456",
               }),
@@ -1291,6 +1290,9 @@ describe("Ticket #37 review regression guards", () => {
       expect(existsSync(path.join(entryDir, "file_CON.png"))).toBe(true);
       const savedCfg = readFileSync(path.join(entryDir, "cfg.json"), "utf8");
       expect(savedCfg).not.toContain("drop-me");
+      expect(savedCfg).not.toContain("drop-el");
+      expect(savedCfg).not.toContain("drop-supa");
+      expect(savedCfg).not.toContain("drop-cookie");
       expect(savedCfg).not.toContain("Fake User");
       expect(savedCfg).not.toContain("sk_live_1234567890123456");
     } finally {

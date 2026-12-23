@@ -1,10 +1,10 @@
 import nodeFs from "node:fs";
 import path from "node:path";
-import express, { type RequestHandler, type Router } from "express";
+import express, { type Router } from "express";
 import type { LegacyBridge } from "../app/legacy-bridge";
 import type { SealedCatalogLoader } from "../catalog/sealed";
-import { errorMessage } from "../core/errors";
-import { resolveContainedPath, type BackendPaths } from "../core/paths";
+import { asyncHandler, errorMessage } from "../core/errors";
+import { isSymlink, resolveContainedPath, type BackendPaths } from "../core/paths";
 import type { SettingsService, StoredTtsProvider } from "../core/settings";
 import { normalizeFootageDir } from "../projects/static-routes";
 
@@ -52,20 +52,6 @@ const VOICE_STUDIO_MODELS: readonly VoiceStudioModelDef[] = [
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function isSymlink(targetPath: string, fsImpl: typeof nodeFs): boolean {
-  try {
-    return fsImpl.lstatSync(targetPath).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
-function asyncHandler(fn: RequestHandler): RequestHandler {
-  return (req, res, next) => {
-    Promise.resolve(fn(req, res, next)).catch(next);
-  };
 }
 
 function readContainedJson(

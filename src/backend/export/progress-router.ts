@@ -1,14 +1,13 @@
 import nodeFs from "node:fs";
 import path from "node:path";
 import express, { type NextFunction, type Request, type Response, type Router } from "express";
+import { WINDOWS_RESERVED_NAME_RE } from "../../shared/contracts";
 import type { LegacyBridge } from "../app/legacy-bridge";
 import { errorMessage, HttpError, sendError } from "../core/errors";
 import { isPathInsideRoot, resolveContainedPath, type BackendPaths, type ContainFsLike } from "../core/paths";
 import type { ApprovedExportDirStore } from "./approved-dirs";
 import type { ExportJobManager } from "./jobs";
 import type { ExportReportStore } from "./runner";
-
-const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]) *(?:\..*)?$/i;
 
 export interface ExportProgressRouterDeps {
   paths: BackendPaths;

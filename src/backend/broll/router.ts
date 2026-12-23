@@ -1,8 +1,9 @@
 import nodeFs from "node:fs";
 import path from "node:path";
 import express, { type Router } from "express";
+import { WINDOWS_RESERVED_NAME_RE } from "../../shared/contracts";
 import { errorMessage, sendError } from "../core/errors";
-import { resolveContainedPath, type BackendPaths } from "../core/paths";
+import { isSymlink, resolveContainedPath, type BackendPaths } from "../core/paths";
 
 export interface BrollRouterDeps {
   paths: BackendPaths;
@@ -14,7 +15,6 @@ const BROLL_LIST_RE = /\.(mp4|webm|mov|mkv|avi|jpg|jpeg|png|gif|webp|svg)$/i;
 const BROLL_UPLOAD_RE = /\.(mp4|webm|mov|mkv|avi|jpg|jpeg|png|gif|webp)$/i;
 const IMAGE_LIST_RE = /\.(jpg|jpeg|png|gif|webp|svg)$/i;
 const IMAGE_UPLOAD_RE = /\.(jpg|jpeg|png|gif|webp)$/i;
-const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]) *(?:\..*)?$/i;
 const PLACEHOLDER_VIDEO_URL =
   "https://assets.mixkit.co/videos/preview/mixkit-forest-stream-in-the-sunlight-529-large.mp4";
 
@@ -26,14 +26,6 @@ function isReservedName(name: string): boolean {
   const trimmed = name.trim().replace(/[. ]+$/, "");
   const stem = path.parse(trimmed).name;
   return WINDOWS_RESERVED_NAME_RE.test(trimmed) || WINDOWS_RESERVED_NAME_RE.test(stem);
-}
-
-function isSymlink(targetPath: string, fsImpl: typeof nodeFs): boolean {
-  try {
-    return fsImpl.lstatSync(targetPath).isSymbolicLink();
-  } catch {
-    return false;
-  }
 }
 
 export function createBrollRouter(deps: BrollRouterDeps): Router {

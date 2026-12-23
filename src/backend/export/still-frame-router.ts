@@ -7,6 +7,8 @@ import {
   isValidProjectId,
   replaceInvalidFileChars,
   sanitizeSafeFileName,
+  WINDOWS_RESERVED_NAME_RE,
+  type MediaAsset,
 } from "../../shared/contracts";
 import { errorMessage, HttpError, sendError } from "../core/errors";
 import { isPathInsideRoot, resolveContainedPath, type BackendPaths } from "../core/paths";
@@ -16,7 +18,6 @@ import type { ProjectStore } from "../projects/store";
 const ALLOWED_IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 const ALLOWED_DATA_URL_RE = /^data:image\/(png|jpe?g|webp);base64,/i;
 const DATA_URL_PREFIX_RE = /^data:([^;,]+);base64,/i;
-const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]) *(?:\..*)?$/i;
 
 export interface ExportStillFrameRouterDeps {
   paths: BackendPaths;
@@ -162,7 +163,7 @@ export function createExportStillFrameRouter(deps: ExportStillFrameRouterDeps): 
       fsImpl.writeFileSync(primary.fullPath, bytes);
 
       let projectUrl: string | null = null;
-      let asset: Record<string, unknown> | null = null;
+      let asset: MediaAsset | null = null;
 
       if (validatedProject) {
         const { cleanId, realProjectDir, imagesDir } = validatedProject;
@@ -198,8 +199,8 @@ export function createExportStillFrameRouter(deps: ExportStillFrameRouterDeps): 
         };
 
         await deps.projectStore.updateConfig(cleanId, (cfg) => {
-          const list = Array.isArray(cfg.mediaAssets) ? [...cfg.mediaAssets] : [];
-          list.unshift(asset as never);
+          const list: MediaAsset[] = Array.isArray(cfg.mediaAssets) ? [...cfg.mediaAssets] : [];
+          if (asset) list.unshift(asset);
           cfg.mediaAssets = list;
         });
       }

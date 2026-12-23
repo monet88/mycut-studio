@@ -2,6 +2,7 @@ import nodeFs from "node:fs";
 import path from "node:path";
 import express, { type RequestHandler, type Response, type Router } from "express";
 import type { R2CatalogService } from "../catalog/r2";
+import { asyncHandler } from "../core/errors";
 import { normalizeRequestPath } from "../core/http-auth";
 import type { BackendPaths } from "../core/paths";
 
@@ -50,12 +51,6 @@ function rawPathnameHasEncodedTraversal(rawPathname: string): boolean {
     /%(?:25)*(?:2e|2f|5c|00)/i.test(rawPathname) ||
     /(?:^|\/)\.\.(?:\/|$)/.test(rawPathname)
   );
-}
-
-function asyncHandler(fn: RequestHandler): RequestHandler {
-  return (req, res, next) => {
-    Promise.resolve(fn(req, res, next)).catch(next);
-  };
 }
 
 function isTsOwnedStaticPath(rawPath: string): boolean {

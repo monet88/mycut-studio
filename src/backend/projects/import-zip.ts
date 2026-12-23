@@ -81,7 +81,10 @@ export async function inspectZipEntries(
     if (entryCount > maxEntries) {
       throw new HttpError(400, "ZIP archive exceeds maximum entry count");
     }
-    const rawSize = parts[4];
+    const rawSize =
+      parts[3] && /^\d{4}-\d{2}-\d{2}$/.test(parts[3]) && parts[2] && /^\d+$/.test(parts[2])
+        ? parts[2]
+        : parts[4];
     const size = rawSize ? Number.parseInt(rawSize.replace(/,/g, ""), 10) : NaN;
     if (mode === "-" && (!Number.isFinite(size) || size < 0)) {
       throw new HttpError(400, "ZIP archive contains invalid entry size");

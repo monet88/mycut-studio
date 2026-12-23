@@ -1,8 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
-import os from "node:os";
+import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import http from "node:http";
+import { createTempDirManager } from "../helpers/temp-dir";
+import { createApp } from "../../src/backend/app/createApp";
+import { createSettingsService } from "../../src/backend/core/settings";
 import { createPathResolver } from "../../src/backend/core/paths";
 import { runFfmpeg } from "../../src/backend/export/runner";
 import { ChildProcessRegistry } from "../../src/backend/jobs/registry";
@@ -10,7 +13,7 @@ import { createMediaProbeService } from "../../src/backend/media/ffprobe";
 import { createRuntimeService } from "../../src/backend/platform/runtime";
 
 const ROOT = path.resolve(__dirname, "../..");
-const tempDirs: string[] = [];
+const { makeTempDir, cleanupTempDirs } = createTempDirManager("catcut-ffmpeg-");
 
 function resolveNativeBinDir(): string {
   const candidates = [path.join(ROOT, "native", "bin"), path.join(ROOT, "out", "runtime", "bin")];
@@ -22,16 +25,8 @@ function resolveNativeBinDir(): string {
   throw new Error("Staged native/bin FFmpeg/ffprobe binaries are missing. Run pnpm native:fetch first.");
 }
 
-function makeTempDir(): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "catcut-ffmpeg-"));
-  tempDirs.push(dir);
-  return dir;
-}
-
 afterEach(() => {
-  while (tempDirs.length > 0) {
-    rmSync(tempDirs.pop()!, { recursive: true, force: true });
-  }
+  cleanupTempDirs();
 });
 
 describe("synthetic FFmpeg/ffprobe integration", () => {
@@ -109,7 +104,7 @@ describe("synthetic FFmpeg/ffprobe integration", () => {
     const childReg = new ChildProcessRegistry();
     const run = await runFfmpeg(
       "synthetic-transcode",
-      `"${ffmpegBin}" -y -i "${clipPath}" -c:v libx264 -preset ultrafast -c:a copy "${outPath}"`,
+      `"${ffmpegBin}" -y -i "${clipPath}" -c:v libx264 -preset ultrafast -c:a copy -stats_period 0.05 "${outPath}"`,
       childReg,
       {
         getFfmpegPath: () => `"${ffmpegBin}"`,
@@ -146,5 +141,99 @@ describe("synthetic FFmpeg/ffprobe integration", () => {
     expect(killed).toBe(1);
     await expect(longPromise).rejects.toThrow(/exit code/i);
     expect(cancelReg.size).toBe(0);
+  }, 30_000);
+
+  it("persists proxyStatus and proxyUrl to project_config.json when createApp proxyQueue skips or completes", async () => {
+    const temp = makeTempDir();
+    const binDir = resolveNativeBinDir();
+    const ffmpegBin = path.join(binDir, "ffmpeg.exe");
+    const ffprobeBin = path.join(binDir, "ffprobe.exe");
+    const paths = createPathResolver({ appDataDir: temp, resourcesDir: temp, homedir: temp, cwd: temp, env: { LOCALAPPDATA: temp } });
+    const settings = createSettingsService({ paths, env: {} });
+    const token = "proxy-persist-tok";
+    const instance = createApp({
+      paths,
+      settings,
+      sessionToken: token,
+      env: { FFMPEG_PATH: ffmpegBin, FFPROBE_PATH: ffprobeBin, CATCUT_FORBID_LEGACY_LOAD: "1" },
+    });
+    const server = http.createServer(instance.app);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("Expected numeric loopback address");
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const headers = { "x-catcut-session": token, "content-type": "application/json" };
+
+    try {
+      const created = instance.projectStore.createProject("Proxy Persist");
+      const clipPath = path.join(created.projectDir!, "videos", "src720.mp4");
+      execFileSync(
+        ffmpegBin,
+        [
+          "-y",
+          "-f",
+          "lavfi",
+          "-i",
+          "testsrc=duration=0.6:size=1280x720:rate=15",
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=frequency=440:duration=0.6:sample_rate=44100",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "ultrafast",
+          "-pix_fmt",
+          "yuv420p",
+          "-c:a",
+          "aac",
+          clipPath,
+        ],
+        { windowsHide: true, stdio: "ignore", timeout: 20_000 },
+      );
+
+      const url = `/projects/${encodeURIComponent(created.id)}/videos/src720.mp4`;
+      await instance.projectStore.updateConfig(created.id, (cfg) => {
+        cfg.mediaAssets = [
+          { id: "asset_skip", type: "video", url, filePath: clipPath, proxyStatus: "generating" },
+          { id: "asset_done", type: "video", url, filePath: clipPath, proxyStatus: "generating" },
+        ];
+      });
+
+      // onSkip("none") persists proxyStatus="none" when proxies are disabled.
+      settings.write({ isProxyEnabled: false });
+      const skipRes = await fetch(`${baseUrl}/api/generate-proxy`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ projectId: created.id, assetId: "asset_skip", filePath: clipPath }),
+      });
+      expect(skipRes.status).toBe(200);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const afterSkip = instance.projectStore.readProjectConfig(created.id)?.mediaAssets ?? [];
+      expect(afterSkip.find((a) => a.id === "asset_skip")?.proxyStatus).toBe("none");
+
+      // onComplete("ready") persists proxyUrl and proxyStatus="ready".
+      settings.write({ isProxyEnabled: true, proxyResolution: "360P" });
+      const runRes = await fetch(`${baseUrl}/api/generate-proxy`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ projectId: created.id, assetId: "asset_done", filePath: clipPath, resolution: "360P" }),
+      });
+      expect(runRes.status).toBe(200);
+      const deadline = Date.now() + 20_000;
+      let doneAsset = instance.projectStore.readProjectConfig(created.id)?.mediaAssets?.find((a) => a.id === "asset_done");
+      while (Date.now() < deadline && doneAsset?.proxyStatus !== "ready") {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        doneAsset = instance.projectStore.readProjectConfig(created.id)?.mediaAssets?.find((a) => a.id === "asset_done");
+      }
+      expect(doneAsset?.proxyStatus).toBe("ready");
+      expect(doneAsset?.proxyUrl).toBe(`/projects/${created.id}/cache/proxies/src720_proxy360p.mp4`);
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.closeAllConnections?.();
+        server.close(() => resolve());
+      });
+      instance.dispose();
+    }
   }, 30_000);
 });

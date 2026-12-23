@@ -1,8 +1,8 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createTempDirManager } from "../helpers/temp-dir";
 import { errorMessage, HttpError, sendError, sendOkError } from "../../src/backend/core/errors";
 import {
   createPathResolver,
@@ -30,13 +30,7 @@ import {
 } from "../../src/shared/contracts/ipc/backend-messages";
 import { createRuntimeService, PORTABLE_PYTHON_MARKER } from "../../src/backend/platform/runtime";
 
-const tempDirs: string[] = [];
-
-function makeTempDir(prefix = "catcut-core-"): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
-  tempDirs.push(dir);
-  return dir;
-}
+const { makeTempDir, cleanupTempDirs } = createTempDirManager("catcut-core-");
 
 function makeMockRes() {
   let statusCode = 200;
@@ -59,9 +53,7 @@ function makeMockRes() {
 }
 
 afterEach(() => {
-  while (tempDirs.length > 0) {
-    rmSync(tempDirs.pop()!, { recursive: true, force: true });
-  }
+  cleanupTempDirs();
 });
 
 describe("core/errors", () => {
@@ -351,6 +343,14 @@ describe("core/settings", () => {
     const favs = settings.writeAppFavorites({ stickers: ["s1"] });
     expect(favs.stickers).toEqual(["s1"]);
     expect(favs.effects).toContain("blur");
+
+    // cacheDays validates finite positive numbers and falls back to 30 instead of NaN/null.
+    expect(settings.write({ cacheDays: "abc" }).cacheDays).toBe(30);
+    expect(settings.write({ cacheDays: -5 }).cacheDays).toBe(30);
+    expect(settings.write({ cacheDays: 0 }).cacheDays).toBe(30);
+    expect(settings.write({ cacheDays: "14" }).cacheDays).toBe(14);
+    writeFileSync(paths.serverConfigPath, JSON.stringify({ cacheDays: "bad" }), "utf8");
+    expect(settings.read().cacheDays).toBe(30);
   });
 
   it("keeps GEMINI_API_KEY non-persisted, prevents extras from overriding masked fields, and honors CATCUT_TELEMETRY=0", () => {

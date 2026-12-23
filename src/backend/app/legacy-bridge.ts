@@ -173,9 +173,7 @@ function loadLegacyModuleGuarded(
   targetKey: string | null,
   cacheKey: string | null,
 ): LoadedLegacyEntry {
-  const runtimeEnvPatch: Record<string, string | undefined> = {
-    NODE_ENV: "production",
-  };
+  const runtimeEnvPatch: Record<string, string | undefined> = {};
   const appDataDir = options.appDataDir ?? options.env?.APP_DATA_DIR;
   if (appDataDir) {
     runtimeEnvPatch.APP_DATA_DIR = appDataDir;
@@ -198,6 +196,10 @@ function loadLegacyModuleGuarded(
   }
 
   const runtimeEnvRecord = applyEnvPatch(runtimeEnvPatch);
+  const nodeEnvPrev = Object.prototype.hasOwnProperty.call(process.env, "NODE_ENV")
+    ? process.env.NODE_ENV
+    : undefined;
+  process.env.NODE_ENV = "production";
   const embeddedPrev = Object.prototype.hasOwnProperty.call(process.env, "CATCUT_EMBEDDED")
     ? process.env.CATCUT_EMBEDDED
     : undefined;
@@ -331,6 +333,11 @@ function loadLegacyModuleGuarded(
     globalThis.clearTimeout = origClearTimeout;
     removeNewProcessListeners(listenersBefore);
 
+    if (nodeEnvPrev === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = nodeEnvPrev;
+    }
     if (embeddedPrev === undefined) {
       delete process.env.CATCUT_EMBEDDED;
     } else {

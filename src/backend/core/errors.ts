@@ -1,3 +1,5 @@
+import type { RequestHandler } from "express";
+
 export class HttpError extends Error {
   readonly status: number;
   readonly code?: string;
@@ -30,6 +32,15 @@ export function sendOkError(res: JsonErrorResponseLike, status: number, error: s
 
 const SECRET_VALUE_RE =
   /(?:\bAIza[0-9A-Za-z_-]{20,}|\bsk[-_][0-9A-Za-z_-]{16,}|\beyJ[0-9A-Za-z_-]+\.[0-9A-Za-z_-]+\.[0-9A-Za-z_-]+={0,2}|\bBearer\s+[A-Za-z0-9._~+/=-]+)/gi;
+
+export const SENSITIVE_KEY_RE =
+  /(?:^(?:voiceAiKeys|aiKeys|elevenlabs|minimax|cookie|set-cookie|authorization|token|secret|password|anonKey|supabaseAnonKey|x-catcut-session|key)$|api[_-]?key|token|secret|password|cookie|anonkey|elevenlabs|minimax)/i;
+
+export function asyncHandler(fn: RequestHandler): RequestHandler {
+  return (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+}
 
 export function scrubSecretValues(message: string): string {
   return message.replace(SECRET_VALUE_RE, "[REDACTED]");

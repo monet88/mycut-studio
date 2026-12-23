@@ -1,20 +1,18 @@
 import nodeFs from "node:fs";
 import path from "node:path";
+import type { MediaAsset } from "../../shared/contracts";
 import { isPathInsideRoot, resolveContainedPath, type BackendPaths, type ContainFsLike } from "../core/paths";
 
 export type MediaUrlFsLike = ContainFsLike & Pick<typeof nodeFs, "statSync">;
 
-export interface MediaAssetLike {
-  id?: string;
+export type MediaAssetLike = Partial<
+  Pick<MediaAsset, "id" | "url" | "originalUrl" | "proxyUrl" | "filePath">
+> & {
   assetId?: string;
   name?: string;
-  url?: string;
-  originalUrl?: string;
-  proxyUrl?: string;
-  filePath?: string;
   isDirectLink?: boolean;
   projectId?: string;
-}
+};
 
 export interface ResolveMediaOptions {
   projectId?: string;

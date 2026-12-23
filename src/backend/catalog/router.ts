@@ -1,5 +1,5 @@
-import express, { type RequestHandler, type Router } from "express";
-import { errorMessage, sendError, sendOkError } from "../core/errors";
+import express, { type Router } from "express";
+import { asyncHandler, errorMessage, scrubSecret, sendError, sendOkError } from "../core/errors";
 import type { SettingsService, StoredTtsProvider } from "../core/settings";
 import { DEFAULT_MODELS_CATALOG, type R2CatalogService } from "./r2";
 import type { SealedCatalogLoader, SealedVoiceEntry } from "./sealed";
@@ -81,23 +81,6 @@ interface CategoryItemsCatalog {
   updatedAt?: string | null;
   categories?: unknown[];
   items?: Array<Record<string, unknown>>;
-}
-
-function asyncHandler(fn: RequestHandler): RequestHandler {
-  return (req, res, next) => {
-    Promise.resolve(fn(req, res, next)).catch(next);
-  };
-}
-
-function scrubSecret(message: string, secret: string): string {
-  if (!secret) return message;
-  const jsonEscaped = JSON.stringify(secret).slice(1, -1);
-  const uriEncoded = encodeURIComponent(secret);
-  let out = message;
-  for (const form of new Set([secret, jsonEscaped, uriEncoded])) {
-    if (form) out = out.replaceAll(form, "[REDACTED]");
-  }
-  return out;
 }
 
 function isSafePrefetchRelPath(relPath: string): boolean {

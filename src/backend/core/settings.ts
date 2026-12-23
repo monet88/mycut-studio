@@ -191,6 +191,12 @@ function clampImageDuration(raw: unknown): number {
   return Number.isFinite(parsed) ? Math.max(0.5, Math.min(30, parsed)) : 5;
 }
 
+function parseCacheDays(raw: unknown): number {
+  if (raw === undefined || raw === null || raw === "") return 30;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 30;
+}
+
 function normalizeAppFavorites(raw: Record<string, unknown> = {}): AppFavorites {
   return {
     effects: Array.isArray(raw.effects) ? (raw.effects as string[]) : [...DEFAULT_APP_FAVORITES.effects],
@@ -385,7 +391,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
         proxyResolution:
           typeof raw.proxyResolution === "string" && raw.proxyResolution ? raw.proxyResolution : "720P",
         cachePolicy: typeof raw.cachePolicy === "string" && raw.cachePolicy ? raw.cachePolicy : "never",
-        cacheDays: raw.cacheDays !== undefined ? Number(raw.cacheDays) : 30,
+        cacheDays: parseCacheDays(raw.cacheDays),
         isAutoRotationEnabled:
           raw.isAutoRotationEnabled !== undefined ? Boolean(raw.isAutoRotationEnabled) : false,
         rotationStrategy:
@@ -484,6 +490,9 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     }
     if (restPatch.defaultFrameRate !== undefined) {
       restPatch.defaultFrameRate = Number(restPatch.defaultFrameRate) === 60 ? 60 : 30;
+    }
+    if (restPatch.cacheDays !== undefined) {
+      restPatch.cacheDays = parseCacheDays(restPatch.cacheDays);
     }
 
     const knownDrafts = Array.isArray(current.knownDraftsDirs) ? [...current.knownDraftsDirs] : [];

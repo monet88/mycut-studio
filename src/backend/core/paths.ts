@@ -68,6 +68,18 @@ export function isPathInsideRoot(root: string, target: string): boolean {
   }
 }
 
+export function isSymlink(
+  targetPath: string,
+  fsImpl: { lstatSync?: typeof nodeFs.lstatSync } = nodeFs,
+): boolean {
+  if (typeof fsImpl.lstatSync !== "function") return false;
+  try {
+    return fsImpl.lstatSync(targetPath).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 export type ContainFsLike = Pick<typeof nodeFs, "existsSync" | "realpathSync"> & {
   lstatSync?: typeof nodeFs.lstatSync;
 };

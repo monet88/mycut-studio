@@ -3,8 +3,9 @@ import nodeFs from "node:fs";
 import nodeOs from "node:os";
 import path from "node:path";
 import express, { type Router } from "express";
-import { errorMessage, scrubSecretValues, sendOkError } from "../core/errors";
-import { resolveContainedPath, type BackendPaths } from "../core/paths";
+import { WINDOWS_RESERVED_NAME_RE } from "../../shared/contracts";
+import { errorMessage, scrubSecretValues, sendOkError, SENSITIVE_KEY_RE } from "../core/errors";
+import { isSymlink, resolveContainedPath, type BackendPaths } from "../core/paths";
 import { isAllowedServiceUrl, type SettingsService } from "../core/settings";
 
 export interface FeedbackRouterDeps {
@@ -20,12 +21,9 @@ const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
 const MAX_CONFIG_BYTES = 5 * 1024 * 1024;
 const DEFAULT_FEEDBACK_TIMEOUT_MS = 8_000;
 
-const SECRET_FIELD_RE =
-  /^(?:api[_-]?key|savedApiKey|customApiKey|aiKeys|voiceAiKeys|access[_-]?token|refresh[_-]?token|authorization|token|secret|password|anonKey|x-catcut-session|key)$/i;
 const PATH_FIELD_RE =
   /^(?:filePath|projectDir|draftsDir|knownDraftsDirs|knownFootageDirs|footageDir|downloadDir|audioDraftsDir|footageDraftsDir|footageExportDir|materialsDir|videoRecordDir|targetPath|savedPath|exportTo|appDataDir|userDataDir|resourcesDir|originalPath|proxyPath|sourcePath|logs|logPath)$/i;
 
-const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]) *(?:\..*)?$/i;
 const PURE_PATH_RE = /^(?:[A-Za-z]:[\\/]|\\\\|\/(?:Users|home)\/)[^"'`,;)}\]\r\n]+$/;
 const ENCODED_PATH_QUERY_RE = /([?&]path=)[^"'`,;)}\]&\r\n]+/gi;
 const ENCODED_WIN_PATH_RE = /\b[A-Za-z]%3A(?:%5C|%2F)[^\s"'`,;)}\]&\r\n]+/gi;
@@ -37,14 +35,6 @@ const POSIX_HOME_PATH_RE =
   /(?:\/Users|\/home)\/(?:[^"'`,;)}\]\r\n/]+\/+)*(?:[^"'`,;)}\]\r\n/\s]+(?: [^"'`,;)}\]\r\n/\s]+)*\.[A-Za-z0-9]{1,8}|[^\s"'`,;)}\]\r\n]+)/g;
 const UNC_PATH_RE =
   /\\\\(?:[^"'`,;)}\]\r\n\\/]+[\\/]+)*(?:[^"'`,;)}\]\r\n\\/\s]+(?: [^"'`,;)}\]\r\n\\/\s]+)*\.[A-Za-z0-9]{1,8}|[^\s"'`,;)}\]\r\n]+)/g;
-
-function isSymlink(targetPath: string, fsImpl: typeof nodeFs): boolean {
-  try {
-    return fsImpl.lstatSync(targetPath).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
 
 function sanitizeOutboundText(raw: string): string {
   // Redact secrets first so tokens are always replaced with [REDACTED] before path scrubbing runs.
@@ -69,7 +59,7 @@ function sanitizeJsonForOutbound(value: unknown, depth = 0): unknown {
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (SECRET_FIELD_RE.test(k) || PATH_FIELD_RE.test(k)) continue;
+      if (SENSITIVE_KEY_RE.test(k) || PATH_FIELD_RE.test(k)) continue;
       out[k] = sanitizeJsonForOutbound(v, depth + 1);
     }
     return out;

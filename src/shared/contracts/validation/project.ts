@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]) *(?:\..*)?$/i;
+export const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]) *(?:\..*)?$/i;
 const SAFE_TOKEN_RE = /^[a-zA-Z0-9._-]+$/;
 const INVALID_WIN_CHARS_RE = /[<>:"/\\|?*]/;
 const INVALID_ZIP_CHARS_RE = /[<>:"|?*]/;

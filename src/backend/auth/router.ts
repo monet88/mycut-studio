@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
-import express, { type RequestHandler, type Router } from "express";
-import { errorMessage, scrubSecret } from "../core/errors";
+import express, { type Router } from "express";
+import { asyncHandler, errorMessage, scrubSecret } from "../core/errors";
 import type { BackendPaths } from "../core/paths";
 import { isAllowedServiceUrl, type SettingsService } from "../core/settings";
 import type { SecretStore } from "../platform/adapters";
@@ -120,12 +120,6 @@ function parseLoopbackHost(rawHost: unknown): string | null {
   }
   const hostname = match[1]!.toLowerCase() === "localhost" ? "127.0.0.1" : match[1]!;
   return match[2] ? `${hostname}:${match[2]}` : hostname;
-}
-
-function asyncHandler(fn: RequestHandler): RequestHandler {
-  return (req, res, next) => {
-    Promise.resolve(fn(req, res, next)).catch(next);
-  };
 }
 
 export function createAuthRouter(deps: AuthRouterDeps): Router {

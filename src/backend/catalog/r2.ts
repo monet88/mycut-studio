@@ -1,6 +1,12 @@
 import nodeFs from "node:fs";
 import path from "node:path";
 import { resolveContainedPath, type BackendPaths } from "../core/paths";
+import {
+  isAllowedServiceUrl,
+  resolveExternalEndpoints,
+  type ExternalServiceEndpoints,
+  type SettingsService,
+} from "../core/settings";
 
 export type CatalogSource = "r2" | "disk-cache" | "fallback";
 
@@ -23,6 +29,7 @@ export interface PrefetchResult {
 
 export interface R2CatalogServiceOptions {
   paths: Pick<BackendPaths, "appDataDir" | "cacheDir" | "publicDir" | "resourcesDir" | "activeDistDir" | "serverConfigPath">;
+  settings?: Pick<SettingsService, "getExternalEndpoints">;
   env?: NodeJS.ProcessEnv;
   cwd?: string;
   fetch?: typeof globalThis.fetch;
@@ -58,42 +65,42 @@ const DISABLED_FLAGS = new Set(["off", "disabled", "false", "0"]);
 export const DEFAULT_MODELS_CATALOG = {
   models: {
     vieneu: {
-      downloadUrl: "https://github.com/datnvpnp/catcut-models/releases/download/v1.0.0/vieneu-tts-v3-turbo.zip",
+      downloadUrl: "",
       sizeLabel: "~525 MB",
     },
     audio8: {
-      downloadUrl: "https://github.com/datnvpnp/catcut-models/releases/download/v1.0.0/audio8-tts-0.6b-int4.zip",
+      downloadUrl: "",
       sizeLabel: "~895 MB",
     },
     whisper_small: {
-      downloadUrl: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
+      downloadUrl: "",
       sizeLabel: "~190 MB",
     },
     stt_runtime: {
-      downloadUrl:
-        "https://github.com/datnvpnp/catcut-models/releases/download/v1.0.0/catcut-speech-runtime-win64.zip",
+      downloadUrl: "",
       sizeLabel: "~16.5 MB",
     },
     yt_dlp: {
-      downloadUrl: "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
+      downloadUrl: "",
       sizeLabel: "~22 MB",
     },
     python_runtime: {
-      downloadUrl: "https://pub-105337751dc7470abf9b2a18d0032964.r2.dev/runtime/catcut-python-runtime-win64.zip",
+      downloadUrl: "",
       sizeLabel: "~119 MB",
     },
   },
 } as const;
 
-function resolveR2BaseUrl(env: NodeJS.ProcessEnv): string {
+function resolveR2BaseUrl(
+  endpoints: Pick<ExternalServiceEndpoints, "r2PublicDomain" | "voicePreviewsCdnUrl">,
+  env: NodeJS.ProcessEnv,
+): string {
   const rawDomain = String(env.R2_PUBLIC_DOMAIN ?? "").trim();
-  if (rawDomain) {
-    if (DISABLED_FLAGS.has(rawDomain.toLowerCase())) return "";
-    return rawDomain.replace(/\/+$/, "");
+  if (!endpoints.r2PublicDomain && rawDomain && DISABLED_FLAGS.has(rawDomain.toLowerCase())) {
+    return "";
   }
-  const rawVoiceCdn = String(env.VOICE_PREVIEWS_CDN_URL ?? "").trim();
-  if (!rawVoiceCdn || DISABLED_FLAGS.has(rawVoiceCdn.toLowerCase())) return "";
-  return rawVoiceCdn.replace(/\/+$/, "");
+  const candidate = endpoints.r2PublicDomain || endpoints.voicePreviewsCdnUrl;
+  return candidate && isAllowedServiceUrl(candidate) ? candidate : "";
 }
 
 function fnv1aMachineCode(seed: string): string {
@@ -176,7 +183,11 @@ export function createR2CatalogService(options: R2CatalogServiceOptions): R2Cata
     readJsonFile<T>(path.join(catalogCacheDir(), `${name}.json`)) ??
     readJsonFile<T>(path.join(getCwd(), "r2-assets", "catalog", `${name}.json`));
 
-  const getPublicBaseUrl = (): string => resolveR2BaseUrl(getEnv());
+  const getPublicBaseUrl = (): string => {
+    const env = getEnv();
+    const endpoints = options.settings?.getExternalEndpoints() ?? resolveExternalEndpoints(env);
+    return resolveR2BaseUrl(endpoints, env);
+  };
 
   const loadCatalog = async <T extends object>(
     name: string,

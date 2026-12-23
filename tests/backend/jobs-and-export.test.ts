@@ -1,10 +1,10 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
 import express from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createTempDirManager } from "../helpers/temp-dir";
 import { createApp } from "../../src/backend/app/createApp";
 import { HttpError } from "../../src/backend/core/errors";
 import { createPathResolver } from "../../src/backend/core/paths";
@@ -25,13 +25,7 @@ import {
 } from "../../src/backend/export/runner";
 import { ChildProcessRegistry, JobRegistry, type ChildProcessLike } from "../../src/backend/jobs/registry";
 
-const tempDirs: string[] = [];
-
-function makeTempDir(prefix = "catcut-export-"): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
-  tempDirs.push(dir);
-  return dir;
-}
+const { makeTempDir, cleanupTempDirs } = createTempDirManager("catcut-export-");
 
 function makeFakeChild(pid: number): ChildProcessLike & EventEmitter & { stderrEmitter: EventEmitter } {
   const emitter = new EventEmitter();
@@ -63,9 +57,7 @@ async function listenEphemeral(app: express.Express): Promise<{ baseUrl: string;
 
 afterEach(() => {
   vi.useRealTimers();
-  while (tempDirs.length > 0) {
-    rmSync(tempDirs.pop()!, { recursive: true, force: true });
-  }
+  cleanupTempDirs();
 });
 
 describe("jobs/registry", () => {

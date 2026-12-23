@@ -40,6 +40,21 @@ export interface WindowDiagnostics {
   failedRequests: string[];
 }
 
+export function attachApi503Tracker(electronApp: ElectronApplication): string[] {
+  const api503Responses: string[] = [];
+  electronApp.context().on("response", (response) => {
+    try {
+      const url = new URL(response.url());
+      if (url.pathname.startsWith("/api/") && response.status() === 503) {
+        api503Responses.push(`${response.status()} ${url.pathname}`);
+      }
+    } catch {
+      // Ignore non-URL responses.
+    }
+  });
+  return api503Responses;
+}
+
 export function trackWindowDiagnostics(electronApp: ElectronApplication): WindowDiagnostics {
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];

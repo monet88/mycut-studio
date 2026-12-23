@@ -587,7 +587,9 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
     const origAppData = process.env.APP_DATA_DIR;
     const origUserData = process.env.ELECTRON_USER_DATA;
     const origToken = process.env.CATCUT_SESSION_TOKEN;
+    const origNodeEnv = process.env.NODE_ENV;
     delete process.env.RESOURCES_DIR;
+    process.env.NODE_ENV = "test";
 
     const b1 = createLegacyBridge({
       legacyPath: stubModulePath,
@@ -605,6 +607,7 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       expect(process.env.RESOURCES_DIR).toBeUndefined();
       expect(process.env.APP_DATA_DIR).toBe(temp);
       expect(process.env.CATCUT_SESSION_TOKEN).toBe("env-tok-1");
+      expect(process.env.NODE_ENV).toBe("test");
 
       // Conflicting active appDataDir for same legacyPath must fail explicitly.
       const conflicting = createLegacyBridge({
@@ -684,6 +687,8 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       else process.env.ELECTRON_USER_DATA = origUserData;
       if (origToken === undefined) delete process.env.CATCUT_SESSION_TOKEN;
       else process.env.CATCUT_SESSION_TOKEN = origToken;
+      if (origNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = origNodeEnv;
     }
   });
 

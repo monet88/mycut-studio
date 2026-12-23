@@ -7,6 +7,7 @@ import {
   ProjectSaveRequestSchema,
   replaceInvalidFileChars,
   sanitizeSafeFileName,
+  WINDOWS_RESERVED_NAME_RE,
   type Project,
 } from "../../shared/contracts";
 import { HttpError } from "../core/errors";
@@ -20,7 +21,6 @@ import type { SettingsService } from "../core/settings";
 import type { DirectLinkRegistry } from "../media/direct-links";
 import { parseMediaStreamPath } from "../media/url";
 
-const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]) *(?:\..*)?$/i;
 const PROJECT_SUBDIRS = [
   "videos",
   "audio",

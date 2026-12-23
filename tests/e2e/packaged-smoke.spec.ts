@@ -4,6 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { PRELOAD_GLOBALS } from "../../src/shared/contracts/ipc/channels";
 import {
   assertNoUnexpectedExternalRequests,
+  attachApi503Tracker,
   attachDiagnostics,
   installExternalNetworkBlocker,
   trackWindowDiagnostics,
@@ -38,17 +39,7 @@ test("Packaged CatCut.exe smoke: ASAR boot, preload, catalogs, auth, project cre
 
   try {
     const blockedExternalRequests = await installExternalNetworkBlocker(electronApp);
-    const api503Responses: string[] = [];
-    electronApp.context().on("response", (response) => {
-      try {
-        const url = new URL(response.url());
-        if (url.pathname.startsWith("/api/") && response.status() === 503) {
-          api503Responses.push(`${response.status()} ${url.pathname}`);
-        }
-      } catch {
-        // Ignore non-URL responses.
-      }
-    });
+    const api503Responses = attachApi503Tracker(electronApp);
 
     mainWindow = await waitForLoopbackWindow(electronApp, 30_000);
 

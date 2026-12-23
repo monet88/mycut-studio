@@ -31,6 +31,7 @@ export interface MediaRouterDeps {
   approvedExportDirs?: Pick<ApprovedExportDirStore, "getAllowedRoots">;
   proxyQueue: ProxyJobQueue;
   shellAdapter: ShellAdapter;
+  resolveProjectDir?: (projectId: string) => string | null;
   fs?: MediaRouterFsLike;
 }
 
@@ -335,7 +336,9 @@ export function createMediaRouter(deps: MediaRouterDeps): Router {
         return;
       }
 
-      const projectDir = projectId ? resolveExistingProjectDir(deps.paths, projectId, fsImpl) : null;
+      const lookupProjectDir = (id: string) =>
+        deps.resolveProjectDir?.(id) ?? resolveExistingProjectDir(deps.paths, id, fsImpl);
+      const projectDir = projectId ? lookupProjectDir(projectId) : null;
       const configPath = projectDir ? path.join(projectDir, "project_config.json") : null;
       let mediaAssets: MediaAssetLike[] = [];
       if (configPath && fsImpl.existsSync(configPath)) {
@@ -353,7 +356,7 @@ export function createMediaRouter(deps: MediaRouterDeps): Router {
 
       const sourcePath = resolveMediaFilePath({ url, assetId, filePath }, mediaAssets, {
         projectId: projectId || undefined,
-        resolveProjectDir: (id) => resolveExistingProjectDir(deps.paths, id, fsImpl),
+        resolveProjectDir: lookupProjectDir,
         fs: fsImpl,
       });
       if (!sourcePath) {

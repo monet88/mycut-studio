@@ -10,11 +10,13 @@ import {
   ProjectLinkMediaRequestSchema,
   ProjectTimelineZoomRequestSchema,
   sanitizeSafeFileName,
+  type MediaAsset,
 } from "../../shared/contracts";
 import { errorMessage, HttpError, sendError } from "../core/errors";
 import { isPathInsideRoot, resolveContainedPath, type BackendPaths } from "../core/paths";
 import type { SettingsService } from "../core/settings";
 import type { ApprovedExportDirStore } from "../export/approved-dirs";
+import { ChildProcessRegistry } from "../jobs/registry";
 import type { DirectLinkRegistry } from "../media/direct-links";
 import type { MediaProbeService } from "../media/ffprobe";
 import {
@@ -264,7 +266,7 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
   const now = deps.now ?? Date.now;
   const maxFilmstripEntries = (deps.totalMemBytes ?? nodeOs.totalmem()) / (1024 * 1024 * 1024) <= 6.5 ? 600 : 2_500;
   const filmstripCache = new Map<string, Buffer>();
-  const activeChildren = new Set<nodeChildProcess.ChildProcess>();
+  const activeChildren = new ChildProcessRegistry();
 
   const smallJson = express.json({ limit: "10mb" });
   const largeJson = express.json({ limit: "200mb" });
@@ -485,14 +487,15 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
         return;
       }
 
-      const list = Array.isArray(cfg.mediaAssets) ? [...(cfg.mediaAssets as Array<Record<string, unknown>>)] : [];
+      const list: MediaAsset[] = Array.isArray(cfg.mediaAssets) ? [...cfg.mediaAssets] : [];
       const existingIdx = list.findIndex(
         (item) => item.name === opts.origName || item.name === opts.safeName,
       );
       const mediaType = isAudio ? "audio" : isImage ? "image" : "video";
+      let nextAsset: MediaAsset;
       if (existingIdx !== -1) {
         const prev = list[existingIdx]!;
-        savedAsset = {
+        nextAsset = {
           ...prev,
           name: opts.origName,
           type: mediaType,
@@ -504,9 +507,9 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
           proxyStatus: shouldQueue ? "generating" : "none",
           duration: opts.duration || prev.duration,
         };
-        list[existingIdx] = savedAsset;
+        list[existingIdx] = nextAsset;
       } else {
-        savedAsset = {
+        nextAsset = {
           id: `proj_media_${now()}_${Math.random().toString(36).slice(2, 6)}`,
           name: opts.origName,
           type: mediaType,
@@ -518,9 +521,10 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
           proxyStatus: shouldQueue ? "generating" : "none",
           duration: opts.duration || (isAudio ? 20 : 10),
         };
-        list.push(savedAsset);
+        list.push(nextAsset);
       }
-      cfg.mediaAssets = list as never;
+      savedAsset = nextAsset;
+      cfg.mediaAssets = list;
       mediaAssets = list;
     });
 
@@ -1690,7 +1694,7 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
         }
       }
 
-      const asset: Record<string, unknown> = {
+      const asset: MediaAsset = {
         id: assetId,
         name: assetName,
         type: mediaType,
@@ -1705,22 +1709,22 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
         isDirectLink: true,
       };
 
-      let mediaAssets: unknown[] = [];
+      let mediaAssets: MediaAsset[] = [];
       await deps.projectStore.updateConfig(projectId, (cfg) => {
-        const list = Array.isArray(cfg.mediaAssets) ? [...(cfg.mediaAssets as Array<Record<string, unknown>>)] : [];
+        const list: MediaAsset[] = Array.isArray(cfg.mediaAssets) ? [...cfg.mediaAssets] : [];
         if (data.relinkAssetId) {
           const nextList = list.map((item) => (item.id === data.relinkAssetId ? { ...asset, id: data.relinkAssetId } : item));
-          cfg.mediaAssets = nextList as never;
+          cfg.mediaAssets = nextList;
           mediaAssets = nextList;
           if (Array.isArray(cfg.overlayClips)) {
             cfg.overlayClips = cfg.overlayClips.map((clip) =>
               clip.assetId === data.relinkAssetId
                 ? {
                     ...clip,
-                    url: asset.url as string,
-                    originalUrl: asset.originalUrl as string,
-                    proxyUrl: (asset.proxyUrl as string | undefined) || clip.proxyUrl,
-                    proxyStatus: (asset.proxyStatus as string | undefined) || clip.proxyStatus,
+                    url: streamUrl,
+                    originalUrl: streamUrl,
+                    proxyUrl: asset.proxyUrl || clip.proxyUrl,
+                    proxyStatus: asset.proxyStatus || clip.proxyStatus,
                     name: asset.name,
                     isMissing: false,
                     mediaLost: false,
@@ -1730,7 +1734,7 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
           }
         } else {
           list.push(asset);
-          cfg.mediaAssets = list as never;
+          cfg.mediaAssets = list;
           mediaAssets = list;
         }
       });
@@ -1746,14 +1750,7 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
     getCachedFilmstrip: (filePath: string) => filmstripCache.get(filePath),
     dispose(): void {
       filmstripCache.clear();
-      for (const child of activeChildren) {
-        try {
-          child.kill("SIGTERM");
-        } catch {
-          // Process already exited.
-        }
-      }
-      activeChildren.clear();
+      activeChildren.dispose();
     },
   };
 }

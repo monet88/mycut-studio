@@ -2,9 +2,10 @@ import nodeFs from "node:fs";
 import nodeOs from "node:os";
 import path from "node:path";
 import express, { type Router } from "express";
+import { z } from "zod";
 import { isValidProjectId } from "../../shared/contracts";
 import { errorMessage, scrubSecret, sendError } from "../core/errors";
-import { resolveContainedPath, type BackendPaths } from "../core/paths";
+import { isSymlink, resolveContainedPath, type BackendPaths } from "../core/paths";
 import {
   DEFAULT_GEMINI_MODELS,
   isMaskedSecret,
@@ -132,13 +133,16 @@ function isAllowedGeminiBaseUrl(rawUrl: string): boolean {
   }
 }
 
-function isSymlink(targetPath: string, fsImpl: typeof nodeFs): boolean {
-  try {
-    return fsImpl.lstatSync(targetPath).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
+const AppFavoritesPatchSchema = z.object({
+  effects: z.array(z.string()).optional(),
+  transitions: z.array(z.string()).optional(),
+  stickers: z.array(z.string()).optional(),
+  videoAnimations: z.array(z.string()).optional(),
+  textAnimations: z.array(z.string()).optional(),
+  textEffects: z.array(z.string()).optional(),
+  textTemplates: z.array(z.string()).optional(),
+  voices: z.array(z.string()).nullable().optional(),
+});
 
 function dirSizeNoSymlinks(dirPath: string, rootDir: string, fsImpl: typeof nodeFs): number {
   const contained = resolveContainedPath(dirPath, [rootDir], fsImpl);
@@ -400,7 +404,12 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
 
   router.post("/api/favorites", smallJson, (req, res) => {
     try {
-      const saved = deps.settings.writeAppFavorites((req.body ?? {}) as Record<string, never>);
+      const parsed = AppFavoritesPatchSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        sendError(res, 400, "Invalid favorites payload");
+        return;
+      }
+      const saved = deps.settings.writeAppFavorites(parsed.data);
       res.json({ success: true, favorites: saved });
     } catch (err) {
       sendError(res, 500, errorMessage(err, "Failed to save favorites"));
