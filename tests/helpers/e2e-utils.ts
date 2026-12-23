@@ -34,6 +34,40 @@ export function assertNoUnexpectedExternalRequests(blocked: BlockedExternalReque
   expect(unexpectedExternal).toEqual([]);
 }
 
+export interface WindowDiagnostics {
+  pageErrors: string[];
+  consoleErrors: string[];
+  failedRequests: string[];
+}
+
+export function trackWindowDiagnostics(electronApp: ElectronApplication): WindowDiagnostics {
+  const pageErrors: string[] = [];
+  const consoleErrors: string[] = [];
+  const failedRequests: string[] = [];
+  const attached = new WeakSet<Page>();
+
+  const attach = (page: Page) => {
+    if (attached.has(page)) return;
+    attached.add(page);
+    page.on("pageerror", (err) => pageErrors.push(err.stack || err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") {
+        consoleErrors.push(msg.text());
+      }
+    });
+    page.on("requestfailed", (req) => {
+      failedRequests.push(`${req.method()} ${req.url()} (${req.failure()?.errorText || "failed"})`);
+    });
+  };
+
+  for (const win of electronApp.windows()) {
+    attach(win);
+  }
+  electronApp.on("window", attach);
+
+  return { pageErrors, consoleErrors, failedRequests };
+}
+
 export async function waitForDashboardReady(mainWindow: Page): Promise<void> {
   await mainWindow.waitForLoadState("domcontentloaded", { timeout: 30_000 });
   await mainWindow.waitForLoadState("load", { timeout: 45_000 });
@@ -48,7 +82,7 @@ export async function waitForDashboardReady(mainWindow: Page): Promise<void> {
       return Boolean(root && root.childElementCount > 0 && (root.innerText || "").trim().length > 0);
     },
     undefined,
-    { timeout: 45_000 },
+    { timeout: 45_000, polling: 200 },
   );
   await mainWindow.waitForFunction(
     () => {
@@ -62,7 +96,7 @@ export async function waitForDashboardReady(mainWindow: Page): Promise<void> {
       return style.display === "none" || style.opacity === "0" || style.visibility === "hidden";
     },
     undefined,
-    { timeout: 45_000 },
+    { timeout: 45_000, polling: 200 },
   );
   await mainWindow.waitForFunction(
     () => {
@@ -70,8 +104,14 @@ export async function waitForDashboardReady(mainWindow: Page): Promise<void> {
       return g.document?.readyState === "complete";
     },
     undefined,
-    { timeout: 30_000 },
+    { timeout: 30_000, polling: 200 },
   );
+}
+
+export interface ExtraDiagnostics {
+  mainWindow?: Page | null;
+  consoleErrors?: string[];
+  failedRequests?: string[];
 }
 
 export async function attachDiagnostics(
@@ -80,6 +120,7 @@ export async function attachDiagnostics(
   getStdioLogs: () => string,
   pageErrors: string[],
   prefix = "",
+  extra?: ExtraDiagnostics,
 ): Promise<void> {
   const namePrefix = prefix ? `${prefix}-` : "";
   const stdio = getStdioLogs();
@@ -94,6 +135,64 @@ export async function attachDiagnostics(
     await testInfo.attach(`${namePrefix}page-errors.log`, { body: joinedErrors, contentType: "text/plain" });
     if (process.env.CI === "true") {
       console.error(`[${namePrefix}e2e-diag:pageerror]\n${joinedErrors}`);
+    }
+  }
+  if (extra?.consoleErrors && extra.consoleErrors.length > 0) {
+    const joinedConsole = extra.consoleErrors.join("\n");
+    await testInfo.attach(`${namePrefix}console-errors.log`, { body: joinedConsole, contentType: "text/plain" });
+    if (process.env.CI === "true") {
+      console.error(`[${namePrefix}e2e-diag:console]\n${joinedConsole}`);
+    }
+  }
+  if (extra?.failedRequests && extra.failedRequests.length > 0) {
+    const joinedFailed = extra.failedRequests.join("\n");
+    await testInfo.attach(`${namePrefix}failed-requests.log`, { body: joinedFailed, contentType: "text/plain" });
+    if (process.env.CI === "true") {
+      console.error(`[${namePrefix}e2e-diag:requestfailed]\n${joinedFailed}`);
+    }
+  }
+  if (extra?.mainWindow && !extra.mainWindow.isClosed()) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const domState = await Promise.race([
+        extra.mainWindow.evaluate(() => {
+          const g = globalThis as unknown as {
+            location?: { href?: string };
+            document?: {
+              readyState?: string;
+              getElementById: (id: string) => { childElementCount: number; innerText?: string } | null;
+            };
+            getComputedStyle: (el: unknown) => { display: string };
+            sessionStorage?: { getItem: (k: string) => string | null };
+            __dismissAppSplash?: unknown;
+          };
+          const root = g.document?.getElementById("root");
+          const splash = g.document?.getElementById("app-splash");
+          return {
+            url: g.location?.href ?? "",
+            readyState: g.document?.readyState ?? "",
+            rootChildCount: root?.childElementCount ?? -1,
+            rootTextLen: (root?.innerText || "").trim().length,
+            splashDisplay: splash ? g.getComputedStyle(splash).display : "absent",
+            bootRetries: g.sessionStorage?.getItem("__catcut_boot_retries") ?? null,
+            hasDismissFn: typeof g.__dismissAppSplash,
+          };
+        }),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), 3_000);
+        }),
+      ]);
+      if (domState) {
+        const json = JSON.stringify(domState, null, 2);
+        await testInfo.attach(`${namePrefix}dom-state.json`, { body: json, contentType: "application/json" });
+        if (process.env.CI === "true") {
+          console.error(`[${namePrefix}e2e-diag:dom-state]\n${json}`);
+        }
+      }
+    } catch {
+      // Ignore evaluation errors if renderer crashed or navigated during diagnostics.
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
   const mainLogPath = path.join(userDataDir, "logs", "catcut-main.log");

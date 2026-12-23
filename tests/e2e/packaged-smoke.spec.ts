@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { PRELOAD_GLOBALS } from "../../src/shared/contracts/ipc/channels";
 import {
   assertNoUnexpectedExternalRequests,
   attachDiagnostics,
   installExternalNetworkBlocker,
+  trackWindowDiagnostics,
   waitForDashboardReady,
 } from "../helpers/e2e-utils";
 import {
@@ -29,15 +30,15 @@ test("Packaged CatCut.exe smoke: ASAR boot, preload, catalogs, auth, project cre
     prefix: "catcut-packaged-e2e-",
   });
 
-  const pageErrors: string[] = [];
+  const diagnostics = trackWindowDiagnostics(electronApp);
+  let mainWindow: Page | null = null;
   let backendPort: number | null = null;
   let closed = false;
 
   try {
     const blockedExternalRequests = await installExternalNetworkBlocker(electronApp);
 
-    const mainWindow = await waitForLoopbackWindow(electronApp, 30_000);
-    mainWindow.on("pageerror", (err) => pageErrors.push(err.stack || err.message));
+    mainWindow = await waitForLoopbackWindow(electronApp, 30_000);
 
     await waitForDashboardReady(mainWindow);
 
@@ -170,7 +171,7 @@ test("Packaged CatCut.exe smoke: ASAR boot, preload, catalogs, auth, project cre
     expect(projectConfig.name).toBe("Packaged E2E Smoke");
 
     assertNoUnexpectedExternalRequests(blockedExternalRequests);
-    expect(pageErrors).toEqual([]);
+    expect(diagnostics.pageErrors).toEqual([]);
 
     const closeStart = Date.now();
     closed = true;
@@ -180,7 +181,18 @@ test("Packaged CatCut.exe smoke: ASAR boot, preload, catalogs, auth, project cre
     const portReleased = await waitForPortReleased(backendPort, 5_000, 100);
     expect(portReleased).toBe(true);
   } catch (err) {
-    await attachDiagnostics(testInfo, userDataDir, getStdioLogs, pageErrors, "packaged");
+    await attachDiagnostics(
+      testInfo,
+      userDataDir,
+      getStdioLogs,
+      diagnostics.pageErrors,
+      "packaged",
+      {
+        mainWindow,
+        consoleErrors: diagnostics.consoleErrors,
+        failedRequests: diagnostics.failedRequests,
+      },
+    );
     throw err;
   } finally {
     if (!closed) {

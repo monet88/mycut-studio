@@ -3,12 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "n
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { PRELOAD_GLOBALS } from "../../src/shared/contracts/ipc/channels";
 import {
   assertNoUnexpectedExternalRequests,
   attachDiagnostics,
   installExternalNetworkBlocker,
+  trackWindowDiagnostics,
   waitForDashboardReady,
 } from "../helpers/e2e-utils";
 import {
@@ -97,15 +98,15 @@ test("CatCut TS main/preload E2E smoke: boot, preload, auth, project creation, o
     prefix: "catcut-e2e-smoke-",
   });
 
-  const pageErrors: string[] = [];
+  const diagnostics = trackWindowDiagnostics(electronApp);
+  let mainWindow: Page | null = null;
   let backendPort: number | null = null;
   let closed = false;
 
   try {
     const blockedExternalRequests = await installExternalNetworkBlocker(electronApp);
 
-    const mainWindow = await waitForLoopbackWindow(electronApp, 30_000);
-    mainWindow.on("pageerror", (err) => pageErrors.push(err.stack || err.message));
+    mainWindow = await waitForLoopbackWindow(electronApp, 30_000);
 
     await waitForDashboardReady(mainWindow);
 
@@ -267,7 +268,7 @@ test("CatCut TS main/preload E2E smoke: boot, preload, auth, project creation, o
     }
 
     assertNoUnexpectedExternalRequests(blockedExternalRequests);
-    expect(pageErrors).toEqual([]);
+    expect(diagnostics.pageErrors).toEqual([]);
 
     const mainLogPath = path.join(userDataDir, "logs", "catcut-main.log");
     if (existsSync(mainLogPath)) {
@@ -283,7 +284,11 @@ test("CatCut TS main/preload E2E smoke: boot, preload, auth, project creation, o
     const portReleased = await waitForPortReleased(backendPort, 5_000, 100);
     expect(portReleased).toBe(true);
   } catch (err) {
-    await attachDiagnostics(testInfo, userDataDir, getStdioLogs, pageErrors);
+    await attachDiagnostics(testInfo, userDataDir, getStdioLogs, diagnostics.pageErrors, "", {
+      mainWindow,
+      consoleErrors: diagnostics.consoleErrors,
+      failedRequests: diagnostics.failedRequests,
+    });
     throw err;
   } finally {
     if (!closed) {
