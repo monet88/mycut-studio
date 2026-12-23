@@ -1,0 +1,37 @@
+{
+  "id": "cc_fixture_subtitles",
+  "name": "Imported Subtitles Fixture",
+  "projectDir": "/virtual/Projects/Imported Subtitles Fixture",
+  "draftsDir": "/virtual/Projects",
+  "createdAt": "2026-12-23T03:00:00.000Z",
+  "updatedAt": "2026-12-23T03:00:00.000Z",
+  "duration": 6,
+  "orientation": "horizontal",
+  "resolution": "1080p",
+  "exportOptions": {
+    "resolution": "1080p",
+    "orientation": "horizontal",
+    "format": "mp4",
+    "fps": 30,
+    "aspectRatio": "Original"
+  },
+  "segments": [],
+  "overlayClips": [],
+  "importedSubtitles": [
+    {
+      "id": "sub_en",
+      "fileName": "captions-en.srt",
+      "language": "en",
+      "rawContent": "1\n00:00:00,000 --> 00:00:02,000\nHello CatCut\n\n2\n00:00:02,200 --> 00:00:04,500\nSubtitle persistence test\n"
+    },
+    {
+      "id": "sub_vi",
+      "fileName": "captions-vi.srt",
+      "language": "vi",
+      "rawContent": "1\n00:00:00,000 --> 00:00:02,000\nXin chao CatCut\n"
+    }
+  ],
+  "audioName": "",
+  "audioDuration": 0,
+  "customApiKey": ""
+}

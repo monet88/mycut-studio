@@ -1,0 +1,40 @@
+{
+  "id": "cc_fixture_legacy_unknown",
+  "name": "Legacy Unknown Fields",
+  "projectDir": "C:\\Users\\FakeUser\\Private\\Projects\\Legacy Unknown Fields",
+  "draftsDir": "C:\\Users\\FakeUser\\Private\\Projects",
+  "createdAt": "2025-06-01T10:00:00.000Z",
+  "updatedAt": "2025-06-01T10:00:00.000Z",
+  "duration": 4.2,
+  "exportOptions": {
+    "resolution": "720p",
+    "format": "mp4",
+    "fps": 30,
+    "legacyEncoderPreset": "medium"
+  },
+  "segments": [
+    {
+      "id": "legacy_seg_1",
+      "duration": 4.2,
+      "legacySceneScore": 0.91
+    }
+  ],
+  "overlayClips": [
+    {
+      "id": "legacy_clip_1",
+      "type": "text",
+      "timelineStart": 0,
+      "duration": 2,
+      "text": "Legacy Text",
+      "nestedPluginMeta": {
+        "plugin": "recap-v0",
+        "weight": 42
+      }
+    }
+  ],
+  "legacyCustomFlag": true,
+  "recapMasterData": {
+    "version": 0,
+    "notes": ["preserve-me"]
+  }
+}

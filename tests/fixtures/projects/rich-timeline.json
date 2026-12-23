@@ -1,0 +1,76 @@
+{
+  "id": "cc_fixture_rich_timeline",
+  "name": "Rich Timeline Fixture",
+  "projectDir": "/virtual/Projects/Rich Timeline Fixture",
+  "draftsDir": "/virtual/Projects",
+  "createdAt": "2026-12-23T01:00:00.000Z",
+  "updatedAt": "2026-12-23T01:05:00.000Z",
+  "duration": 12.5,
+  "orientation": "horizontal",
+  "resolution": "1080p",
+  "exportOptions": {
+    "resolution": "1080p",
+    "orientation": "horizontal",
+    "format": "mp4",
+    "fps": 30,
+    "aspectRatio": "16:9"
+  },
+  "mediaAssets": [
+    {
+      "id": "asset_img_1",
+      "name": "sample-frame.png",
+      "type": "image",
+      "url": "/projects/cc_fixture_rich_timeline/images/sample-frame.png",
+      "originalUrl": "/projects/cc_fixture_rich_timeline/images/sample-frame.png",
+      "proxyStatus": "none",
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "asset_aud_1",
+      "name": "sample-tone.wav",
+      "type": "audio",
+      "url": "/projects/cc_fixture_rich_timeline/audio/sample-tone.wav",
+      "originalUrl": "/projects/cc_fixture_rich_timeline/audio/sample-tone.wav",
+      "proxyStatus": "none",
+      "duration": 0.5
+    }
+  ],
+  "segments": [
+    {
+      "id": "seg_1",
+      "timelineStart": 0,
+      "duration": 5.5,
+      "target_duration": 5.5,
+      "matched_start": 0,
+      "url": "/projects/cc_fixture_rich_timeline/images/sample-frame.png"
+    }
+  ],
+  "overlayClips": [
+    {
+      "id": "clip_img_1",
+      "type": "image",
+      "assetId": "asset_img_1",
+      "timelineStart": 0,
+      "duration": 5.5,
+      "trackIndex": 1,
+      "url": "/projects/cc_fixture_rich_timeline/images/sample-frame.png",
+      "scale": 1,
+      "positionX": 0,
+      "positionY": 0,
+      "disabled": false
+    },
+    {
+      "id": "clip_text_1",
+      "type": "text",
+      "timelineStart": 1,
+      "duration": 3.5,
+      "trackIndex": 2,
+      "text": "Sample Title",
+      "disabled": false
+    }
+  ],
+  "audioName": "sample-tone.wav",
+  "audioDuration": 0.5,
+  "customApiKey": ""
+}
