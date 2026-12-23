@@ -1,0 +1,23 @@
+{
+  "id": "cc_fixture_empty",
+  "name": "Empty Project",
+  "projectDir": "/virtual/Projects/Empty Project",
+  "draftsDir": "/virtual/Projects",
+  "createdAt": "2026-12-23T00:00:00.000Z",
+  "updatedAt": "2026-12-23T00:00:00.000Z",
+  "duration": 0,
+  "orientation": "horizontal",
+  "resolution": "1080p",
+  "exportOptions": {
+    "resolution": "1080p",
+    "orientation": "horizontal",
+    "format": "mp4",
+    "fps": 30,
+    "aspectRatio": "Original"
+  },
+  "segments": [],
+  "overlayClips": [],
+  "audioName": "",
+  "audioDuration": 0,
+  "customApiKey": ""
+}
