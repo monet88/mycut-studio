@@ -1,0 +1,29 @@
+{
+  "name": "catcut",
+  "version": "1.0.3",
+  "private": true,
+  "description": "CatCut rebuild — Dashboard UI reconstruction prototype (ADR 0004 toolchain)",
+  "main": "out/main/index.js",
+  "packageManager": "pnpm@12.30.1",
+  "scripts": {
+    "postinstall": "install-electron",
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "preview": "electron-vite preview"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "electron": "45.5.0",
+    "electron-vite": "6.0.0",
+    "typescript": "6.0.3",
+    "vite": "8.4.5"
+  }
+}
