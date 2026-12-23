@@ -26,6 +26,8 @@ __pycache__/
 
 # Tooling and local secrets
 node_modules/
+.serena/
+.codegraph/
 *.log
 .env
 .env.*
