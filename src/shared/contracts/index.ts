@@ -1,2 +1,8 @@
-// Phase 0 boundary stub for shared contracts (expanded in Phase 0.3 / #19).
 export const CONTRACTS_VERSION = "1.0.3";
+
+export * from "./domain/export";
+export * from "./domain/project";
+export * from "./domain/settings";
+export * from "./http/schemas";
+export * from "./ipc/channels";
+export * from "./ipc/schemas";
