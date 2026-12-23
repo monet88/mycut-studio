@@ -63,11 +63,11 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Run unit & integration tests
-        run: pnpm test
-
       - name: Build & stage runtime
         run: pnpm build
+
+      - name: Run unit & integration tests
+        run: pnpm test
 
       - name: Run Playwright Electron smoke
         run: pnpm test:e2e
