@@ -126,6 +126,7 @@ export async function launchIsolatedElectron(
   options: { prefix?: string; timeout?: number } = {},
 ): Promise<IsolatedElectronHandle> {
   const { tempRoot, userDataDir, env } = createIsolatedElectronEnv(options.prefix ?? "catcut-electron-test-");
+  env.CATCUT_DISABLE_DEVTOOLS = "1";
   const electronExecutable = require("electron") as string;
   const electronApp = await electron.launch({
     executablePath: electronExecutable,

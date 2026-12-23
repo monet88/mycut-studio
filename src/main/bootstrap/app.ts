@@ -276,7 +276,7 @@ export async function startCatCutMain(): Promise<void> {
 
     schedulePostLoadCleanup({ catcutRootDir: paths.catcutRootDir, userDataDir: paths.userDataDir });
     scheduleSessionStorageCleanup(session.defaultSession, 4_000);
-    if (!app.isPackaged) {
+    if (!app.isPackaged && process.env.CATCUT_DISABLE_DEVTOOLS !== "1") {
       createdWindow.webContents.openDevTools({ mode: "detach" });
     }
 
