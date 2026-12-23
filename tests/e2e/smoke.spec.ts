@@ -96,16 +96,27 @@ async function attachDiagnostics(
   const stdio = getStdioLogs();
   if (stdio) {
     await testInfo.attach("electron-stdio.log", { body: stdio, contentType: "text/plain" });
+    if (process.env.CI === "true") {
+      console.error(`[e2e-diag:stdio]\n${stdio.split(/\r?\n/).slice(-40).join("\n")}`);
+    }
   }
   if (pageErrors.length > 0) {
-    await testInfo.attach("page-errors.log", { body: pageErrors.join("\n"), contentType: "text/plain" });
+    const joinedErrors = pageErrors.join("\n");
+    await testInfo.attach("page-errors.log", { body: joinedErrors, contentType: "text/plain" });
+    if (process.env.CI === "true") {
+      console.error(`[e2e-diag:pageerror]\n${joinedErrors}`);
+    }
   }
   const mainLogPath = path.join(userDataDir, "logs", "catcut-main.log");
   if (existsSync(mainLogPath)) {
+    const mainLog = readFileSync(mainLogPath, "utf8");
     await testInfo.attach("catcut-main.log", {
-      body: readFileSync(mainLogPath, "utf8"),
+      body: mainLog,
       contentType: "text/plain",
     });
+    if (process.env.CI === "true") {
+      console.error(`[e2e-diag:main-log]\n${mainLog.split(/\r?\n/).slice(-40).join("\n")}`);
+    }
   }
 }
 

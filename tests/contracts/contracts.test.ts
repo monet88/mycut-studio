@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as allContracts from "../../src/shared/contracts";
 import {
   ALL_IPC_CHANNELS,
   ApiErrorSchema,
@@ -214,6 +215,14 @@ describe("Shared contracts: http/schemas", () => {
     expect(() => ProjectSaveRequestSchema.parse({ duration: "10s" })).toThrow();
     expect(() => ProjectSaveRequestSchema.parse({ exportOptions: { fps: "60" } })).toThrow();
     expect(() => ApiErrorSchema.parse({})).toThrow();
+  });
+
+  it("never materializes default values on any exported Patch or SaveRequest schema", () => {
+    const patchEntries = Object.entries(allContracts).filter(([name]) => /(Patch|SaveRequest)Schema$/.test(name));
+    expect(patchEntries.length).toBeGreaterThan(0);
+    for (const [name, schema] of patchEntries) {
+      expect((schema as { parse: (input: unknown) => unknown }).parse({}), name).toEqual({});
+    }
   });
 });
 
