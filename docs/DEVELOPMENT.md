@@ -150,6 +150,7 @@ pnpm run verify:packaged
 
 - `pnpm run package` (`electron-builder.yml` + `scripts/package-win.mjs`) build `release/win-unpacked/CatCut.exe` và `release/CatCut-1.0.3-win.zip` với zero `node_modules` trong `resources/app.asar`, đầy đủ `resources/{bin,server,scripts}` (bỏ qua `__pycache__`/`.pyc`), ASAR integrity resource và 7 fuse theo [ADR 0004](adr/0004-build-toolchain-workspace-packaging.md). `release/` đã gitignore.
 - `pnpm run verify:packaged` chạy nối tiếp `package`, `test:packaged` (kiểm tra fuse wire, ASAR, `extraResources`, chặn `ELECTRON_RUN_AS_NODE=1`) và `test:e2e:packaged` (Playwright smoke `CatCut.exe`).
+- Lưu ý cấu hình `electron-builder`: mục `files` dạng FileSet phải đặt `from` là thư mục kèm `filter` (ví dụ `from: src/backend`, `filter: ["server.cjs"]`); trỏ `from` thẳng vào một file đơn lẻ sẽ âm thầm làm thiếu file đó trong `app.asar`.
 
 **Rollback legacy (`catcut-portable/`):**
 
@@ -170,6 +171,7 @@ Script legacy dựng `build/app.asar` và ghi đè `catcut-portable/resources/ap
 | Thư mục anh em trong dữ liệu app bị xoá sau ~3,5 giây | Khi chạy launcher rollback legacy hoặc đặt `CATCUT_LEGACY_PURGE_SIBLINGS=1`, cleanup dọn thư mục lạ trong `<LOCALAPPDATA>/CatCut/` sau 3,5 giây | Luôn cấp `LOCALAPPDATA`/`APPDATA` tạm riêng biệt (như `pnpm dev`, `smoke.spec.ts` và `packaged-smoke.spec.ts`), không trỏ vào thư mục chứa dữ liệu thật; mặc định TS main tắt xoá thư mục anh em. |
 | Static UI test cố nạp Vite dev server và báo thiếu `vite` | `NODE_ENV !== "production"` kích hoạt `import("vite")` (`server.cjs:111342`) | Đặt `NODE_ENV=production` và `CATCUT_EMBEDDED=1` (đồng thời xoá `TEST_RUNNER`) khi chạy backend tĩnh. |
 | Renderer crash/trắng màn hình trên Windows CI không có GPU | Thiếu WebGL phần mềm trên runner | Truyền `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --disable-gpu-sandbox` khi launch Electron (đã cấu hình trong `tests/e2e/smoke.spec.ts`). |
+| E2E fail `assertNoUnexpectedExternalRequests` chỉ trên máy cá nhân dù CI xanh | Proxy lọc HTTPS / trình chặn quảng cáo desktop trên host chèn thẻ `<script>` ngoài vào HTML loopback cho `electron.exe` / `CatCut.exe` | Thêm ngoại lệ cho `electron.exe` và `CatCut.exe` trong công cụ lọc mạng cục bộ; giữ nguyên assertion E2E. |
 | Bản portable legacy crash `EXCEPTION_BREAKPOINT`, log `Integrity check failed` | Đang chạy asar dựng lại bằng executable CatCut gốc đã ghim hash | Dùng `catcut-portable\CatCut.exe` (Electron chung) hoặc `pnpm dev`; không copy đè asar lên executable gốc. |
 | Sửa `src/` nhưng hành vi không đổi | Chưa restart, sửa nhầm bản copy trong `out/runtime/`, hoặc instance cũ giữ single-instance lock | Đóng app, sửa file trong `src/` hoặc `catcut-clone/dist/`, chạy lại `pnpm dev`. |
 | Log packaged trống | Packaged chỉ ghi log khi bật debug | Chạy với `CATCUT_DEBUG_LOG=1`. |

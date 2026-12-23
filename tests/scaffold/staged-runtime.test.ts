@@ -1,8 +1,27 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { startLegacyBackend } from "../helpers/legacy-backend-harness";
+// @ts-expect-error TS7016: untyped .mjs script
+import { cleanDirResilient as cleanDirResilientUntyped } from "../../scripts/stage-runtime.mjs";
+
+const cleanDirResilient = cleanDirResilientUntyped as (
+  dirPath: string,
+  options?: {
+    fsDeps?: {
+      existsSync: (p: string) => boolean;
+      readdirSync: (p: string) => string[];
+      renameSync: (oldPath: string, newPath: string) => void;
+      rmSync: (p: string, opts?: Record<string, unknown>) => void;
+    };
+    sleepMs?: (ms: number) => void;
+    maxRenameAttempts?: number;
+    baseDelayMs?: number;
+    pid?: number;
+    now?: () => number;
+  },
+) => { renamedTo: string | null };
 
 const ROOT = path.resolve(__dirname, "../..");
 const RUNTIME_DIR = path.join(ROOT, "out", "runtime");
@@ -163,5 +182,66 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
     } finally {
       await backend.stop();
     }
+  });
+
+  it("cleans runtime dir via rename-aside fallback when Windows throws transient EPERM on rmSync", () => {
+    const parent = path.join(ROOT, "out");
+    const target = path.join(parent, "runtime");
+    const staleLeftover = ".runtime-stale-old-1";
+    const expectedStale = path.join(parent, ".runtime-stale-999-123456-1");
+    let targetPresent = true;
+    const removed: string[] = [];
+    const renamed: Array<[string, string]> = [];
+    const slept: number[] = [];
+
+    const fsDeps = {
+      existsSync: (p: string) => (p === parent ? true : p === target ? targetPresent : false),
+      readdirSync: (p: string) => (p === parent ? ["runtime", staleLeftover, "main"] : []),
+      renameSync: (oldPath: string, newPath: string) => {
+        renamed.push([oldPath, newPath]);
+        if (oldPath === target) targetPresent = false;
+      },
+      rmSync: (p: string) => {
+        removed.push(p);
+        if (p === target || p === expectedStale) {
+          const err = new Error(`EPERM: ${p}`) as NodeJS.ErrnoException;
+          err.code = "EPERM";
+          throw err;
+        }
+      },
+    };
+
+    const result = cleanDirResilient(target, {
+      fsDeps,
+      sleepMs: (ms) => slept.push(ms),
+      pid: 999,
+      now: () => 123456,
+    });
+
+    expect(result.renamedTo).toBe(expectedStale);
+    expect(targetPresent).toBe(false);
+    expect(renamed).toEqual([[target, expectedStale]]);
+    expect(removed).toContain(path.join(parent, staleLeftover));
+    expect(removed).toContain(target);
+    expect(removed).toContain(expectedStale);
+    expect(slept).toEqual([]);
+  });
+
+  it("rethrows non-transient errors from cleanDirResilient without renaming", () => {
+    const renameSync = vi.fn();
+    const target = path.join(ROOT, "out", "runtime");
+    const fsDeps = {
+      existsSync: () => true,
+      readdirSync: () => [],
+      renameSync,
+      rmSync: () => {
+        const err = new Error("EACCES") as NodeJS.ErrnoException;
+        err.code = "EACCES";
+        throw err;
+      },
+    };
+
+    expect(() => cleanDirResilient(target, { fsDeps })).toThrow("EACCES");
+    expect(renameSync).not.toHaveBeenCalled();
   });
 });

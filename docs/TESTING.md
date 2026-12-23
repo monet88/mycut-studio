@@ -47,6 +47,7 @@ pnpm run verify:packaged
 - Xoá `ELECTRON_RUN_AS_NODE`, `TEST_RUNNER` và `CATCUT_UPDATE_URL` khỏi env tiến trình con (ADR 0009 offline default); đặt `NODE_ENV=production` để backend phục vụ static UI thay vì dynamic `import("vite")`.
 - Tạo `LOCALAPPDATA` và `APPDATA` tạm riêng cho mỗi lần chạy qua `tests/helpers/electron-test-utils.ts` (`launchIsolatedElectron` cho unpackaged và `launchPackagedElectron` cho `CatCut.exe`).
 - Pre-seed `<User Data>\server_config.json` với `{"telemetryEnabled": false}`, đặt `R2_PUBLIC_DOMAIN=off`, `VOICE_PREVIEWS_CDN_URL=off`, và chặn toàn bộ request HTTP/WS ngoài loopback bằng Playwright route guard.
+- Trên máy Windows có proxy lọc HTTPS / trình chặn quảng cáo desktop, công cụ cục bộ có thể chèn script ngoài vào HTML loopback và làm `assertNoUnexpectedExternalRequests` báo lỗi giả trên `electron.exe` / `CatCut.exe`; hãy loại trừ hai executable này trong cấu hình công cụ lọc thay vì nới lỏng assertion E2E.
 - Truyền cờ WebGL phần mềm cho CI (`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --disable-gpu-sandbox`), chạy `workers: 1`, lọc cửa sổ chính theo `/^http:\/\/127\.0\.0\.1:\d+\//` để tránh chọn nhầm cửa sổ splash/DevTools detached; riêng bản unpackaged kiểm tra thêm port `9223` rảnh trước khi launch.
 - Xác nhận Dashboard render, `#app-splash` biến mất, `__CATCUT_BOOT_PREFS__`, 4 preload globals (21 members), `window.catcut.getAppInfo()`/`getAppVersion()`/`checkForUpdates()`, auth 403, tạo project ghi `project_config.json`, đóng app sạch và giải phóng port backend.
 

@@ -99,6 +99,10 @@ describe("Compiled TS main/preload surface parity", () => {
     const preloadPath = path.join(ROOT, "out", "preload", "index.js");
     const mainPath = path.join(ROOT, "out", "main", "index.js");
 
+    const preloadBundle = readFileSync(preloadPath, "utf8");
+    expect(Buffer.byteLength(preloadBundle, "utf8")).toBeLessThan(20_000);
+    expect(preloadBundle).not.toMatch(/\bZodError\b|\b_zod\b|require\(\s*["']zod(?:\/[^"']*)?["']\s*\)/);
+
     const preload = inspectCompiledPreload(preloadPath);
     expect(preload.requiredModules).toEqual(["electron"]);
     expect(preload.globals).toEqual(legacyIpcSnapshot.preload.globals);
