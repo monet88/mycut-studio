@@ -22,6 +22,11 @@ files:
       - "*.dat"
   - from: catcut-clone/dist
     to: ui
+  - from: out/renderer
+    to: ui-next
+    filter:
+      - "**/*"
+      - "!**/node_modules/**/*"
   - "!**/node_modules/**/*"
 extraResources:
   - from: native/bin

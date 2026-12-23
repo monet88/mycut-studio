@@ -16,7 +16,7 @@ export function createTempDirManager(defaultPrefix: string): {
     cleanupTempDirs(): void {
       while (tempDirs.length > 0) {
         try {
-          rmSync(tempDirs.pop()!, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+          rmSync(tempDirs.pop()!, { recursive: true, force: true, maxRetries: 15, retryDelay: 250 });
         } catch {
           // Best-effort cleanup on Windows when a child process releases handles briefly after exit.
         }

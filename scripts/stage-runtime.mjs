@@ -80,6 +80,7 @@ const REQUIRED_PATHS = [
   path.join(ROOT, "catcut-clone", "dist", "index.html"),
   path.join(ROOT, "catcut-clone", "server"),
   path.join(ROOT, "catcut-clone", "scripts"),
+  path.join(ROOT, "out", "renderer", "index.html"),
   path.join(ROOT, "out", "backend", "server.cjs"),
   path.join(ROOT, "src", "backend", "server.cjs"),
   path.join(ROOT, "extracted", "backend", "data", "voices.dat"),
@@ -134,6 +135,7 @@ export function stageRuntime({ allowMissingNative = process.argv.includes("--all
   );
 
   cpSync(path.join(ROOT, "catcut-clone", "dist"), path.join(RUNTIME, "dist"), { recursive: true });
+  cpSync(path.join(ROOT, "out", "renderer"), path.join(RUNTIME, "ui-next"), { recursive: true });
   cpSync(path.join(ROOT, "catcut-clone", "server"), path.join(RUNTIME, "server"), { recursive: true });
   cpSync(path.join(ROOT, "catcut-clone", "scripts"), path.join(RUNTIME, "scripts"), { recursive: true });
 

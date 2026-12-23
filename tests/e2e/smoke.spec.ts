@@ -7,9 +7,12 @@ import { expect, type Page, test } from "@playwright/test";
 import { PRELOAD_GLOBALS } from "../../src/shared/contracts/ipc/channels";
 import {
   assertNoUnexpectedExternalRequests,
+  assertStrictCspHeader,
   attachApi503Tracker,
+  attachContextCspViolationListener,
   attachDiagnostics,
   installExternalNetworkBlocker,
+  trackInitialRootResponses,
   trackWindowDiagnostics,
   waitForDashboardReady,
 } from "../helpers/e2e-utils";
@@ -101,17 +104,32 @@ test("CatCut TS main/preload E2E smoke: boot, preload, auth, project creation, o
   });
 
   const diagnostics = trackWindowDiagnostics(electronApp);
+  const api503Responses = attachApi503Tracker(electronApp);
+  const initialRootResponses = trackInitialRootResponses(electronApp);
   let mainWindow: Page | null = null;
   let backendPort: number | null = null;
   let closed = false;
 
   try {
     const blockedExternalRequests = await installExternalNetworkBlocker(electronApp);
-    const api503Responses = attachApi503Tracker(electronApp);
+    const cspViolations = await attachContextCspViolationListener(electronApp);
 
     mainWindow = await waitForLoopbackWindow(electronApp, 30_000);
 
     await waitForDashboardReady(mainWindow);
+    await expect(mainWindow.getByTestId("workspace-slot")).toBeVisible();
+
+    if (initialRootResponses.length > 0) {
+      expect(initialRootResponses[0]!.status).toBe(200);
+      assertStrictCspHeader(initialRootResponses[0]!.csp);
+    }
+
+    const origin = new URL(mainWindow.url()).origin;
+    const defaultRootRes = await mainWindow.goto(`${origin}/`, { waitUntil: "load" });
+    expect(defaultRootRes?.status()).toBe(200);
+    assertStrictCspHeader(defaultRootRes?.headers()["content-security-policy"]);
+    await waitForDashboardReady(mainWindow);
+    await expect(mainWindow.getByTestId("workspace-slot")).toBeVisible();
 
     const domAndBridge = await mainWindow.evaluate(
       async ({ globals, members }) => {
@@ -296,8 +314,10 @@ test("CatCut TS main/preload E2E smoke: boot, preload, auth, project creation, o
       });
     }
 
-    assertNoUnexpectedExternalRequests(blockedExternalRequests);
+    assertNoUnexpectedExternalRequests(blockedExternalRequests, { allowGoogleFonts: false });
     expect(api503Responses).toEqual([]);
+    expect(cspViolations).toEqual([]);
+    expect(diagnostics.consoleErrors).toEqual([]);
     expect(diagnostics.pageErrors).toEqual([]);
 
     // Confirm CATCUT_FORBID_LEGACY_LOAD=1 reached the utilityProcess backend and blocks Phase 5 legacy routes.

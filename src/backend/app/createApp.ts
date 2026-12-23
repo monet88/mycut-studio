@@ -9,7 +9,7 @@ import { createCatalogRouter } from "../catalog/router";
 import { createSealedCatalogLoader, type SealedCatalogLoader } from "../catalog/sealed";
 import { createDashboardReadsRouter } from "../dashboard-reads/router";
 import { createHttpAuthMiddleware, normalizeRequestPath } from "../core/http-auth";
-import { createPathResolver, type BackendPaths } from "../core/paths";
+import { createPathResolver, resolveContainedPath, type BackendPaths } from "../core/paths";
 import { createSettingsService, type SettingsService } from "../core/settings";
 import { createDebugLogRouter } from "../debug-log/router";
 import {
@@ -53,6 +53,15 @@ import {
   type LegacyBridge,
   type LegacyBridgeOptions,
 } from "./legacy-bridge";
+import {
+  buildStrictCspHeader,
+  createCspNonce,
+  createHtmlCache,
+  injectBootPrefsScript,
+  isDashboardV2Request,
+  normalizeUiRequestPath,
+  resolveUiNextDir,
+} from "./ui-serving";
 
 export interface RouteEntry {
   method: string;
@@ -373,11 +382,63 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
     next();
   });
 
-  // 5. Dynamic static UI + SPA fallback injecting fresh window.__CATCUT_BOOT_PREFS__.
+  // 5. Dual-UI static serving (/v2-assets ahead of activeDistDir) + separate mtime-aware HTML caches.
   const staticHandlers = new Map<string, express.RequestHandler>();
-  let cachedHtml: { path: string; mtimeMs: number; size: number; content: string } | null = null;
+  const v2StaticHandlers = new Map<string, express.RequestHandler>();
+  const legacyHtmlCache = createHtmlCache();
+  const uiNextHtmlCache = createHtmlCache();
+
+  app.use("/v2-assets", (req, res, next) => {
+    const finishIfMissing = (): void => {
+      if (req.method === "GET" || req.method === "HEAD") {
+        res.status(404).end();
+        return;
+      }
+      next();
+    };
+    const activeDistDir = paths.activeDistDir();
+    if (!activeDistDir) {
+      finishIfMissing();
+      return;
+    }
+    const uiNextDir = resolveUiNextDir(activeDistDir);
+    if (!uiNextDir) {
+      finishIfMissing();
+      return;
+    }
+    const v2AssetsDir = path.join(uiNextDir, "v2-assets");
+    if (!fs.existsSync(v2AssetsDir) || !resolveContainedPath(v2AssetsDir, [uiNextDir])) {
+      finishIfMissing();
+      return;
+    }
+    let handler = v2StaticHandlers.get(v2AssetsDir);
+    if (!handler) {
+      handler = express.static(v2AssetsDir, {
+        index: false,
+        maxAge: "1y",
+        immutable: true,
+        setHeaders(staticRes, filePath) {
+          if (path.basename(filePath).toLowerCase() === "boot.js") {
+            staticRes.setHeader("Cache-Control", "no-cache");
+          }
+        },
+      });
+      v2StaticHandlers.set(v2AssetsDir, handler);
+    }
+    handler(req, res, (err) => {
+      if (err) {
+        next(err);
+        return;
+      }
+      finishIfMissing();
+    });
+  });
 
   app.use((req, res, next) => {
+    if ((req.method === "GET" || req.method === "HEAD") && normalizeUiRequestPath(req.path) === "/index.html") {
+      next();
+      return;
+    }
     const activeDistDir = paths.activeDistDir();
     if (!activeDistDir) {
       next();
@@ -400,34 +461,32 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
       next();
       return;
     }
-    const indexHtmlPath = path.join(activeDistDir, "index.html");
-    try {
-      if (fs.existsSync(indexHtmlPath)) {
-        const stat = fs.statSync(indexHtmlPath);
-        if (
-          !cachedHtml ||
-          cachedHtml.path !== indexHtmlPath ||
-          cachedHtml.mtimeMs !== stat.mtimeMs ||
-          cachedHtml.size !== stat.size
-        ) {
-          cachedHtml = {
-            path: indexHtmlPath,
-            mtimeMs: stat.mtimeMs,
-            size: stat.size,
-            content: fs.readFileSync(indexHtmlPath, "utf-8"),
-          };
+
+    if (env.CATCUT_UI_DASHBOARD_V2 !== "0" && isDashboardV2Request(req)) {
+      const uiNextDir = resolveUiNextDir(activeDistDir);
+      if (uiNextDir) {
+        const uiNextIndexPath = path.join(uiNextDir, "index.html");
+        const v2Html = uiNextHtmlCache.read(uiNextIndexPath);
+        if (v2Html !== null) {
+          const nonce = createCspNonce();
+          const prefs = settings.readBootPrefs();
+          res.setHeader("Content-Security-Policy", buildStrictCspHeader(nonce));
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.setHeader("Cache-Control", "no-cache");
+          res.send(injectBootPrefsScript(v2Html, prefs, nonce));
+          return;
         }
-        const prefs = settings.readBootPrefs();
-        const script = `<script>window.__CATCUT_BOOT_PREFS__=${JSON.stringify(prefs)};</script>`;
-        res.setHeader("Content-Type", "text/html; charset=utf-8");
-        res.setHeader("Cache-Control", "no-cache");
-        res.send(cachedHtml.content.replace("</head>", `${script}</head>`));
-        return;
       }
-      cachedHtml = null;
-    } catch {
-      cachedHtml = null;
-      // Fall through to sendFile fallback matching legacy behavior.
+    }
+
+    const indexHtmlPath = path.join(activeDistDir, "index.html");
+    const legacyHtml = legacyHtmlCache.read(indexHtmlPath);
+    if (legacyHtml !== null) {
+      const prefs = settings.readBootPrefs();
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache");
+      res.send(injectBootPrefsScript(legacyHtml, prefs));
+      return;
     }
     if (fs.existsSync(indexHtmlPath)) {
       res.sendFile(indexHtmlPath);
