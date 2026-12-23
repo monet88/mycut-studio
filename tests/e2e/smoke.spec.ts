@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { type ElectronApplication, expect, test, type TestInfo } from "@playwright/test";
+import { type ElectronApplication, expect, type Page, test, type TestInfo } from "@playwright/test";
 import { PRELOAD_GLOBALS } from "../../src/shared/contracts/ipc/channels";
 import {
   PRELOAD_BRIDGE_MEMBERS,
@@ -43,6 +43,48 @@ function assertNoUnexpectedExternalRequests(blocked: BlockedExternalRequest[]): 
     (r) => !/^https?:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com)\//i.test(r.url),
   );
   expect(unexpectedExternal).toEqual([]);
+}
+
+// Wait for full load + splash dismissal so main.cjs loadURL settles before close(), avoiding ERR_FAILED modal dialogs.
+async function waitForDashboardReady(mainWindow: Page): Promise<void> {
+  await mainWindow.waitForLoadState("domcontentloaded", { timeout: 30_000 });
+  await mainWindow.waitForLoadState("load", { timeout: 45_000 });
+  await mainWindow.waitForFunction(
+    () => {
+      const g = globalThis as unknown as {
+        document?: {
+          getElementById: (id: string) => { childElementCount: number; innerText?: string } | null;
+        };
+      };
+      const root = g.document?.getElementById("root");
+      return Boolean(root && root.childElementCount > 0 && (root.innerText || "").trim().length > 0);
+    },
+    undefined,
+    { timeout: 45_000 },
+  );
+  await mainWindow.waitForFunction(
+    () => {
+      const g = globalThis as unknown as {
+        document?: { getElementById: (id: string) => unknown };
+        getComputedStyle: (el: unknown) => { display: string; opacity: string; visibility: string };
+      };
+      const splash = g.document?.getElementById("app-splash");
+      if (!splash) return true;
+      const style = g.getComputedStyle(splash);
+      return style.display === "none" || style.opacity === "0" || style.visibility === "hidden";
+    },
+    undefined,
+    { timeout: 45_000 },
+  );
+  await mainWindow.waitForLoadState("load", { timeout: 30_000 });
+  await mainWindow.waitForFunction(
+    () => {
+      const g = globalThis as unknown as { document?: { readyState?: string } };
+      return g.document?.readyState === "complete";
+    },
+    undefined,
+    { timeout: 30_000 },
+  );
 }
 
 async function attachDiagnostics(
@@ -92,42 +134,7 @@ test("CatCut Electron smoke: isolated boot, network isolation, preload, API, pro
     const mainWindow = await waitForLoopbackWindow(electronApp, 30_000);
     mainWindow.on("pageerror", (err) => pageErrors.push(err.stack || err.message));
 
-    await mainWindow.waitForLoadState("domcontentloaded", { timeout: 30_000 });
-    await mainWindow.waitForFunction(
-      () => {
-        const g = globalThis as unknown as { document?: { readyState?: string } };
-        return g.document?.readyState === "complete";
-      },
-      undefined,
-      { timeout: 30_000 },
-    );
-    await mainWindow.waitForFunction(
-      () => {
-        const g = globalThis as unknown as {
-          document?: {
-            getElementById: (id: string) => { childElementCount: number; innerText?: string } | null;
-          };
-        };
-        const root = g.document?.getElementById("root");
-        return Boolean(root && root.childElementCount > 0 && (root.innerText || "").trim().length > 0);
-      },
-      undefined,
-      { timeout: 45_000 },
-    );
-    await mainWindow.waitForFunction(
-      () => {
-        const g = globalThis as unknown as {
-          document?: { getElementById: (id: string) => unknown };
-          getComputedStyle: (el: unknown) => { display: string; opacity: string; visibility: string };
-        };
-        const splash = g.document?.getElementById("app-splash");
-        if (!splash) return true;
-        const style = g.getComputedStyle(splash);
-        return style.display === "none" || style.opacity === "0" || style.visibility === "hidden";
-      },
-      undefined,
-      { timeout: 45_000 },
-    );
+    await waitForDashboardReady(mainWindow);
 
     const domAndBridge = await mainWindow.evaluate(
       async ({ globals, members }) => {
@@ -273,16 +280,7 @@ test("CatCut scaffold root entry (out/main/index.js) boots legacy Dashboard, pre
     const blockedExternalRequests = await installExternalNetworkBlocker(electronApp);
     const mainWindow = await waitForLoopbackWindow(electronApp, 25_000);
     mainWindow.on("pageerror", (err) => pageErrors.push(err.stack || err.message));
-    await mainWindow.waitForLoadState("domcontentloaded", { timeout: 30_000 });
-    await mainWindow.waitForFunction(
-      () => {
-        const doc = (globalThis as unknown as { document?: { getElementById: (id: string) => { childElementCount: number } | null } }).document;
-        const root = doc?.getElementById("root");
-        return Boolean(root && root.childElementCount > 0);
-      },
-      undefined,
-      { timeout: 45_000 },
-    );
+    await waitForDashboardReady(mainWindow);
 
     const surface = await mainWindow.evaluate(
       async ({ globals, members }) => {
