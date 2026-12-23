@@ -253,6 +253,12 @@ export class JobRegistry<TProgress extends { updatedAt: number }, TJobState = un
     this.progress.delete(id);
   }
 
+  clearCancelled(ids: string[]): void {
+    for (const id of ids) {
+      if (id) this.cancelledTombstones.delete(id);
+    }
+  }
+
   cancel(ids: string[]): number {
     const seen = new Set<RegisteredJob<TJobState>>();
     const cancelledAt = this.now();

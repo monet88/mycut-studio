@@ -2,6 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import express, { type ErrorRequestHandler, type Express } from "express";
+import { createR2CatalogService, type R2CatalogService } from "../catalog/r2";
+import { createCatalogRouter } from "../catalog/router";
+import { createSealedCatalogLoader, type SealedCatalogLoader } from "../catalog/sealed";
 import { createHttpAuthMiddleware, normalizeRequestPath } from "../core/http-auth";
 import { createPathResolver, type BackendPaths } from "../core/paths";
 import { createSettingsService, type SettingsService } from "../core/settings";
@@ -14,6 +17,13 @@ import { createExportCleanupRouter } from "../export/cleanup-router";
 import { createExportJobManager, type ExportJobManager } from "../export/jobs";
 import { createExportProgressRouter } from "../export/progress-router";
 import { createExportReportStore, type ExportReportStore } from "../export/runner";
+import { createDirectLinkRegistry, type DirectLinkRegistry } from "../media/direct-links";
+import { createMediaProbeService, type MediaProbeService } from "../media/ffprobe";
+import { createProxyJobQueue, type ProxyJobQueue } from "../media/proxy";
+import { createMediaRouter } from "../media/router";
+import { createMediaStaticRouter } from "../media/static-routes";
+import { createElectronShellAdapter, type ShellAdapter } from "../platform/adapters";
+import { createRuntimeService, type RuntimeService } from "../platform/runtime";
 import {
   createLegacyBridge,
   isLegacyRoutePath,
@@ -36,6 +46,14 @@ export interface CreateAppDeps extends LegacyBridgeOptions {
   exportJobs?: ExportJobManager;
   exportReports?: ExportReportStore;
   parentPort?: ParentPortLike | null;
+  runtime?: RuntimeService;
+  shellAdapter?: ShellAdapter;
+  mediaProbe?: MediaProbeService;
+  directLinks?: DirectLinkRegistry;
+  proxyQueue?: ProxyJobQueue;
+  sealedCatalog?: SealedCatalogLoader;
+  r2Catalog?: R2CatalogService;
+  fetch?: typeof globalThis.fetch;
 }
 
 export interface AppInstance {
@@ -43,6 +61,7 @@ export interface AppInstance {
   dispose: () => void;
   isLegacyLoaded: () => boolean;
   approveExportDir: (dir: string) => void;
+  directLinks: DirectLinkRegistry;
   getRegisteredRoutes: (opts?: { loadLegacy?: boolean }) => RouteEntry[];
 }
 
@@ -132,6 +151,23 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
   }
   const exportJobs = deps.exportJobs ?? createExportJobManager({ paths });
   const exportReports = deps.exportReports ?? createExportReportStore();
+  const runtime =
+    deps.runtime ??
+    createRuntimeService({
+      paths,
+      env: deps.env,
+      getConfiguredDeviceFromSettings: () =>
+        (settings.read().ttsSettings as { processingDevice?: string } | undefined)?.processingDevice,
+    });
+  const shellAdapter = deps.shellAdapter ?? createElectronShellAdapter();
+  const mediaProbe = deps.mediaProbe ?? createMediaProbeService({ runtime });
+  const directLinks = deps.directLinks ?? createDirectLinkRegistry({ paths });
+  if (!deps.directLinks) {
+    directLinks.rebuildFromDisk();
+  }
+  const proxyQueue = deps.proxyQueue ?? createProxyJobQueue({ settings, runtime, probe: mediaProbe, env: deps.env });
+  const sealedCatalog = deps.sealedCatalog ?? createSealedCatalogLoader({ paths });
+  const r2Catalog = deps.r2Catalog ?? createR2CatalogService({ paths, env: deps.env, fetch: deps.fetch });
 
   const legacyBridge =
     deps.legacyBridge ??
@@ -175,6 +211,9 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
     }),
   );
   app.use(createExportCleanupRouter({ paths }));
+  app.use(createMediaStaticRouter({ paths, r2Catalog }));
+  app.use(createMediaRouter({ paths, settings, directLinks, approvedExportDirs, proxyQueue, shellAdapter }));
+  app.use(createCatalogRouter({ settings, sealedCatalog, r2Catalog, fetch: deps.fetch }));
 
   // 4. Lazy legacy fallback for unextracted Phase 5 API & asset routes.
   app.use((req, res, next) => {
@@ -289,12 +328,16 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
   return {
     app,
     dispose: () => {
+      proxyQueue.dispose();
+      r2Catalog.dispose();
+      directLinks.clear();
       approvedExportDirs.dispose();
       exportJobs.dispose();
       legacyBridge.dispose();
     },
     isLegacyLoaded: () => legacyBridge.isLegacyLoaded(),
     approveExportDir: (dir: string) => approvedExportDirs.approve(dir),
+    directLinks,
     getRegisteredRoutes(opts?: { loadLegacy?: boolean }): RouteEntry[] {
       const tsStack = (app as unknown as { _router?: { stack?: ExpressLayerLike[] } })._router?.stack ?? [];
       const tsRoutes = collectExpressRoutes(tsStack);

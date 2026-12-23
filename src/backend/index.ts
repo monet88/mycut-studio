@@ -70,6 +70,64 @@ export {
   type RegisteredJob,
 } from "./jobs/registry";
 export {
+  createR2CatalogService,
+  DEFAULT_MODELS_CATALOG,
+  type CatalogResult,
+  type CatalogSource,
+  type PrefetchResult,
+  type R2CatalogService,
+  type R2CatalogServiceOptions,
+  type R2Status,
+} from "./catalog/r2";
+export { createCatalogRouter, type CatalogRouterDeps } from "./catalog/router";
+export {
+  createSealedCatalogLoader,
+  decryptSealedCatalog,
+  normalizePreviewCategory,
+  normalizePreviewLanguage,
+  selectPreviewScript,
+  type PreviewScriptPools,
+  type PreviewScriptRequest,
+  type SealedCatalogLoader,
+  type SealedCatalogLoaderOptions,
+  type SealedVoiceEntry,
+} from "./catalog/sealed";
+export { createDirectLinkRegistry, type DirectLinkRegistry, type DirectLinkRegistryOptions } from "./media/direct-links";
+export {
+  createMediaProbeService,
+  getColorFlags,
+  parseFfprobeAudioJson,
+  parseFfprobeVideoJson,
+  type AudioProbeMetadata,
+  type MediaProbeService,
+  type MediaProbeServiceOptions,
+  type VideoProbeMetadata,
+  type VideoTimingMetadata,
+} from "./media/ffprobe";
+export {
+  buildProxyFfmpegArgs,
+  createProxyJobQueue,
+  getProxyPreset,
+  isLegacyContainerFormat,
+  type ProxyEncodeContext,
+  type ProxyEncodeResult,
+  type ProxyJobProgress,
+  type ProxyJobQueue,
+  type ProxyJobQueueOptions,
+  type ProxyPreset,
+  type ProxyTask,
+} from "./media/proxy";
+export { createMediaRouter, getMediaAllowedRoots, type MediaRouterDeps } from "./media/router";
+export { createMediaStaticRouter, type MediaStaticRouterDeps } from "./media/static-routes";
+export {
+  buildMediaStreamUrl,
+  parseMediaStreamPath,
+  resolveExistingProjectDir,
+  resolveMediaFilePath,
+  type MediaAssetLike,
+  type ResolveMediaOptions,
+} from "./media/url";
+export {
   createElectronShellAdapter,
   createSecretStore,
   type ElectronShellLike,

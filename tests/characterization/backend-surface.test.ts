@@ -511,7 +511,7 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
     const srvTokenless = await listenEphemeral(appTokenless.app);
     try {
       expect(await (await fetch(`${srvOther.baseUrl}/api/auth/callback`)).json()).toEqual({ seen: null });
-      expect(await (await fetch(`${srvOther.baseUrl}/test_dialogues/sample.txt`)).json()).toEqual({ seen: null });
+      expect((await fetch(`${srvOther.baseUrl}/test_dialogues/sample.txt`)).status).toBe(404);
       expect(
         await (
           await fetch(`${srvOther.baseUrl}/api/echo-token`, {
@@ -523,7 +523,8 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       // Tokenless instance sharing cached legacy module must NOT inject "legacy-secret".
       expect(await (await fetch(`${srvTokenless.baseUrl}/api/echo-token`)).json()).toEqual({ seen: null });
 
-      // Async handler calling next() must restore original caller header before downstream middleware.
+      // Async handler calling next() must restore original caller header before downstream middleware,
+      // and legacyBridge itself must not swap token on unprotected /test_dialogues/ paths.
       const asyncCallerBridge = createLegacyBridge({
         sessionToken: "caller-own-token",
         legacyPath: stubAuthPath,
@@ -537,6 +538,7 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       });
       const srvAsync = await listenEphemeral(asyncTestApp);
       try {
+        expect(await (await fetch(`${srvAsync.baseUrl}/test_dialogues/sample.txt`)).json()).toEqual({ seen: null });
         const res = await fetch(`${srvAsync.baseUrl}/api/unmatched-after-async`, {
           headers: { "x-catcut-session": "caller-own-token" },
         });
