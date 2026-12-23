@@ -1,12 +1,22 @@
 # Native runtime: FFmpeg, Python `.pyd`, model AI
 
-Tài liệu cho phần binary không có mã nguồn gốc trong repo. Các thành phần này được tái sử dụng nguyên trạng từ bản cài CatCut 1.0.3; không được dịch ngược về Python/C.
+Tài liệu cho phần binary không có mã nguồn gốc trong repo. Các thành phần này được tái sử dụng nguyên trạng từ bản cài CatCut 1.0.3 (xem [ADR 0006](adr/0006-native-prebuilt-and-model-manifest.md) và [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)); không được dịch ngược về Python/C.
+
+## 0. Bootstrap bằng `native-assets.manifest.json` và `pnpm native:fetch`
+
+Toàn bộ binary/model ngoài git được ghim phiên bản, kích thước, SHA-256 và thông tin bản quyền trong `native-assets.manifest.json` (schema `1`, profile `catcut-1.0.3-win64`).
+
+- **Lệnh bootstrap mặc định:** `corepack pnpm native:fetch` (`scripts/native-fetch.mjs`) chỉ tải các asset `required: true` (hiện tại là nhóm `ffmpeg` từ release private `monet88/catcut@native-assets-v1`, giải nén vào `native/bin/`).
+- **Xác thực release private:** yêu cầu `gh auth login` hoặc biến `GH_TOKEN`/`GITHUB_TOKEN` có quyền `contents: read`.
+- **Nhóm tùy chọn (`required: false`):** `python-runtime`, `vieneu`, `audio8`, `whisper`, `stt-runtime`, `yt-dlp`. Chỉ tải khi truyền `--group <tên,...>` (ví dụ `corepack pnpm native:fetch -- --group python-runtime,whisper`); mặc định không tải trong `pnpm install`, `pnpm test` hay CI.
+- **Cache & chế độ:** cache tải về lưu ở `.cache/native-assets` (có thể đổi bằng `CATCUT_NATIVE_CACHE` hoặc `--cache-dir`). Hỗ trợ `--offline` (dùng cache đã xác minh) và `--verify-only` (kiểm tra file đích tại `native/`).
+- **Staging:** `scripts/stage-runtime.mjs` (chạy trong `pnpm build` / `pnpm dev`) copy `native/bin/` sang `out/runtime/bin/`, yêu cầu đủ 10 file FFmpeg/DLL/license trừ khi truyền `--allow-missing-native`.
 
 ## 1. Thành phần đang có
 
 | Thành phần | Vị trí | Ghi chú |
 | --- | --- | --- |
-| FFmpeg/ffprobe | `catcut-clone/bin/ffmpeg.exe`, `ffprobe.exe` | Kèm `avcodec-62.dll`, `avformat-62.dll`, `avfilter-11.dll`, `avutil-60.dll`, `swscale-9.dll`, `swresample-6.dll`. Khoảng 89,5 MB, **không track trong git**. |
+| FFmpeg/ffprobe | `native/bin/ffmpeg.exe`, `ffprobe.exe` (stage vào `out/runtime/bin/`) | Kèm `avcodec-62.dll`, `avdevice-62.dll`, `avfilter-11.dll`, `avformat-62.dll`, `avutil-60.dll`, `swscale-9.dll`, `swresample-6.dll`, `FFMPEG-LICENSE.txt`. `GPL-3.0-only`, private-only, **không track trong git**. |
 | Wrapper Python | `catcut-clone/server/utils/*.py`, `catcut-clone/scripts/render_overlay_clip.py` | Mỏng, chỉ import module `.pyd` cùng thư mục rồi gọi `main()`. Khoảng 4,3 MB `.pyd` đã track trong git. |
 | Package compiled | `catcut-clone/server/packages/audio8`, `vieneu`, `vieneu_utils` | `.pyd` CPython 3.12 Windows x64; vài file `.py` chỉ là `__init__.py` export/lazy-import. |
 | Model/runtime tải về | `<userData>/models`, `<userData>/runtime/python`, `<userData>/bin/yt-dlp.exe` | Tải theo nhu cầu; không commit. `<userData>` mặc định `%LOCALAPPDATA%\CatCut\User Data`, launcher cô lập vào `.data\...`. |
