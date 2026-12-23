@@ -1,57 +1,42 @@
-export interface CatCutAppInfo {
-  name: string;
-  version: string;
-  port: number;
-  userData: string;
-  resourcesDir: string;
-  isPackaged: boolean;
-  platform: string;
-}
+import type {
+  AppCacheInfo,
+  AppInfo,
+  AppVersion,
+  ClearAppCacheResult,
+  HotUpdateResult,
+  OpenFilesFilter,
+  OpenFilesOptions,
+  OpenFolderOptions,
+  UpdateCheckResult,
+  UpdateProgressEvent,
+} from "../shared/contracts/ipc/schemas";
 
-export interface OpenFileDialogFilter {
-  name: string;
-  extensions: string[];
-}
-
-export interface OpenFileDialogOptions {
-  title?: string;
-  multi?: boolean;
-  filters?: OpenFileDialogFilter[];
-}
-
-export interface OpenFolderDialogOptions {
-  title?: string;
-  defaultPath?: string;
-}
-
-export interface UpdateCheckResult {
-  hasUpdate: boolean;
-  currentVersion: string;
-  requiresFullInstaller: boolean;
-  manifest: Record<string, unknown> | null;
-}
-
-export interface UpdateProgressEvent {
-  status: string;
-  percent: number;
-  downloadedBytes?: number;
-  totalBytes?: number;
-  message?: string;
-}
+export type {
+  AppCacheInfo,
+  AppInfo,
+  AppVersion,
+  ClearAppCacheResult,
+  HotUpdateResult,
+  OpenFilesFilter,
+  OpenFilesOptions,
+  OpenFolderOptions,
+  UpdateCheckResult,
+  UpdateProgressEvent,
+};
 
 export interface CatCutBridge {
   readonly isElectron: true;
   getPathForFile(file: File): string;
-  getAppInfo(): Promise<CatCutAppInfo>;
-  openFileDialog(options?: OpenFileDialogOptions): Promise<string[]>;
-  openFolderDialog(options?: OpenFolderDialogOptions): Promise<string | null>;
+  getAppInfo(): Promise<AppInfo>;
+  openFileDialog(options?: OpenFilesOptions): Promise<string[]>;
+  openFolderDialog(options?: OpenFolderOptions): Promise<string | null>;
   showItemInFolder(targetPath: string): Promise<void>;
   openExternal(url: string): Promise<boolean>;
-  clearAppCache(): Promise<{ success: boolean }>;
-  getAppCacheInfo(): Promise<{ bytes: number; formattedSize: string }>;
-  getAppVersion(): Promise<{ currentVersion: string; factoryVersion: string }>;
+  clearAppCache(): Promise<ClearAppCacheResult>;
+  getAppCacheInfo(): Promise<AppCacheInfo>;
+  getAppVersion(): Promise<AppVersion>;
   checkForUpdates(): Promise<UpdateCheckResult>;
-  startHotUpdate(): Promise<{ success: boolean; error?: string }>;
+  startHotUpdate(): Promise<HotUpdateResult>;
   relaunchApp(): Promise<void>;
   markBootVerified(): void;
   notifyUiReady(): void;

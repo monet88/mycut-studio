@@ -307,6 +307,16 @@ async function verifyInstalledAsset(asset, destRoot) {
     return;
   }
   const targetDir = path.join(destRoot, asset.extractTo);
+  if (!existsSync(targetDir) || !statSync(targetDir).isDirectory()) {
+    throw new Error(
+      `Asset '${asset.id}' directory missing at ${targetDir}. Run 'pnpm native:fetch --group ${asset.group}' first.`,
+    );
+  }
+  if (!Array.isArray(asset.files) && !Array.isArray(asset.requiredPaths) && readdirSync(targetDir).length === 0) {
+    throw new Error(
+      `Asset '${asset.id}' directory is empty at ${targetDir}. Run 'pnpm native:fetch --group ${asset.group}' first.`,
+    );
+  }
   if (Array.isArray(asset.files)) {
     for (const fileSpec of asset.files) {
       const check = await verifyFile(path.join(targetDir, fileSpec.name), fileSpec.size, fileSpec.sha256);

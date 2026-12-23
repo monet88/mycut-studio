@@ -44,7 +44,7 @@ export function stageRuntime({ allowMissingNative = process.argv.includes("--all
     );
   }
 
-  rmSync(RUNTIME, { recursive: true, force: true });
+  rmSync(RUNTIME, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   mkdirSync(path.join(RUNTIME, "dist-electron"), { recursive: true });
   mkdirSync(path.join(RUNTIME, "dist-server", "data"), { recursive: true });
   mkdirSync(path.join(RUNTIME, "server", "data"), { recursive: true });

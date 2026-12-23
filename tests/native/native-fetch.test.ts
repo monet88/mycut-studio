@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -497,5 +497,51 @@ describe("native-assets.manifest.json & scripts/native-fetch.mjs", () => {
     expect(authed.status).toBe(0);
     expect(cdnSawAuth).toBe(false);
     expect(readFileSync(path.join(destRoot, "native", "bin", "ffmpeg.exe"))).toEqual(fileA);
+  });
+
+  it("fails --verify-only when a zip asset without files[] (like audio8) is missing or empty, and passes when populated", async () => {
+    const tmp = makeTempDir();
+    const cacheDir = path.join(tmp, "cache");
+    const destRoot = path.join(tmp, "dest");
+
+    const missingRes = await runNativeFetch([
+      "--group",
+      "audio8",
+      "--verify-only",
+      "--cache-dir",
+      cacheDir,
+      "--dest-root",
+      destRoot,
+    ]);
+    expect(missingRes.status).not.toBe(0);
+    expect(missingRes.stderr).toContain("audio8");
+    expect(missingRes.stderr).toContain("missing");
+
+    const audio8Dir = path.join(destRoot, "native", "models", "audio8-tts-0.6b-int4");
+    mkdirSync(audio8Dir, { recursive: true });
+    const emptyRes = await runNativeFetch([
+      "--group",
+      "audio8",
+      "--verify-only",
+      "--cache-dir",
+      cacheDir,
+      "--dest-root",
+      destRoot,
+    ]);
+    expect(emptyRes.status).not.toBe(0);
+    expect(emptyRes.stderr).toContain("empty");
+
+    writeFileSync(path.join(audio8Dir, "model.bin"), "ok");
+    const okRes = await runNativeFetch([
+      "--group",
+      "audio8",
+      "--verify-only",
+      "--cache-dir",
+      cacheDir,
+      "--dest-root",
+      destRoot,
+    ]);
+    expect(okRes.status).toBe(0);
+    expect(okRes.stdout).toContain("verified audio8");
   });
 });
