@@ -305,8 +305,20 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
       const msg = err instanceof Error ? err.message : String(err);
       throw new Error(`[phase=${phase}] ${msg}`);
     } finally {
+      const pid = electronApp.process()?.pid;
       await Promise.race([electronApp.close().catch(() => {}), new Promise((r) => setTimeout(r, 10_000))]);
-      rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      if (pid) {
+        try {
+          process.kill(pid);
+        } catch {
+          // already exited
+        }
+      }
+      try {
+        rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      } catch {
+        // best-effort temp cleanup on Windows
+      }
     }
   }, 90_000);
 });
