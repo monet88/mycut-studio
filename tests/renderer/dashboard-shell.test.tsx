@@ -9,6 +9,7 @@ import { AppShell } from "../../src/renderer/src/components/AppShell";
 import {
   isSafeAuthUrl,
   isSafeExternalUrl,
+  isSafeHttpsUrl,
   isSafeLocalImageUrl,
   isSafeProjectThumbnailUrl,
   openSafeExternal,
@@ -209,6 +210,10 @@ describe("Dashboard shell (Phase 3.3)", () => {
 
     expect(isSafeExternalUrl("https://example.com/docs")).toBe(true);
     expect(isSafeExternalUrl("http://127.0.0.1:6500/auth")).toBe(true);
+    expect(isSafeHttpsUrl("https://example.com/avatar.png")).toBe(true);
+    expect(isSafeHttpsUrl("http://example.com/avatar.png")).toBe(false);
+    expect(isSafeHttpsUrl("http://127.0.0.1:6500/avatar.png")).toBe(false);
+    expect(isSafeHttpsUrl("javascript:alert(1)")).toBe(false);
     expect(isSafeExternalUrl("javascript:alert(1)")).toBe(false);
     expect(isSafeExternalUrl("data:text/html,hi")).toBe(false);
     expect(isSafeExternalUrl("file:///C:/Windows/win.ini")).toBe(false);
@@ -845,6 +850,7 @@ describe("Dashboard shell (Phase 3.3)", () => {
       { source: "fallback", imageUrl: "https://cdn.example.com/p.png", expectImg: false },
       { source: "r2", imageUrl: "//evil.com/p.png", expectImg: false },
       { source: "r2", imageUrl: "/\\evil.com/p.png", expectImg: false },
+      { source: "r2", imageUrl: "http://cdn.example.com/p.png", expectImg: false },
       { source: "fallback", imageUrl: "/promo/local.png", expectImg: true },
       { source: "r2", imageUrl: "https://cdn.example.com/p.png", expectImg: true },
     ];
@@ -870,6 +876,33 @@ describe("Dashboard shell (Phase 3.3)", () => {
       expect(Boolean(img)).toBe(testCase.expectImg);
       if (img) {
         expect(img.getAttribute("referrerpolicy")).toBe("no-referrer");
+      }
+    }
+
+    for (const avatarCase of [
+      { avatarUrl: "http://cdn.example.com/a.png", expectImg: false },
+      { avatarUrl: "https://cdn.example.com/a.png", expectImg: true },
+    ]) {
+      await act(async () => {
+        settingsAuthStore.dispatch({
+          type: "set_auth_session",
+          configured: true,
+          authenticated: true,
+          user: {
+            id: "u1",
+            email: "alice@example.com",
+            fullName: "Alice",
+            provider: "google",
+            avatarUrl: avatarCase.avatarUrl,
+            lastSignInAt: "2026-12-23T00:00:00.000Z",
+          },
+        });
+        root!.render(<AppShell key={avatarCase.avatarUrl} api={createMockApi()} onNavigateLegacy={vi.fn()} />);
+      });
+      const avatar = container.querySelector<HTMLImageElement>("img.dash-avatar");
+      expect(Boolean(avatar)).toBe(avatarCase.expectImg);
+      if (avatar) {
+        expect(avatar.getAttribute("referrerpolicy")).toBe("no-referrer");
       }
     }
   });

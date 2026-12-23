@@ -43,6 +43,11 @@ export function ModalDialog({
       previousFocusRef.current = null;
       if (prev && prev.isConnected) {
         prev.focus();
+      } else {
+        (
+          document.querySelector<HTMLElement>('[data-testid="projects-empty-create"]') ??
+          document.querySelector<HTMLElement>('[data-testid="projects-search"]')
+        )?.focus();
       }
     };
   }, []);

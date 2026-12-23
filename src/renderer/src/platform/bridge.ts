@@ -35,6 +35,11 @@ export function isSafeExternalUrl(raw: unknown): raw is string {
   return parseSafeHttpUrl(raw) !== null;
 }
 
+export function isSafeHttpsUrl(raw: unknown): raw is string {
+  const parsed = parseSafeHttpUrl(raw);
+  return parsed !== null && parsed.protocol === "https:";
+}
+
 export function isSafeAuthUrl(raw: unknown): raw is string {
   const parsed = parseSafeHttpUrl(raw);
   if (!parsed) return false;

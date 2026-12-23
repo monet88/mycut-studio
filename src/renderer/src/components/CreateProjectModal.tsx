@@ -80,17 +80,15 @@ export function CreateProjectModal({
     event.preventDefault();
     if (submittingRef.current) return;
     const trimmed = projectName.trim();
-    if (!trimmed) {
-      setError(t("modal.projectNameRequired", undefined, localeRef.current));
-      return;
-    }
+    const finalName =
+      trimmed || generateDefaultProjectName(projectsStore.getState().projects.map((p) => p.name));
 
     submittingRef.current = true;
     setSubmitting(true);
     setError(null);
     let navigated = false;
     try {
-      const res = await api.createProject({ name: trimmed });
+      const res = await api.createProject({ name: finalName });
       projectsStore.dispatch({ type: "upsert_project", project: res.project });
       if (mountedRef.current) {
         onNavigateProject(res.project.id);

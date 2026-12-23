@@ -22,12 +22,13 @@ function collectTsxFiles(dir: string, results: string[] = []): string[] {
 }
 
 describe("AST hard-coded UI string guard", () => {
-  it("flags hard-coded JSX text and static title/placeholder/aria-label attributes", () => {
+  it("flags hard-coded JSX text and static title/placeholder/aria-label/alt/aria-description attributes", () => {
     const sample = `
       export function Demo() {
         return (
-          <div className="box" data-testid="demo-box" id="main" role="region">
+          <div className="box" data-testid="demo-box" id="main" role="region" aria-description="Extra hint">
             <button aria-label="Close modal" title={"Save changes"}>Save</button>
+            <img alt="User avatar" />
             <input placeholder={\`Search projects...\`} />
             <span>Dự án mới</span>
             <p title={("Rename" as const)}>{"..."}</p>
@@ -36,13 +37,15 @@ describe("AST hard-coded UI string guard", () => {
       }
     `;
     const violations = findHardcodedUiStrings("src/renderer/src/Demo.tsx", sample);
-    expect(violations).toHaveLength(6);
+    expect(violations).toHaveLength(8);
     expect(violations.some((v) => v.includes("Close modal"))).toBe(true);
     expect(violations.some((v) => v.includes("Save changes"))).toBe(true);
     expect(violations.some((v) => v.includes("Save"))).toBe(true);
     expect(violations.some((v) => v.includes("Search projects..."))).toBe(true);
     expect(violations.some((v) => v.includes("Dự án mới"))).toBe(true);
     expect(violations.some((v) => v.includes("Rename"))).toBe(true);
+    expect(violations.some((v) => v.includes('attribute alt: "User avatar"'))).toBe(true);
+    expect(violations.some((v) => v.includes('attribute aria-description: "Extra hint"'))).toBe(true);
   });
 
   it("flags hard-coded strings inside JSX child expressions and conditional/binary branches", () => {

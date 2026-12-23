@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import type { R2PromoResponse } from "../../../shared/contracts/http/schemas";
 import { t, type Locale } from "../i18n";
-import { isSafeExternalUrl, isSafeLocalImageUrl, openSafeExternal } from "../platform/bridge";
+import {
+  isSafeExternalUrl,
+  isSafeHttpsUrl,
+  isSafeLocalImageUrl,
+  openSafeExternal,
+} from "../platform/bridge";
 import { settingsAuthStore } from "../state/settings";
 import { uiStore } from "../state/ui";
 import {
@@ -115,7 +120,7 @@ export function Sidebar({ api, locale, onNavigateLegacy }: SidebarProps) {
     authStatus === "signed_in" &&
     Boolean(authUser?.avatarUrl) &&
     !avatarFailed &&
-    isSafeExternalUrl(authUser?.avatarUrl);
+    isSafeHttpsUrl(authUser?.avatarUrl);
   const avatarInitial = authUser?.fullName?.trim().charAt(0).toUpperCase() ?? "";
 
   const promoImageUrl = promo?.imageUrl?.trim() ?? "";
@@ -123,7 +128,7 @@ export function Sidebar({ api, locale, onNavigateLegacy }: SidebarProps) {
   const canRenderPromoImage =
     Boolean(promoImageUrl) &&
     (isSafeLocalImageUrl(promoImageUrl) ||
-      (promo?.source === "r2" && isSafeExternalUrl(promoImageUrl)));
+      (promo?.source === "r2" && isSafeHttpsUrl(promoImageUrl)));
 
   return (
     <aside className="dash-sidebar" aria-label={t("sidebar.navigationAria", undefined, locale)}>

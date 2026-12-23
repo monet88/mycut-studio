@@ -13,7 +13,20 @@
     }, SPLASH_FADE_MS);
   }, SPLASH_SAFETY_TIMEOUT_MS);
 
-  var pathname = location.pathname.replace(/\/+/g, "/").toLowerCase();
+  var decodedPath;
+  try {
+    decodedPath = decodeURIComponent(location.pathname || "");
+  } catch {
+    return;
+  }
+  if (decodedPath.indexOf("\0") !== -1) return;
+  var pathname = decodedPath.replace(/\/+/g, "/").toLowerCase();
+  var lastSlash = pathname.lastIndexOf("/");
+  if (lastSlash !== -1) {
+    var tail = pathname.slice(lastSlash + 1);
+    var strippedTail = tail === "." || tail === ".." ? tail : tail.replace(/[. ]+$/, "");
+    pathname = pathname.slice(0, lastSlash + 1) + strippedTail;
+  }
   if (
     (pathname === "/" || pathname === "/index.html") &&
     !new URLSearchParams(location.search).getAll("legacy").includes("1")

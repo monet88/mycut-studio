@@ -99,23 +99,9 @@ export function AuthModal({ api, locale, isTopmost = true, onClose }: AuthModalP
       sessionController.abort();
       startAbortRef.current?.abort();
       startAbortRef.current = null;
-      if (pollTimerRef.current !== null) {
-        window.clearTimeout(pollTimerRef.current);
-        pollTimerRef.current = null;
-      }
-      if (pollDeadlineTimerRef.current !== null) {
-        window.clearTimeout(pollDeadlineTimerRef.current);
-        pollDeadlineTimerRef.current = null;
-      }
-      if (pollAbortRef.current) {
-        pollAbortRef.current.abort();
-        pollAbortRef.current = null;
-      }
-      if (settingsAuthStore.getState().authStatus === "polling") {
-        settingsAuthStore.dispatch({ type: "set_auth_status", status: "signed_out" });
-      }
+      stopPolling();
     };
-  }, [api]);
+  }, [api, stopPolling]);
 
   const scheduleNextPoll = useCallback(
     (deadlineMs: number) => {

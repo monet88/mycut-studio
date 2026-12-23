@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import type express from "express";
@@ -15,14 +14,9 @@ import {
 } from "../../src/backend/app/ui-serving";
 import type { ContainFsLike } from "../../src/backend/core/paths";
 import type { BootPrefs } from "../../src/shared/contracts";
+import { createTempDirManager } from "../helpers/temp-dir";
 
-const tempDirs: string[] = [];
-
-function makeTempDir(prefix: string): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
-  tempDirs.push(dir);
-  return dir;
-}
+const { makeTempDir, cleanupTempDirs } = createTempDirManager("catcut-dual-ui-");
 
 function writeFile(filePath: string, content: string): void {
   mkdirSync(path.dirname(filePath), { recursive: true });
@@ -108,9 +102,7 @@ async function rawGet(
 }
 
 afterEach(() => {
-  while (tempDirs.length > 0) {
-    rmSync(tempDirs.pop()!, { recursive: true, force: true });
-  }
+  cleanupTempDirs();
 });
 
 describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3)", () => {
@@ -536,12 +528,17 @@ describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3)", () =
       ["/", ""],
       ["//index.html", ""],
       ["/INDEX.HTML", "?foo=1"],
+      ["/index.html.", ""],
+      ["/index.html ", ""],
+      ["/%69ndex.html", ""],
     ] as const) {
       expect(runBoot(p, s).fetchCalls.length, `${p}${s}`).toBe(1);
     }
     for (const [p, s] of [
       ["/", "?legacy=1"],
       ["/index.html", "?legacy=0&legacy=1"],
+      ["/%E0%A4%A", ""],
+      ["/index.html%00", ""],
       ["/project/cc_123", ""],
       ["/trdemo", ""],
       ["/other", ""],

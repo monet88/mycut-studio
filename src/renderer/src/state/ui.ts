@@ -32,8 +32,14 @@ export function createInitialUiState(): UiState {
 
 export function modalStackReducer(state: UiState, action: UiAction): UiState {
   switch (action.type) {
-    case "push":
-      return { modals: [...state.modals, action.modal] };
+    case "push": {
+      const existingIdx = state.modals.findIndex((modal) => modal.type === action.modal.type);
+      if (existingIdx === -1) {
+        return { modals: [...state.modals, action.modal] };
+      }
+      const rest = state.modals.filter((_, idx) => idx !== existingIdx);
+      return { modals: [...rest, action.modal] };
+    }
     case "pop":
       return state.modals.length === 0 ? state : { modals: state.modals.slice(0, -1) };
     case "replace":

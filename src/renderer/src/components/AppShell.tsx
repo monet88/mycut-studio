@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import { apiClient, type ApiClient } from "../api/client";
 import { navigateToLegacyDashboard } from "../platform/bridge";
 import { dismissAppSplash } from "../splash";
@@ -105,9 +105,7 @@ export function AppShell({
         default:
           // Project/settings modal slots are provided by Phase 3.4 (#43) via renderModal.
           return renderModal ? (
-            <div key={key} hidden={!isTopmost}>
-              {renderModal(modal, onClose, isTopmost)}
-            </div>
+            <Fragment key={key}>{renderModal(modal, onClose, isTopmost)}</Fragment>
           ) : null;
       }
     });

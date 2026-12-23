@@ -212,6 +212,12 @@ describe("Modal stack reducer and settings/auth reducer", () => {
     ui = modalStackReducer(ui, { type: "pop" });
     expect(ui.modals).toEqual([legalModal]);
 
+    // Pushing an existing modal type deduplicates and promotes the latest descriptor to top
+    const termsModal: ModalDescriptor = { type: "legal", tab: "terms" };
+    ui = modalStackReducer(ui, { type: "push", modal: createModal });
+    ui = modalStackReducer(ui, { type: "push", modal: termsModal });
+    expect(ui.modals).toEqual([createModal, termsModal]);
+
     ui = modalStackReducer(ui, { type: "clear" });
     expect(ui.modals).toEqual([]);
   });

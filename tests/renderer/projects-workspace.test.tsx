@@ -655,7 +655,10 @@ describe("Projects workspace (Phase 3.4)", () => {
       "Disk full",
     );
 
-    // Second submit succeeds -> upserts, closes, navigates
+    // Clearing the input falls back to auto-generated MMDD / (1) name and succeeds -> upserts and navigates
+    await act(async () => {
+      setInputValue(input, "   ");
+    });
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="create-project-submit"]')!.click();
     });
@@ -1317,5 +1320,54 @@ describe("Projects workspace (Phase 3.4)", () => {
     const secondProbe = container.querySelector('[data-testid="modal-probe"]');
     expect(secondProbe).not.toBe(firstProbe);
     expect(secondProbe?.textContent).toBe("cc_2");
+  });
+
+  it("restores modal close focus to projects-search or projects-empty-create when the trigger is removed", async () => {
+    const p1 = makeProject({ id: "cc_1", name: "First", updatedAt: "2026-12-23T10:00:00.000Z" });
+    const p2 = makeProject({ id: "cc_2", name: "Second", updatedAt: "2026-12-22T10:00:00.000Z" });
+    const api = createMockApi({
+      listProjects: vi.fn(async () => ({ projects: [p1, p2] })),
+      deleteProject: vi.fn(async () => ({ success: true as const })),
+    });
+    const renderModal = (modal: ReturnType<typeof uiStore.getState>["modals"][number], close: () => void, isTopmost: boolean) =>
+      modal.type === "delete_project" ? (
+        <DeleteProjectModal
+          api={api}
+          locale="en"
+          projectId={modal.projectId}
+          projectName={modal.projectName}
+          isTopmost={isTopmost}
+          onClose={close}
+        />
+      ) : null;
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <AppShell api={api} renderModal={renderModal}>
+          <ProjectsSection api={api} locale="en" onNavigateProject={vi.fn()} />
+        </AppShell>,
+      );
+    });
+
+    const trigger1 = container.querySelector<HTMLButtonElement>('[data-testid="project-card-menu-trigger-cc_1"]')!;
+    trigger1.focus();
+    await act(async () => {
+      uiStore.dispatch({ type: "push", modal: { type: "delete_project", projectId: "cc_1", projectName: "First" } });
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="delete-project-confirm"]')!.click();
+    });
+    expect(document.activeElement).toBe(container.querySelector('[data-testid="projects-search"]'));
+
+    const trigger2 = container.querySelector<HTMLButtonElement>('[data-testid="project-card-menu-trigger-cc_2"]')!;
+    trigger2.focus();
+    await act(async () => {
+      uiStore.dispatch({ type: "push", modal: { type: "delete_project", projectId: "cc_2", projectName: "Second" } });
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="delete-project-confirm"]')!.click();
+    });
+    expect(document.activeElement).toBe(container.querySelector('[data-testid="projects-empty-create"]'));
   });
 });

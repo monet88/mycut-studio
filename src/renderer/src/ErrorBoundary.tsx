@@ -46,15 +46,15 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           justifyContent: "center",
           gap: "12px",
           padding: "24px",
-          background: "#121214",
-          color: "#e2e8f0",
+          background: "var(--surface-base, #121214)",
+          color: "var(--text-primary, #e2e8f0)",
           textAlign: "center",
         }}
       >
         <h1 style={{ margin: 0, fontSize: "20px", fontWeight: 600 }}>
           {t("errors.renderFailedTitle")}
         </h1>
-        <p style={{ margin: 0, maxWidth: "480px", color: "#94a3b8", fontSize: "14px" }}>
+        <p style={{ margin: 0, maxWidth: "480px", color: "var(--text-secondary, #94a3b8)", fontSize: "14px" }}>
           {message}
         </p>
         <a
@@ -63,8 +63,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             marginTop: "4px",
             padding: "8px 16px",
             borderRadius: "6px",
-            background: "#2563eb",
-            color: "#ffffff",
+            background: "var(--ui-accent, #00c8ff)",
+            color: "#091316",
             textDecoration: "none",
             fontSize: "14px",
             fontWeight: 500,
