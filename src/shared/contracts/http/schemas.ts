@@ -58,3 +58,76 @@ export const ProjectListResponseSchema = z.looseObject({
   projects: z.array(ProjectSchema),
 });
 export type ProjectListResponse = z.infer<typeof ProjectListResponseSchema>;
+
+export const ProjectHistoryItemSchema = z.looseObject({
+  id: z.string().min(1),
+  timestamp: z.number().optional(),
+  dateFormatted: z.string().optional(),
+  cutsCount: z.number().optional(),
+  uniqueAssetsCount: z.number().optional(),
+  totalDuration: z.number().optional(),
+  title: z.string().optional(),
+});
+export type ProjectHistoryItem = z.infer<typeof ProjectHistoryItemSchema>;
+
+export const ProjectHistoryListResponseSchema = z.looseObject({
+  history: z.array(ProjectHistoryItemSchema),
+});
+export type ProjectHistoryListResponse = z.infer<typeof ProjectHistoryListResponseSchema>;
+
+export const ProjectTimelineZoomRequestSchema = z.looseObject({
+  timelineZoom: z.number().positive(),
+});
+export type ProjectTimelineZoomRequest = z.infer<typeof ProjectTimelineZoomRequestSchema>;
+
+export const ProjectDeleteAssetRequestSchema = z.looseObject({
+  assetId: z.string().optional(),
+  url: z.string().optional(),
+});
+export type ProjectDeleteAssetRequest = z.infer<typeof ProjectDeleteAssetRequestSchema>;
+
+export const ProjectLinkMediaRequestSchema = z.looseObject({
+  filePath: z.string().min(1),
+  name: z.string().optional(),
+  type: z.string().optional(),
+  duration: z.union([z.number(), z.string()]).optional(),
+  width: z.union([z.number(), z.string()]).optional(),
+  height: z.union([z.number(), z.string()]).optional(),
+  projectName: z.string().optional(),
+  resolution: z.string().optional(),
+  isProxyEnabled: z.boolean().optional(),
+  relinkAssetId: z.string().optional(),
+});
+export type ProjectLinkMediaRequest = z.infer<typeof ProjectLinkMediaRequestSchema>;
+
+export const ProjectImportZipResponseSchema = z.looseObject({
+  success: z.literal(true),
+  projectId: z.string().min(1),
+  projectName: z.string().min(1),
+  project: ProjectSchema,
+  totalClips: z.number(),
+  importedMediaCount: z.number(),
+  orientation: z.string().optional(),
+  aspectRatio: z.string().optional(),
+});
+export type ProjectImportZipResponse = z.infer<typeof ProjectImportZipResponseSchema>;
+
+export const ExportStillFrameRequestSchema = z.looseObject({
+  base64: z.string().min(1),
+  fileName: z.string().min(1),
+  targetPath: z.string().optional(),
+  projectId: z.string().optional(),
+  importProject: z.boolean().optional(),
+  width: z.union([z.number(), z.string()]).optional(),
+  height: z.union([z.number(), z.string()]).optional(),
+});
+export type ExportStillFrameRequest = z.infer<typeof ExportStillFrameRequestSchema>;
+
+export const ExportStillFrameResponseSchema = z.looseObject({
+  success: z.literal(true),
+  filePath: z.string(),
+  fileName: z.string(),
+  projectUrl: z.string().nullable(),
+  asset: z.looseObject({}).nullable(),
+});
+export type ExportStillFrameResponse = z.infer<typeof ExportStillFrameResponseSchema>;

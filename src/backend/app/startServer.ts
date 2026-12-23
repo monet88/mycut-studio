@@ -9,6 +9,7 @@ const BACKEND_PORT_RANGE = 100;
 export interface StartServerOptions extends CreateAppDeps {
   port?: number;
   startupCleanupDelayMs?: number;
+  projectConsolidationDelayMs?: number;
   exitOnBindError?: boolean;
   onBeforeReady?: (instance: AppInstance) => void;
 }
@@ -70,6 +71,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
   server.timeout = 0;
 
   let cancelCleanup: (() => void) | null = null;
+  let consolidationTimer: ReturnType<typeof setTimeout> | null = null;
   let closed = false;
 
   const onSignal = () => {
@@ -81,6 +83,10 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     closed = true;
     process.removeListener("SIGTERM", onSignal);
     process.removeListener("SIGINT", onSignal);
+    if (consolidationTimer) {
+      clearTimeout(consolidationTimer);
+      consolidationTimer = null;
+    }
     cancelCleanup?.();
     cancelCleanup = null;
     instance.dispose();
@@ -141,7 +147,17 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     // Ignore parentPort errors outside Electron utilityProcess.
   }
 
-  // shortcut: legacy j$() duplicate-project consolidation is suppressed until Ticket #36 extracts the Projects Store; o8() telemetry stays intentionally suppressed per ADR 0009.
+  // o8() telemetry stays intentionally suppressed per ADR 0009.
+  const consolidationDelayMs = options.projectConsolidationDelayMs ?? 1_500;
+  consolidationTimer = setTimeout(() => {
+    consolidationTimer = null;
+    try {
+      instance.projectStore.consolidateDuplicateProjects();
+    } catch {
+      // Ignore consolidation sweep failures during startup.
+    }
+  }, consolidationDelayMs);
+  consolidationTimer.unref?.();
   cancelCleanup = scheduleStartupCleanup(
     resolveAppDataDir(options),
     options.startupCleanupDelayMs,

@@ -234,7 +234,7 @@ function loadLegacyModuleGuarded(
     },
     listen() {
       // Suppress second port binding, ready signal, o8() telemetry (ADR 0009), and boot hooks.
-      // shortcut: j$() duplicate-project consolidation is deferred to Ticket #36 (Projects Store extraction) to keep zero-legacy-boot.
+      // Duplicate-project consolidation runs via projectStore.consolidateDuplicateProjects() in startServer.ts.
       return stubServer;
     },
     close(cb?: () => void) {

@@ -53,14 +53,20 @@ const STRICT_RANGE_RE = /^bytes=(\d*)-(\d*)$/;
 const UNC_PATH_RE = /^(?:\\\\|\/\/)/;
 const WINDOWS_SAFE_COLON_RE = /^(?:[a-zA-Z]:)?[^:]*$/;
 
-function isUnsafeRawPath(value: string): boolean {
+export function isUnsafeRawPath(value: string): boolean {
   return value.includes("\0") || UNC_PATH_RE.test(value) || !WINDOWS_SAFE_COLON_RE.test(value);
 }
 
-function authorizeMediaPath(
+export interface AuthorizeMediaPathDeps {
+  paths: BackendPaths;
+  directLinks?: Pick<DirectLinkRegistry, "isAllowed">;
+  approvedExportDirs?: Pick<ApprovedExportDirStore, "getAllowedRoots">;
+}
+
+export function authorizeMediaPath(
   candidate: string,
-  deps: MediaRouterDeps,
-  fsImpl: MediaRouterFsLike,
+  deps: AuthorizeMediaPathDeps,
+  fsImpl: ContainFsLike = nodeFs,
 ): string | null {
   if (!candidate || isUnsafeRawPath(candidate)) return null;
   const resolved = path.resolve(candidate);
@@ -74,7 +80,7 @@ function authorizeMediaPath(
   if (resolveContainedPath(canonical, allowedRoots, fsImpl)) {
     return canonical;
   }
-  if (deps.directLinks.isAllowed(canonical)) {
+  if (deps.directLinks?.isAllowed(canonical)) {
     return canonical;
   }
   return null;

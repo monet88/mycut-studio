@@ -26,10 +26,6 @@ export interface ApprovedExportDirStoreOptions {
   fs?: ContainFsLike & Pick<typeof nodeFs, "mkdirSync">;
 }
 
-interface GlobalWithApprovedDirs {
-  __catcutApprovedExportDirs?: Set<string>;
-}
-
 export interface ApprovedExportDirStore {
   approve(dir: string): void;
   list(): string[];
@@ -46,26 +42,12 @@ export function createApprovedExportDirStore(
   const { paths } = options;
   const fsImpl = options.fs ?? nodeFs;
   const approvedDirs = new Set<string>();
-  const mirroredDirs = new Set<string>();
-  let mirroredSetRef: Set<string> | null = null;
   const attachedPorts = new Map<ParentPortLike, (event: unknown) => void>();
 
   const approve = (dir: string): void => {
     const trimmed = String(dir ?? "").trim();
     if (!trimmed) return;
-    const resolved = path.resolve(trimmed);
-    approvedDirs.add(resolved);
-    // shortcut: mirror approved dirs for unextracted legacy POST /api/export-still-frame; remove in Ticket #36.
-    const g = globalThis as GlobalWithApprovedDirs;
-    const globalSet =
-      g.__catcutApprovedExportDirs instanceof Set
-        ? g.__catcutApprovedExportDirs
-        : (g.__catcutApprovedExportDirs = new Set<string>());
-    mirroredSetRef = globalSet;
-    if (!globalSet.has(resolved)) {
-      globalSet.add(resolved);
-      mirroredDirs.add(resolved);
-    }
+    approvedDirs.add(path.resolve(trimmed));
   };
 
   const getAllowedRoots = (extraRoots: string[] = []): string[] =>
@@ -133,17 +115,6 @@ export function createApprovedExportDirStore(
         }
       }
       attachedPorts.clear();
-      if (mirroredSetRef) {
-        for (const dir of mirroredDirs) {
-          mirroredSetRef.delete(dir);
-        }
-        const g = globalThis as GlobalWithApprovedDirs;
-        if (g.__catcutApprovedExportDirs === mirroredSetRef && mirroredSetRef.size === 0) {
-          delete g.__catcutApprovedExportDirs;
-        }
-      }
-      mirroredDirs.clear();
-      mirroredSetRef = null;
     },
   };
 }

@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import legacyIpcSnapshot from "../snapshots/legacy-ipc-preload.snapshot.json";
 import * as allContracts from "../../src/shared/contracts";
@@ -10,18 +12,28 @@ import {
   BootPrefsSchema,
   CATCUT_IPC_CHANNELS,
   ClearAppCacheResultSchema,
+  CURRENT_PROJECT_SCHEMA_VERSION,
   ExportCancelRequestSchema,
   ExportJobSchema,
   ExportOptionsSchema,
   ExportProgressSchema,
   ExportRequestSchema,
   ExportResponseSchema,
+  ExportStillFrameRequestSchema,
+  ExportStillFrameResponseSchema,
   FOX_IPC_CHANNELS,
+  getProjectSchemaVersion,
   HotUpdateResultSchema,
   IPC_CHANNEL_CONTRACTS,
+  isSafeFileName,
+  isSafeZipEntryPath,
+  isValidProjectId,
+  LEGACY_PROJECT_SCHEMA_VERSION,
   MAIN_IPC_HANDLE_CHANNELS,
   MAIN_IPC_ON_CHANNELS,
   MAIN_WEBCONTENTS_SEND_CHANNELS,
+  migrateProjectForWrite,
+  normalizeProjectOnRead,
   OpenExternalResultSchema,
   OpenExternalUrlSchema,
   OpenFilesArgsSchema,
@@ -35,11 +47,17 @@ import {
   PRELOAD_ONLY_IPC_CHANNELS,
   ProjectCreateRequestSchema,
   ProjectCreateResponseSchema,
+  ProjectDeleteAssetRequestSchema,
   ProjectGetResponseSchema,
+  ProjectHistoryListResponseSchema,
+  ProjectImportZipResponseSchema,
+  ProjectLinkMediaRequestSchema,
   ProjectListResponseSchema,
   ProjectSaveRequestSchema,
   ProjectSaveResponseSchema,
   ProjectSchema,
+  ProjectTimelineZoomRequestSchema,
+  sanitizeSafeFileName,
   SettingsSchema,
   ShowInFolderPathSchema,
   SystemPathsResponseSchema,
@@ -108,6 +126,121 @@ describe("Shared contracts: domain/project", () => {
     expect(() => ProjectSchema.parse({ id: "", name: "empty-id" })).toThrow();
     expect(() => ProjectSchema.parse({ id: "cc_1", name: "bad-dur", duration: "10s" })).toThrow();
     expect(() => ExportOptionsSchema.parse({ fps: "60" })).toThrow();
+  });
+
+  it("normalizes v0 fixtures on read without stamping schemaVersion, upgrades to v1 on write idempotently, and preserves unknown keys", () => {
+    const fixturesDir = path.resolve(__dirname, "../fixtures/projects");
+    const fixtureNames = [
+      "default-empty.json",
+      "rich-timeline.json",
+      "multi-timeline.json",
+      "imported-subtitles.json",
+      "legacy-unknown-fields.json",
+    ];
+    for (const fileName of fixtureNames) {
+      const fullPath = path.join(fixturesDir, fileName);
+      expect(existsSync(fullPath)).toBe(true);
+      const raw = JSON.parse(readFileSync(fullPath, "utf8")) as Record<string, unknown>;
+      const snapshot = JSON.stringify(raw);
+
+      expect(getProjectSchemaVersion(raw), fileName).toBe(LEGACY_PROJECT_SCHEMA_VERSION);
+      const onRead = normalizeProjectOnRead(raw);
+      expect(JSON.stringify(raw), `${fileName} input mutated`).toBe(snapshot);
+      expect(onRead.schemaVersion, `${fileName} read must not stamp schemaVersion`).toBeUndefined();
+
+      const onWrite1 = migrateProjectForWrite(onRead);
+      const onWrite2 = migrateProjectForWrite(onWrite1);
+      expect(onWrite1.schemaVersion, fileName).toBe(CURRENT_PROJECT_SCHEMA_VERSION);
+      expect(onWrite2, `${fileName} write migration must be idempotent`).toEqual(onWrite1);
+      expect(onWrite1.id).toBe(raw.id);
+      expect(onWrite1.name).toBe(raw.name);
+    }
+
+    const legacy = JSON.parse(
+      readFileSync(path.join(fixturesDir, "legacy-unknown-fields.json"), "utf8"),
+    ) as Record<string, unknown>;
+    const migrated = migrateProjectForWrite(legacy) as Record<string, unknown>;
+    expect(migrated.legacyCustomFlag).toBe(true);
+    expect(migrated.recapMasterData).toEqual(legacy.recapMasterData);
+    expect((migrated.exportOptions as Record<string, unknown>).legacyEncoderPreset).toBe("medium");
+    expect(((migrated.segments as Array<Record<string, unknown>>)[0]).legacySceneScore).toBe(0.91);
+    expect(((migrated.overlayClips as Array<Record<string, unknown>>)[0]).nestedPluginMeta).toEqual({
+      plugin: "recap-v0",
+      weight: 42,
+    });
+
+    // Future schema versions must never be downgraded.
+    const future = migrateProjectForWrite({ id: "cc_future", name: "Future", schemaVersion: 3 });
+    expect(future.schemaVersion).toBe(3);
+
+    // Malformed core fields must fail clearly rather than coerce to defaults.
+    expect(() => normalizeProjectOnRead({ id: "cc_bad", name: "Bad", duration: "abc" })).toThrow(/duration/i);
+    expect(() => normalizeProjectOnRead({ id: "cc_bad", name: "Bad", segments: "nope" })).toThrow(/segments/i);
+    expect(() => migrateProjectForWrite({ id: "cc_bad", name: "Bad", schemaVersion: "1" })).toThrow(/schemaVersion/i);
+    expect(() => migrateProjectForWrite({ id: "cc_bad", name: "Bad", schemaVersion: -1 })).toThrow(/schemaVersion/i);
+  });
+
+  it("validates project IDs, safe filenames, and ZIP entry paths", () => {
+    expect(isValidProjectId("cc_1798000000000")).toBe(true);
+    expect(isValidProjectId("proj-1.2_ok")).toBe(true);
+    expect(isValidProjectId("")).toBe(false);
+    expect(isValidProjectId(".")).toBe(false);
+    expect(isValidProjectId("..")).toBe(false);
+    expect(isValidProjectId("../evil")).toBe(false);
+    expect(isValidProjectId("a/b")).toBe(false);
+    expect(isValidProjectId("a\\b")).toBe(false);
+    expect(isValidProjectId("cc_1\0")).toBe(false);
+
+    expect(sanitizeSafeFileName("../captions:en.srt")).toBe("captions_en.srt");
+    expect(sanitizeSafeFileName("CON.txt")).toBeNull();
+    expect(sanitizeSafeFileName("..")).toBeNull();
+
+    expect(isSafeFileName("frame 1.png")).toBe(true);
+    expect(isSafeFileName("CON.png")).toBe(false);
+    expect(isSafeFileName("a:b.png")).toBe(false);
+    expect(isSafeFileName("a..b.png")).toBe(false);
+    expect(isSafeFileName("a/b.png")).toBe(false);
+
+    expect(isSafeZipEntryPath("project_config.json")).toBe(true);
+    expect(isSafeZipEntryPath("videos/clip_1.mp4")).toBe(true);
+    expect(isSafeZipEntryPath("videos/")).toBe(true);
+    expect(isSafeZipEntryPath("videos/my clip.mp4")).toBe(true);
+    expect(isSafeZipEntryPath("../evil.txt")).toBe(false);
+    expect(isSafeZipEntryPath("videos/../../evil.txt")).toBe(false);
+    expect(isSafeZipEntryPath("a/.. /b")).toBe(false);
+    expect(isSafeZipEntryPath("a/ . /b")).toBe(false);
+    expect(isSafeZipEntryPath("videos//clip.mp4")).toBe(false);
+    expect(isSafeZipEntryPath("clip.mp4:ads")).toBe(false);
+    expect(isSafeZipEntryPath("videos/a\nb.mp4")).toBe(false);
+    expect(isSafeZipEntryPath("CON.txt")).toBe(false);
+    expect(isSafeZipEntryPath("videos/nul.mp4")).toBe(false);
+    expect(isSafeZipEntryPath("lpt1 .doc")).toBe(false);
+    expect(isSafeZipEntryPath("/etc/passwd")).toBe(false);
+    expect(isSafeZipEntryPath("\\windows\\system32\\cmd.exe")).toBe(false);
+    expect(isSafeZipEntryPath("C:\\evil\\a.txt")).toBe(false);
+    expect(isSafeZipEntryPath("C:relative.txt")).toBe(false);
+    expect(isSafeZipEntryPath("videos/a\0b.mp4")).toBe(false);
+    expect(isSafeZipEntryPath("\\\\server\\share\\a.mp4")).toBe(false);
+  });
+
+  it("validates Phase 2.4 HTTP schemas for history, zoom, delete-asset, link-media, import-zip, and still-frame", () => {
+    expect(ProjectHistoryListResponseSchema.parse({ history: [{ id: "clipping_1", extra: true }] }).history).toHaveLength(1);
+    expect(ProjectTimelineZoomRequestSchema.parse({ timelineZoom: 1.5 }).timelineZoom).toBe(1.5);
+    expect(() => ProjectTimelineZoomRequestSchema.parse({ timelineZoom: -2 })).toThrow();
+    expect(ProjectDeleteAssetRequestSchema.parse({ assetId: "a1" }).assetId).toBe("a1");
+    expect(ProjectLinkMediaRequestSchema.parse({ filePath: "/tmp/a.mp4" }).filePath).toBe("/tmp/a.mp4");
+    expect(
+      ProjectImportZipResponseSchema.parse({
+        success: true,
+        projectId: "cc_1",
+        projectName: "Imp",
+        project: { id: "cc_1", name: "Imp" },
+        totalClips: 0,
+        importedMediaCount: 0,
+      }).projectId,
+    ).toBe("cc_1");
+    expect(ExportStillFrameRequestSchema.parse({ base64: "data:image/png;base64,AA==", fileName: "f.png" }).fileName).toBe("f.png");
+    expect(ExportStillFrameResponseSchema.parse({ success: true, filePath: "/tmp/f.png", fileName: "f.png", projectUrl: null, asset: null }).success).toBe(true);
   });
 });
 

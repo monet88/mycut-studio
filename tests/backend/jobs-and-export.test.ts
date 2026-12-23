@@ -282,32 +282,21 @@ describe("export/approved-dirs", () => {
     expect(port.listenerCount("message")).toBe(0);
   });
 
-  it("mirrors approved dirs into globalThis.__catcutApprovedExportDirs and cleans only its own entries on dispose", () => {
-    const temp = makeTempDir("catcut-approve-mirror-");
+  it("tracks approved dirs in memory without leaking globalThis.__catcutApprovedExportDirs", () => {
+    const temp = makeTempDir("catcut-approve-isolated-");
     const dirA = path.join(temp, "a");
-    const dirB = path.join(temp, "b");
-    const preExisting = path.join(temp, "pre");
     mkdirSync(dirA, { recursive: true });
-    mkdirSync(dirB, { recursive: true });
     const paths = createPathResolver({ appDataDir: temp, resourcesDir: temp, homedir: temp, cwd: temp });
     const g = globalThis as { __catcutApprovedExportDirs?: Set<string> };
     delete g.__catcutApprovedExportDirs;
 
     const store = createApprovedExportDirStore({ paths });
     store.approve(dirA);
-    expect((g as { __catcutApprovedExportDirs?: Set<string> }).__catcutApprovedExportDirs?.has(path.resolve(dirA))).toBe(true);
+    expect(store.isAllowed(dirA)).toBe(true);
+    expect(store.list()).toContain(path.resolve(dirA));
+    expect(g.__catcutApprovedExportDirs).toBeUndefined();
     store.dispose();
     expect(g.__catcutApprovedExportDirs).toBeUndefined();
-
-    // Preserve pre-existing entries added outside this store.
-    g.__catcutApprovedExportDirs = new Set([path.resolve(preExisting)]);
-    const store2 = createApprovedExportDirStore({ paths });
-    store2.approve(dirB);
-    store2.approve(preExisting);
-    store2.dispose();
-    expect(g.__catcutApprovedExportDirs?.has(path.resolve(preExisting))).toBe(true);
-    expect(g.__catcutApprovedExportDirs?.has(path.resolve(dirB))).toBe(false);
-    delete g.__catcutApprovedExportDirs;
   });
 });
 
@@ -750,14 +739,14 @@ describe("core export HTTP routes", () => {
       instance.dispose();
     }
 
-    // Verify startInprocessBackend flushes pre-start approvals before __catcutServerReady fires.
+    // Verify startInprocessBackend flushes pre-start approvals into the TS store before __catcutServerReady fires.
     const preApproved = path.join(temp, "pre-ready-dir");
     mkdirSync(preApproved, { recursive: true });
     const g = globalThis as { __catcutServerReady?: () => void; __catcutApprovedExportDirs?: Set<string> };
     delete g.__catcutApprovedExportDirs;
-    let sawApprovalBeforeReady = false;
+    let approvedCheckResult = false;
     g.__catcutServerReady = () => {
-      sawApprovalBeforeReady = Boolean(g.__catcutApprovedExportDirs?.has(path.resolve(preApproved)));
+      approvedCheckResult = g.__catcutApprovedExportDirs === undefined;
     };
     moduleApproveExportDir(preApproved);
     const started = await startInprocessBackend({
@@ -770,7 +759,13 @@ describe("core export HTTP routes", () => {
     });
     try {
       expect(started.port).toBeGreaterThan(0);
-      expect(sawApprovalBeforeReady).toBe(true);
+      expect(approvedCheckResult).toBe(true);
+      const res = await fetch(`${started.baseUrl}/api/export/check-unique-name`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-catcut-session": "inproc-tok" },
+        body: JSON.stringify({ dir: preApproved, name: "clip", format: "mp4" }),
+      });
+      expect(res.status).toBe(200);
     } finally {
       delete g.__catcutServerReady;
       await stopInprocessBackend();

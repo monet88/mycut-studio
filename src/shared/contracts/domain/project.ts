@@ -132,10 +132,16 @@ const projectOptionalFields = {
   thumbnailUrl: z.string().optional(),
   coverComposited: z.boolean().optional(),
   coverUpdatedAt: z.number().optional(),
+  coverSourceUrl: z.string().optional(),
+  coverMediaOffset: z.number().optional(),
+  coverMirrored: z.boolean().optional(),
+  aspectRatio: z.string().optional(),
+  importedAudio: z.array(z.looseObject({})).optional(),
+  timelineZoom: z.number().optional(),
   sizeBytes: z.number().optional(),
   sizeFormatted: z.string().optional(),
   allowEmptyTimeline: z.boolean().optional(),
-  schemaVersion: z.number().int().optional(),
+  schemaVersion: z.number().int().min(0).optional(),
 };
 
 export const ProjectSchema = z.looseObject({

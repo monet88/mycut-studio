@@ -52,6 +52,35 @@ export {
 export { CLEANUP_EXPORT_EXTENSIONS, createExportCleanupRouter } from "./export/cleanup-router";
 export { createExportJobManager, type ExportJobManager, type ExportProgressState } from "./export/jobs";
 export { createExportProgressRouter } from "./export/progress-router";
+export { createExportStillFrameRouter, type ExportStillFrameRouterDeps } from "./export/still-frame-router";
+export {
+  createProjectHistoryRouter,
+  type ProjectHistoryRouterDeps,
+} from "./projects/history-router";
+export {
+  collectAndVerifyExtractedFiles,
+  handleImportZip,
+  inspectZipEntries,
+  type ImportZipDeps,
+} from "./projects/import-zip";
+export {
+  createProjectsRouter,
+  type ProjectsRouterDeps,
+  type ProjectsRouterHandle,
+} from "./projects/router";
+export {
+  createProjectsStaticRouter,
+  type ProjectsStaticRouterDeps,
+} from "./projects/static-routes";
+export {
+  createProjectStore,
+  estimateProjectSize,
+  formatCacheBytes,
+  type ProjectConfigRecord,
+  type ProjectSizeEstimate,
+  type ProjectStore,
+  type ProjectStoreDeps,
+} from "./projects/store";
 export {
   createExportReportStore,
   ExportProfiler,
