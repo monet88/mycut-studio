@@ -201,11 +201,12 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
     env.R2_PUBLIC_DOMAIN = "off";
     env.VOICE_PREVIEWS_CDN_URL = "off";
     env.CATCUT_UPDATE_URL = "http://127.0.0.1:0/disabled";
+    env.NODE_ENV = "production";
 
     const electronExecutable = require("electron") as string;
     const electronApp = await electron.launch({
       executablePath: electronExecutable,
-      args: [ROOT],
+      args: [ROOT, "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu-sandbox"],
       cwd: ROOT,
       env,
     });
@@ -292,7 +293,7 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
       expect(surface.projectsStatus).toBe(200);
     } finally {
       await electronApp.close();
-      rmSync(tempRoot, { recursive: true, force: true });
+      rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
   });
 });
