@@ -11,8 +11,21 @@ Mã nguồn CatCut 1.0.3 đã bóc từ `app.asar`, giải mã obfuscation cho m
 - `catcut-portable/` — bản packaged cục bộ, không đưa vào git.
 - `extracted/` — bản bóc nguyên trạng từ `app.asar` gốc để đối chiếu.
 - `tools/` — script bóc asar, giải mã chuỗi, đóng gói asar và rebuild portable.
-- `ANALYSIS.md` — kiến trúc, quy trình reverse, kiểm chứng và giới hạn.
-- `API-MAP.md` — 156 route `/api/*` của backend.
+- `docs/` — tài liệu phát triển: kiến trúc, quy trình, hợp đồng dữ liệu/IPC, bản đồ UI, testing, native runtime và ADR.
+- `ANALYSIS.md` — hồ sơ reverse ban đầu, kiểm chứng và giới hạn.
+- `API-MAP.md` — danh mục 156 route `/api/*` của backend.
+
+## Tài liệu
+
+- [Kiến trúc runtime](docs/ARCHITECTURE.md) — sơ đồ process, luồng boot, xác thực, đường dẫn dev/packaged, hot-update, build.
+- [Sổ tay phát triển](docs/DEVELOPMENT.md) — chạy dev, sửa UI/main/backend, thêm API/IPC/project field, đóng gói và bẫy thường gặp.
+- [Định dạng project & timeline](docs/contracts/project-format.md) — `project_config.json`, `mediaAssets`, `segments`/`overlayClips`, luật save và export.
+- [Hợp đồng IPC/preload](docs/contracts/ipc.md) — toàn bộ kênh, tham số, giá trị trả về và quy tắc bảo mật.
+- [Bản đồ UI](docs/UI-MAP.md) — chunk, route, component và API chính trong bundle React đã format.
+- [Kiểm chứng & smoke test](docs/TESTING.md) — checklist thủ công, CDP, portable và phần chưa test.
+- [Native runtime](docs/NATIVE-RUNTIME.md) — FFmpeg, Python `.pyd`, model TTS/Whisper và cách tải/debug.
+- [Thuật ngữ](GLOSSARY.md) và [các ADR](docs/adr/0001-canonical-source-layout.md).
+- Quy ước cho agent: [AGENTS.md](AGENTS.md) và [docs/agents/](docs/agents/issue-tracker.md).
 
 ## Chạy bản dev
 
