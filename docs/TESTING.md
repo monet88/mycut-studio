@@ -12,33 +12,43 @@ pnpm typecheck
 pnpm build
 pnpm test
 pnpm test:e2e
-# hoặc chạy trọn bộ:
+# hoặc chạy trọn bộ unpackaged:
 pnpm verify
+
+# đóng gói & kiểm chứng Windows packaged CatCut.exe:
+pnpm run package
+pnpm run test:packaged
+pnpm run test:e2e:packaged
+# hoặc chạy trọn bộ packaged:
+pnpm run verify:packaged
 ```
 
 | Suite | Vị trí | Nội dung kiểm tra |
 | --- | --- | --- |
 | Lint & Invariants | `.oxlintrc.json`, `scripts/check-invariants.mjs` | Kiểm tra oxlint (`--deny-warnings`) và invariant ADR 0004/0005/0006/0010. |
 | Typecheck | `tsconfig.json`, `tsconfig.node.json` | Kiểm tra type cho renderer, main, preload và shared contracts. |
-| Characterization | `tests/characterization/legacy-surface.test.ts`, `http-auth.test.ts` | Khớp 177 route registrations (155 unique `/api/*` paths) với `tests/snapshots/legacy-routes.snapshot.json`; 29 main IPC channels + 1 preload-only hook (30 total) và 4 preload globals (21 members) với `tests/snapshots/legacy-ipc-preload.snapshot.json`; xác thực `x-catcut-session` (403 khi thiếu/sai token, 200 khi hợp lệ, miễn trừ `GET /api/auth/callback`). |
+| Characterization | `tests/characterization/legacy-surface.test.ts`, `compiled-surface.test.ts`, `http-auth.test.ts` | Khớp 177 route registrations (155 unique `/api/*` paths) với `tests/snapshots/legacy-routes.snapshot.json`; 29 main IPC channels + 1 preload-only hook (30 total) và 4 preload globals (21 members) trên cả nguồn legacy và bundle compiled TS (`out/main/index.js`, `out/preload/index.js`); xác thực `x-catcut-session` (403 khi thiếu/sai token, 200 khi hợp lệ, miễn trừ `GET /api/auth/callback`). |
 | Contracts | `tests/contracts/contracts.test.ts` | Kiểm tra schema Zod v4 cho project config và IPC/preload boundary. |
+| Preload & Main Unit | `tests/preload/preload-bridge.test.ts`, `tests/main/{paths-and-switches,logging-and-cleanup,backend-supervisor,ipc-handlers,hot-updater,window-and-lifecycle}.test.ts` | Kiểm thử đơn vị cho bridge preload sandbox, resolve paths, startup switches, logging/cleanup (`CATCUT_LEGACY_PURGE_SIBLINGS` opt-in), backend supervisor, IPC handlers + Zod/origin guard, HotUpdater (offline default, allowlist, redirect cap, SHA-256, rollback qua HTTP loopback cục bộ), cửa sổ và lifecycle. |
 | Persistence | `tests/integration/project-persistence.test.ts` | Round-trip fixtures trong `tests/fixtures/projects/` (defaults, unknown keys, disk-first media assets, multi-timeline, imported subtitle file sync, `allowEmptyTimeline` wipe protection). |
-| Native & Runtime | `tests/native/native-fetch.test.ts`, `tests/scaffold/staged-runtime.test.ts` | Kiểm tra `native:fetch` (hash/cache/offline/redirect) và cấu trúc `out/runtime/` (UI, main, preload, backend, `.dat`, `bin/`, Python wrappers) thuần Node/Vitest (không mở Electron). |
-| E2E Smoke | `tests/e2e/smoke.spec.ts` | Khởi chạy cả `out/runtime/` và root entry `out/main/index.js` qua Playwright `_electron`, cô lập mạng ngoài/dữ liệu người dùng và đính kèm log khi fail. |
+| Native & Runtime | `tests/native/native-fetch.test.ts`, `tests/scaffold/staged-runtime.test.ts` | Kiểm tra `native:fetch` (hash/cache/offline/redirect), `package.json` (CJS, zero runtime `dependencies`, scripts/devDependencies pinned) và cấu trúc `out/runtime/`. |
+| Packaged Artifacts | `tests/packaged/packaged-artifacts.test.ts` (`vitest.packaged.config.mts`) | Xác minh `release/win-unpacked/CatCut.exe` và archive `.zip` x64, kiểm tra cả 7 fuse ADR 0004 qua `@electron/fuses`, bảo đảm `node_modules/electron/dist/electron.exe` giữ `RunAsNode: ENABLE`, kiểm tra `resources/app.asar` (zero `node_modules`, đủ file bắt buộc) và `resources/{bin,server,scripts}`, xác minh `ELECTRON_RUN_AS_NODE=1` bị chặn và `--catcut-verify-ota` thoát `0`. |
+| E2E Smoke (Unpackaged) | `tests/e2e/smoke.spec.ts` (`--project=unpackaged`) | Khởi chạy `out/main/index.js` qua Playwright `_electron`, kiểm tra Dashboard, preload, offline `checkForUpdates()`, tạo project, navigation guard, early probes và dọn port `9223`. |
+| E2E Smoke (Packaged) | `tests/e2e/packaged-smoke.spec.ts` (`--project=packaged`) | Khởi chạy trực tiếp `release/win-unpacked/CatCut.exe` qua `launchPackagedElectron`, kiểm tra `isPackaged: true`, preload 4 globals / 21 members, `/api/tts/voices` (3,647) & `/api/cloned-voices/preview-pools` (12), chặn auth 403, tạo project, offline `checkForUpdates()`, zero `pageErrors`/request ngoài và đóng sạch/nhả port. |
 
 ### Windows CI (`.github/workflows/ci-windows.yml`)
 
 - Chạy trên `windows-2025` cho push lên `main`/`integration/**`, pull request vào `main` và `workflow_dispatch`.
 - Cache `.cache/electron` (theo `pnpm-lock.yaml`) và `.cache/native-assets` (theo `native-assets.manifest.json`).
-- Thứ tự bước: `pnpm install --frozen-lockfile` → `pnpm run verify:electron` → `pnpm native:fetch` (với `GH_TOKEN`) → `pnpm lint` → `pnpm typecheck` → `pnpm build` → `pnpm test` → `pnpm test:e2e`, sau đó upload `playwright-report` và `test-results`.
+- Thứ tự bước: `pnpm install --frozen-lockfile` → `pnpm run verify:electron` → `pnpm native:fetch` (với `GH_TOKEN`) → `pnpm lint` → `pnpm typecheck` → `pnpm build` → `pnpm test` → `pnpm test:e2e` → `pnpm run package` → `pnpm run test:packaged` → `pnpm run test:e2e:packaged`, sau đó upload `playwright-report` và `test-results` (`if: always()`).
 
-### Cô lập môi trường trong E2E smoke (`tests/e2e/smoke.spec.ts`)
+### Cô lập môi trường trong E2E smoke (`tests/e2e/smoke.spec.ts`, `tests/e2e/packaged-smoke.spec.ts`)
 
-- Xoá `ELECTRON_RUN_AS_NODE` và `TEST_RUNNER` khỏi env tiến trình con; đặt `NODE_ENV=production` để backend phục vụ static UI thay vì dynamic `import("vite")`.
-- Tạo `LOCALAPPDATA` và `APPDATA` tạm riêng cho mỗi lần chạy nhằm tránh timer `qe()` (`main.cjs:735-756`, chạy sau 3,5 giây) xoá nhầm thư mục anh em trong `%LOCALAPPDATA%\CatCut`.
-- Pre-seed `<User Data>\server_config.json` với `{"telemetryEnabled": false}`, đặt `R2_PUBLIC_DOMAIN=off`, `VOICE_PREVIEWS_CDN_URL=off`, `CATCUT_UPDATE_URL=http://127.0.0.1:0/disabled`, và chặn toàn bộ request HTTP/WS ngoài loopback bằng Playwright route guard.
-- Kiểm tra port `9223` rảnh trước khi launch (`workers: 1`), truyền cờ WebGL phần mềm cho CI (`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --disable-gpu-sandbox`), lọc cửa sổ chính theo `/^http:\/\/127\.0\.0\.1:\d+\//` để tránh chọn nhầm cửa sổ splash/DevTools detached.
-- Xác nhận Dashboard render, `#app-splash` biến mất, `__CATCUT_BOOT_PREFS__`, 4 preload globals (21 members), `window.catcut.getAppInfo()`/`getAppVersion()`, tạo project ghi `project_config.json`, đóng app sạch và giải phóng port `9223`.
+- Xoá `ELECTRON_RUN_AS_NODE`, `TEST_RUNNER` và `CATCUT_UPDATE_URL` khỏi env tiến trình con (ADR 0009 offline default); đặt `NODE_ENV=production` để backend phục vụ static UI thay vì dynamic `import("vite")`.
+- Tạo `LOCALAPPDATA` và `APPDATA` tạm riêng cho mỗi lần chạy qua `tests/helpers/electron-test-utils.ts` (`launchIsolatedElectron` cho unpackaged và `launchPackagedElectron` cho `CatCut.exe`).
+- Pre-seed `<User Data>\server_config.json` với `{"telemetryEnabled": false}`, đặt `R2_PUBLIC_DOMAIN=off`, `VOICE_PREVIEWS_CDN_URL=off`, và chặn toàn bộ request HTTP/WS ngoài loopback bằng Playwright route guard.
+- Truyền cờ WebGL phần mềm cho CI (`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --disable-gpu-sandbox`), chạy `workers: 1`, lọc cửa sổ chính theo `/^http:\/\/127\.0\.0\.1:\d+\//` để tránh chọn nhầm cửa sổ splash/DevTools detached; riêng bản unpackaged kiểm tra thêm port `9223` rảnh trước khi launch.
+- Xác nhận Dashboard render, `#app-splash` biến mất, `__CATCUT_BOOT_PREFS__`, 4 preload globals (21 members), `window.catcut.getAppInfo()`/`getAppVersion()`/`checkForUpdates()`, auth 403, tạo project ghi `project_config.json`, đóng app sạch và giải phóng port backend.
 
 ## 2. Smoke test thủ công (tùy chọn)
 

@@ -14,8 +14,8 @@ Thuật ngữ dùng trong repo này. Khi viết issue, ADR, tên test hoặc mô
 | **Proxy** | Bản media nhẹ hơn dùng cho preview/timeline mượt; đường dẫn nằm ở `proxyUrl`, trạng thái ở `proxyStatus`. |
 | **Export Job** | Một lần chạy `/api/export-video`, có `jobId`/`projectId`, tiến độ đọc qua `/api/export-progress/:jobId` và có thể huỷ bằng `/api/export-cancel`. |
 | **Session token** | Chuỗi ngẫu nhiên 32 byte (hex) main sinh mỗi lần chạy; gửi qua header `x-catcut-session` để bảo vệ API localhost và được main tự inject cho renderer. |
-| **Main process** | Tiến trình Electron chính, mã tại `src/main/main.cjs`; quản lý cửa sổ, backend, IPC, updater. |
-| **Preload** | Script cầu nối sandbox tại `src/preload/preload.cjs`; expose `window.catcut`, `catcutStudio`, `foxStudio`, `electronAPI`. |
+| **Main process** | Tiến trình Electron chính, mã nguồn TypeScript tại `src/main/` (`index.ts` và các module `paths`, `logging`, `bootstrap`, `backend`, `updater`, `ipc`, `window`), build ra `out/main/index.js`; quản lý cửa sổ, backend, IPC, updater. `src/main/main.cjs` là bản legacy đối chiếu/rollback. |
+| **Preload** | Script cầu nối sandbox TypeScript tại `src/preload/` (`index.ts`, `bridge.ts`, `api/`), build ra `out/preload/index.js`; expose `window.catcut`, `catcutStudio`, `foxStudio`, `electronAPI`. `src/preload/preload.cjs` là bản legacy đối chiếu/rollback. |
 | **Renderer / UI** | React SPA trong BrowserWindow, mã build tại `catcut-clone/dist/`. |
 | **Backend / CatCut Server** | Express bundle tại `src/backend/server.cjs`, chạy dạng utility process (mặc định), phục vụ static UI + API trên `127.0.0.1`. |
 | **Voice Studio** | Khu tạo giọng đọc trong Dashboard: TTS, voice clone, lịch sử/draft, tải model và engine. |
@@ -24,7 +24,7 @@ Thuật ngữ dùng trong repo này. Khi viết issue, ADR, tên test hoặc mô
 | **Footage Finder** | Công cụ tìm/cắt cảnh từ video nguồn; dữ liệu lưu ở `User Data/Footage Projects`, có API riêng `/api/footage/*`. |
 | **R2 catalog** | Bộ catalog tĩnh (âm thanh, hiệu ứng, chuyển cảnh, sticker, model, thông báo...) tải từ R2/CDN và cache trong `User Data/Cache/r2-catalog`. |
 | **Hot update / OTA** | Luồng tự cập nhật trong main process: kiểm tra manifest, tải bundle/installer, xác minh hash, ghi `state.json`, rollback nếu boot lỗi. |
-| **Canonical source** | File được phép sửa: `src/main/main.cjs`, `src/preload/preload.cjs`, `src/backend/server.cjs`, UI trong `catcut-clone/dist/`. Các bản copy trong `dist-electron/`/`dist-server/` là file sinh tự động. |
-| **Runtime layout** | Thư mục `catcut-clone/` ở chế độ dev, nơi Electron/backend đọc `dist`, `dist-electron`, `dist-server`, `bin`, `scripts`, `server`. |
-| **Packaged / Portable** | Bản đóng gói trong `catcut-portable/`: Electron chung 45.5.0 đổi tên `CatCut.exe`, UI + backend nằm trong `resources/app.asar`, native resources nằm cạnh asar. |
+| **Canonical source** | File được phép sửa: `src/main/` (TypeScript), `src/preload/` (TypeScript), `src/shared/contracts/`, `src/renderer/`, `src/backend/server.cjs`, UI bundle trong `catcut-clone/dist/`. Các file trong `out/`, `release/` và `catcut-clone/dist-{electron,server}/` là artifact sinh tự động. |
+| **Runtime layout** | Thư mục `out/runtime/` do `scripts/stage-runtime.mjs` dựng cho chế độ dev/unpackaged (gồm `dist`, `dist-server`, `bin`, `scripts`, `server`, kèm `package.json` tối giản); `out/main/index.js` và `out/preload/index.js` chạy trực tiếp từ root `package.json`. |
+| **Packaged / Portable** | Bản đóng gói chuẩn Windows x64 tại `release/win-unpacked/` (`CatCut.exe` + archive `.zip`) build bằng `electron-builder` (`electron-builder.yml`, `scripts/package-win.mjs`) với native `electronFuses` và ASAR integrity (ADR 0004): main/preload/backend/data/UI nằm trong `resources/app.asar`, native resources nằm trong `resources/{bin,server,scripts}`. |
 | **Native runtime** | FFmpeg/ffprobe và Python 3.12 runtime/model dùng cho TTS/voice clone/xử lý media; xem `docs/NATIVE-RUNTIME.md`. |
