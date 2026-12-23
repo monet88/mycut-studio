@@ -6,31 +6,9 @@ import os from "node:os";
 import path from "node:path";
 import { _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
 
-const require = createRequire(path.resolve("package.json"));
+export { PRELOAD_BRIDGE_MEMBERS } from "../../src/shared/contracts";
 
-export const PRELOAD_BRIDGE_MEMBERS = [
-  "isElectron",
-  "getPathForFile",
-  "getAppInfo",
-  "openFileDialog",
-  "openFolderDialog",
-  "showItemInFolder",
-  "openExternal",
-  "clearAppCache",
-  "getAppCacheInfo",
-  "getAppVersion",
-  "checkForUpdates",
-  "startHotUpdate",
-  "relaunchApp",
-  "markBootVerified",
-  "notifyUiReady",
-  "onUpdateProgress",
-  "minimize",
-  "maximize",
-  "close",
-  "isMaximized",
-  "onMaximizedChange",
-] as const;
+const require = createRequire(path.resolve("package.json"));
 
 export function isLoopbackHost(hostname: string): boolean {
   const normalized = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
@@ -85,11 +63,19 @@ export interface IsolatedElectronHandle {
   getStdioLogs: () => string;
 }
 
-export async function launchIsolatedElectron(
-  entryDir: string,
-  options: { prefix?: string; timeout?: number } = {},
-): Promise<IsolatedElectronHandle> {
-  const tempRoot = mkdtempSync(path.join(os.tmpdir(), options.prefix ?? "catcut-electron-test-"));
+const SOFTWARE_WEBGL_FLAGS = [
+  "--use-gl=angle",
+  "--use-angle=swiftshader",
+  "--enable-unsafe-swiftshader",
+  "--disable-gpu-sandbox",
+];
+
+function createIsolatedElectronEnv(prefix: string): {
+  tempRoot: string;
+  userDataDir: string;
+  env: Record<string, string>;
+} {
+  const tempRoot = mkdtempSync(path.join(os.tmpdir(), prefix));
   const localAppData = path.join(tempRoot, "LocalAppData");
   const appData = path.join(tempRoot, "Roaming");
   const userDataDir = path.join(localAppData, "CatCut", "User Data");
@@ -107,18 +93,17 @@ export async function launchIsolatedElectron(
   env.APPDATA = appData;
   env.R2_PUBLIC_DOMAIN = "off";
   env.VOICE_PREVIEWS_CDN_URL = "off";
-  env.CATCUT_UPDATE_URL = "http://127.0.0.1:0/disabled";
+  delete env.CATCUT_UPDATE_URL;
   env.NODE_ENV = "production";
 
-  const electronExecutable = require("electron") as string;
-  const electronApp = await electron.launch({
-    executablePath: electronExecutable,
-    args: [entryDir, "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu-sandbox"],
-    cwd: entryDir,
-    env,
-    ...(options.timeout ? { timeout: options.timeout } : {}),
-  });
+  return { tempRoot, userDataDir, env };
+}
 
+function wrapElectronHandle(
+  electronApp: ElectronApplication,
+  tempRoot: string,
+  userDataDir: string,
+): IsolatedElectronHandle {
   const stdioChunks: string[] = [];
   const appendLog = (label: string, chunk: Buffer) => {
     stdioChunks.push(`[${label}] ${chunk.toString()}`);
@@ -134,6 +119,38 @@ export async function launchIsolatedElectron(
     userDataDir,
     getStdioLogs: () => stdioChunks.join(""),
   };
+}
+
+export async function launchIsolatedElectron(
+  entryDir: string,
+  options: { prefix?: string; timeout?: number } = {},
+): Promise<IsolatedElectronHandle> {
+  const { tempRoot, userDataDir, env } = createIsolatedElectronEnv(options.prefix ?? "catcut-electron-test-");
+  env.CATCUT_DISABLE_DEVTOOLS = "1";
+  const electronExecutable = require("electron") as string;
+  const electronApp = await electron.launch({
+    executablePath: electronExecutable,
+    args: [entryDir, ...SOFTWARE_WEBGL_FLAGS],
+    cwd: entryDir,
+    env,
+    ...(options.timeout ? { timeout: options.timeout } : {}),
+  });
+  return wrapElectronHandle(electronApp, tempRoot, userDataDir);
+}
+
+export async function launchPackagedElectron(
+  exePath: string,
+  options: { prefix?: string; timeout?: number } = {},
+): Promise<IsolatedElectronHandle> {
+  const { tempRoot, userDataDir, env } = createIsolatedElectronEnv(options.prefix ?? "catcut-packaged-test-");
+  const electronApp = await electron.launch({
+    executablePath: exePath,
+    args: [...SOFTWARE_WEBGL_FLAGS],
+    cwd: path.dirname(exePath),
+    env,
+    ...(options.timeout ? { timeout: options.timeout } : {}),
+  });
+  return wrapElectronHandle(electronApp, tempRoot, userDataDir);
 }
 
 export async function waitForLoopbackWindow(electronApp: ElectronApplication, timeoutMs = 25_000): Promise<Page> {

@@ -1,13 +1,17 @@
 # Hợp đồng IPC và preload
 
-Preload `src/preload/preload.cjs` chạy trong sandbox, dùng `contextBridge` expose cùng một bộ API lên bốn tên:
+Nguồn chuẩn (canonical source) cho IPC và preload là các module TypeScript:
+
+- `src/shared/contracts/ipc/` (`channels.ts`, `bridge.ts`, `schemas.ts`): tên kênh, kiểu bridge và schema validation Zod v4.
+- `src/main/ipc/` (`index.ts`, `origin-guard.ts`, `handlers/{app,window,update}.ts`): đăng ký handler trong main process, kiểm tra origin và parse tham số qua Zod (`OpenFilesArgsSchema`, `OpenFolderArgsSchema`, `ShowInFolderPathSchema`, `OpenExternalUrlSchema`).
+- `src/preload/` (`index.ts`, `bridge.ts`, `api/{app,window,updater}.ts`, `index.d.ts`): chạy trong sandbox, dùng `contextBridge` expose cùng một bộ API lên bốn tên:
 
 - `window.catcut`
 - `window.catcutStudio`
 - `window.foxStudio`
 - `window.electronAPI` (object mới, spread thêm các method cửa sổ nhưng cùng hành vi)
 
-Renderer không gọi trực tiếp `ipcRenderer`, không có Node integration. Mọi thay đổi kênh IPC phải sửa đồng thời `src/main/main.cjs` và `src/preload/preload.cjs`, sau đó khởi động lại app.
+Renderer không gọi trực tiếp `ipcRenderer`, không có Node integration. Mọi thay đổi kênh IPC phải cập nhật đồng bộ `src/shared/contracts/ipc/`, `src/main/ipc/` và `src/preload/`, sau đó chạy `pnpm build` và khởi động lại app. `src/main/main.cjs` và `src/preload/preload.cjs` được giữ làm mốc đối chiếu/rollback legacy.
 
 ## 1. Hàm đồng bộ trong preload
 
@@ -18,7 +22,7 @@ Renderer không gọi trực tiếp `ipcRenderer`, không có Node integration. 
 
 ## 2. Bảng kênh `invoke` (renderer → main → renderer)
 
-Tất cả handler `invoke` trong main đều gọi `I(event)` để kiểm tra `senderFrame.url` cùng origin với backend; sai origin sẽ throw `Error("IPC rejected: untrusted source frame.")`.
+Tất cả handler `invoke` trong main đều gọi `assertTrustedIpcSender(event, getTrustedOrigin())` để kiểm tra `senderFrame.url` cùng origin với backend; sai origin sẽ throw `Error("IPC rejected: untrusted source frame.")`.
 
 | Method trong `window.catcut` | Kênh IPC | Tham số | Kết quả |
 | --- | --- | --- | --- |
@@ -38,7 +42,7 @@ Tất cả handler `invoke` trong main đều gọi `I(event)` để kiểm tra 
 | `startHotUpdate()` | `update:start` | không | `{ success: boolean, error?: string }`; có thể kèm trạng thái qua `onUpdateProgress`. |
 | `relaunchApp()` | `update:relaunch` | không | `undefined`; kích hoạt relaunch/installer/OTA nếu có. |
 
-`window.catcutStudio` và `window.foxStudio` là alias của cùng object `r`; chúng dùng các kênh `catcut:*` và `update:*` ở trên.
+`window.catcutStudio` và `window.foxStudio` là alias của cùng object bridge (`src/preload/bridge.ts`); chúng dùng các kênh `catcut:*` và `update:*` ở trên.
 
 ### Alias `fox:*` trong main
 
@@ -63,17 +67,17 @@ Main còn gửi `catcut:window-maximized-changed` khi cửa sổ maximize/unmaxi
 
 ## 4. Kiểm soát luồng và bảo mật
 
-- `I(event)` lấy `event.senderFrame.url`, parse origin và so với origin backend đang chạy; chỉ chấp nhận `N` (origin của URL đã nạp). Nếu chưa có `N` hoặc URL lạ, throw.
+- `assertTrustedIpcSender(event, getTrustedOrigin())` lấy `event.senderFrame.url`, parse origin và so với `trustedOrigin` (origin của URL backend đang chạy). Nếu chưa có `trustedOrigin` hoặc URL lạ, throw.
 - `openExternal` chỉ mở `http/https`; `will-navigate` và `setWindowOpenHandler` cũng chặn điều hướng ra ngoài origin backend (mở bằng trình duyệt ngoài nếu là http/https).
-- `openFolderDialog` ghi nhớ thư mục đã chọn vào `globalThis.__catcutApprovedExportDirs` để các luồng export kiểm tra quyền ghi.
+- `openFolderDialog` gọi callback `onFolderApproved` (chỉ gắn khi `CATCUT_SERVER_MODE=inprocess`) để thêm thư mục vào `globalThis.__catcutApprovedExportDirs` cho chế độ debug `inprocess`. Chế độ `utilityProcess` mặc định không mutate global này (xử lý cross-process thuộc Phase 2).
 - DevTools bị chặn phím tắt khi packaged; ở dev F5/Ctrl+Shift+R dùng reload có/không bỏ cache.
 - Không truyền dữ liệu nhạy cảm qua `window.postMessage` hoặc query string; session token nằm hoàn toàn trong main và được inject qua header HTTP.
 
 ## 5. Khi thêm kênh mới
 
-1. Định nghĩa tên kênh duy nhất, prefix `catcut:` cho tính năng app hoặc `update:` cho updater.
-2. Thêm `ipcMain.handle` trong `src/main/main.cjs`, gọi `I(event)` đầu tiên, validate tham số.
-3. Thêm method gọi `ipcRenderer.invoke` vào object `r` trong `src/preload/preload.cjs`.
-4. Cập nhật tài liệu này và kiểm tra qua DevTools `await window.catcut.tenMethod(...)`.
+1. Định nghĩa tên kênh duy nhất trong `src/shared/contracts/ipc/channels.ts` (prefix `catcut:` cho tính năng app hoặc `update:` cho updater), kèm schema Zod trong `schemas.ts` và kiểu method trong `bridge.ts`.
+2. Thêm `ipcMain.handle` (hoặc `ipcMain.on`) trong `src/main/ipc/handlers/`, gọi `assertTrustedIpcSender(event, getTrustedOrigin())` đầu tiên và parse tham số qua Zod.
+3. Thêm wrapper gọi `ipcRenderer.invoke` (hoặc `send`/`on`) trong `src/preload/api/` và nối vào `src/preload/bridge.ts`.
+4. Cập nhật tài liệu này cùng `tests/main/ipc-handlers.test.ts` / `tests/preload/preload-bridge.test.ts`, chạy `pnpm verify` và kiểm tra qua DevTools `await window.catcut.tenMethod(...)`.
 
-Tham khảo vị trí code: các handler được đăng ký trong hàm `it()` của `src/main/main.cjs`; preload chỉ dài 65 dòng và liệt kê toàn bộ API ở trên.
+Tham khảo vị trí code: các handler được đăng ký trong `src/main/ipc/handlers/{app,window,update}.ts` qua `registerIpcHandlers`; preload được tổ chức tại `src/preload/api/{app,window,updater}.ts` và `src/preload/bridge.ts`.

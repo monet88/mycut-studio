@@ -1,3 +1,6 @@
-// Phase 0 boundary stub: runtime loads out/runtime/dist-electron/preload.cjs verbatim.
+import { contextBridge, ipcRenderer, webUtils } from "electron";
+import { exposeCatCutBridge } from "./bridge";
+
 export type { CatCutBridge } from "./index.d";
-export const PHASE_0_LEGACY_PRELOAD = true;
+
+exposeCatCutBridge({ contextBridge, ipcRenderer, webUtils });

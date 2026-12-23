@@ -2,6 +2,10 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: "tests/e2e",
+  projects: [
+    { name: "unpackaged", testMatch: /(?:^|[\\/])smoke\.spec\.ts$/ },
+    { name: "packaged", testMatch: /(?:^|[\\/])packaged-smoke\.spec\.ts$/ },
+  ],
   workers: 1,
   fullyParallel: false,
   retries: 0,

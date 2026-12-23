@@ -1,8 +1,27 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { startLegacyBackend } from "../helpers/legacy-backend-harness";
+// @ts-expect-error TS7016: untyped .mjs script
+import { cleanDirResilient as cleanDirResilientUntyped } from "../../scripts/stage-runtime.mjs";
+
+const cleanDirResilient = cleanDirResilientUntyped as (
+  dirPath: string,
+  options?: {
+    fsDeps?: {
+      existsSync: (p: string) => boolean;
+      readdirSync: (p: string) => string[];
+      renameSync: (oldPath: string, newPath: string) => void;
+      rmSync: (p: string, opts?: Record<string, unknown>) => void;
+    };
+    sleepMs?: (ms: number) => void;
+    maxRenameAttempts?: number;
+    baseDelayMs?: number;
+    pid?: number;
+    now?: () => number;
+  },
+) => { renamedTo: string | null };
 
 const ROOT = path.resolve(__dirname, "../..");
 const RUNTIME_DIR = path.join(ROOT, "out", "runtime");
@@ -34,21 +53,28 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
       "native:fetch": "node scripts/native-fetch.mjs",
       dev: "node scripts/dev-launch.mjs",
       build: "node scripts/verify-electron.mjs && electron-vite build && node scripts/stage-runtime.mjs",
+      package: "pnpm build && node scripts/package-win.mjs",
       typecheck: "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
       lint: "oxlint --deny-warnings src tests scripts && node scripts/check-invariants.mjs",
       test: "vitest run",
-      "test:e2e": "playwright test",
+      "test:packaged": "vitest run --config vitest.packaged.config.mts",
+      "test:e2e": "playwright test --project=unpackaged",
+      "test:e2e:packaged": "playwright test --project=packaged",
       verify: "pnpm lint && pnpm typecheck && pnpm build && pnpm test && pnpm test:e2e",
+      "verify:packaged": "pnpm run package && pnpm run test:packaged && pnpm run test:e2e:packaged",
     });
 
     expect(pkg.dependencies).toBeUndefined();
     expect(pkg.devDependencies).toEqual({
+      "@electron/asar": "3.4.1",
+      "@electron/fuses": "2.1.3",
       "@playwright/test": "1.66.1",
       "@types/node": "24.19.5",
       "@types/react": "19.3.4",
       "@types/react-dom": "19.3.0",
       "@vitejs/plugin-react": "6.4.0",
       electron: "45.5.0",
+      "electron-builder": "26.18.0",
       "electron-vite": "6.0.0",
       esbuild: "0.28.2",
       jsdom: "31.3.0",
@@ -62,32 +88,37 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
     });
   });
 
-  it("stages out/runtime with verbatim legacy UI, main, preload, backend, data, and resource dirs", () => {
+  it("builds TS main/preload bundles and stages out/runtime backend, UI, data, and resource dirs", () => {
+    const mainBundlePath = path.join(ROOT, "out", "main", "index.js");
+    const preloadBundlePath = path.join(ROOT, "out", "preload", "index.js");
+    expect(existsSync(mainBundlePath)).toBe(true);
+    expect(existsSync(preloadBundlePath)).toBe(true);
+
+    const mainBundle = readFileSync(mainBundlePath, "utf8");
+    expect(mainBundle).not.toContain("main.cjs");
+    expect(mainBundle).not.toContain("preload.cjs");
+    expect(mainBundle).not.toContain("process.chdir");
+
     const runtimePkg = JSON.parse(readFileSync(path.join(RUNTIME_DIR, "package.json"), "utf8")) as {
       name: string;
       version: string;
       private: boolean;
       type?: string;
-      main: string;
+      main?: string;
     };
     expect(runtimePkg).toEqual({
       name: "catcut",
       version: "1.0.3",
       private: true,
-      main: "dist-electron/main.cjs",
     });
     expect(runtimePkg.type).toBeUndefined();
+    expect(runtimePkg.main).toBeUndefined();
 
-    // Verbatim UI index.html and legacy bundles
+    // Verbatim UI index.html and backend bundle; legacy main/preload are no longer staged.
     expect(readFileSync(path.join(RUNTIME_DIR, "dist", "index.html"))).toEqual(
       readFileSync(path.join(ROOT, "catcut-clone", "dist", "index.html")),
     );
-    expect(readFileSync(path.join(RUNTIME_DIR, "dist-electron", "main.cjs"))).toEqual(
-      readFileSync(path.join(ROOT, "src", "main", "main.cjs")),
-    );
-    expect(readFileSync(path.join(RUNTIME_DIR, "dist-electron", "preload.cjs"))).toEqual(
-      readFileSync(path.join(ROOT, "src", "preload", "preload.cjs")),
-    );
+    expect(existsSync(path.join(RUNTIME_DIR, "dist-electron"))).toBe(false);
     expect(readFileSync(path.join(RUNTIME_DIR, "dist-server", "server.cjs"))).toEqual(
       readFileSync(path.join(ROOT, "src", "backend", "server.cjs")),
     );
@@ -151,5 +182,66 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
     } finally {
       await backend.stop();
     }
+  });
+
+  it("cleans runtime dir via rename-aside fallback when Windows throws transient EPERM on rmSync", () => {
+    const parent = path.join(ROOT, "out");
+    const target = path.join(parent, "runtime");
+    const staleLeftover = ".runtime-stale-old-1";
+    const expectedStale = path.join(parent, ".runtime-stale-999-123456-1");
+    let targetPresent = true;
+    const removed: string[] = [];
+    const renamed: Array<[string, string]> = [];
+    const slept: number[] = [];
+
+    const fsDeps = {
+      existsSync: (p: string) => (p === parent ? true : p === target ? targetPresent : false),
+      readdirSync: (p: string) => (p === parent ? ["runtime", staleLeftover, "main"] : []),
+      renameSync: (oldPath: string, newPath: string) => {
+        renamed.push([oldPath, newPath]);
+        if (oldPath === target) targetPresent = false;
+      },
+      rmSync: (p: string) => {
+        removed.push(p);
+        if (p === target || p === expectedStale) {
+          const err = new Error(`EPERM: ${p}`) as NodeJS.ErrnoException;
+          err.code = "EPERM";
+          throw err;
+        }
+      },
+    };
+
+    const result = cleanDirResilient(target, {
+      fsDeps,
+      sleepMs: (ms) => slept.push(ms),
+      pid: 999,
+      now: () => 123456,
+    });
+
+    expect(result.renamedTo).toBe(expectedStale);
+    expect(targetPresent).toBe(false);
+    expect(renamed).toEqual([[target, expectedStale]]);
+    expect(removed).toContain(path.join(parent, staleLeftover));
+    expect(removed).toContain(target);
+    expect(removed).toContain(expectedStale);
+    expect(slept).toEqual([]);
+  });
+
+  it("rethrows non-transient errors from cleanDirResilient without renaming", () => {
+    const renameSync = vi.fn();
+    const target = path.join(ROOT, "out", "runtime");
+    const fsDeps = {
+      existsSync: () => true,
+      readdirSync: () => [],
+      renameSync,
+      rmSync: () => {
+        const err = new Error("EACCES") as NodeJS.ErrnoException;
+        err.code = "EACCES";
+        throw err;
+      },
+    };
+
+    expect(() => cleanDirResilient(target, { fsDeps })).toThrow("EACCES");
+    expect(renameSync).not.toHaveBeenCalled();
   });
 });

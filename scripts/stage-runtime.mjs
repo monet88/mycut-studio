@@ -1,16 +1,85 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RUNTIME = path.join(ROOT, "out", "runtime");
+const STALE_PREFIX = ".runtime-stale-";
+const TRANSIENT_LOCK_CODES = new Set(["EPERM", "EBUSY", "ENOTEMPTY"]);
+
+function defaultSleepMs(ms) {
+  if (ms <= 0) return;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function isTransientLockError(err) {
+  return Boolean(err && typeof err === "object" && TRANSIENT_LOCK_CODES.has(err.code));
+}
+
+export function cleanDirResilient(
+  dirPath,
+  {
+    fsDeps = { existsSync, readdirSync, renameSync, rmSync },
+    sleepMs = defaultSleepMs,
+    maxRenameAttempts = 5,
+    baseDelayMs = 100,
+    pid = process.pid,
+    now = () => Date.now(),
+  } = {},
+) {
+  const parent = path.dirname(dirPath);
+  if (fsDeps.existsSync(parent)) {
+    try {
+      for (const entry of fsDeps.readdirSync(parent)) {
+        if (!entry.startsWith(STALE_PREFIX)) continue;
+        try {
+          fsDeps.rmSync(path.join(parent, entry), { recursive: true, force: true, maxRetries: 2, retryDelay: 50 });
+        } catch {
+          // Leave locked stale siblings for a subsequent staging pass.
+        }
+      }
+    } catch {
+      // Ignore parent sweep errors so staging can proceed normally.
+    }
+  }
+
+  if (!fsDeps.existsSync(dirPath)) {
+    return { renamedTo: null };
+  }
+
+  try {
+    fsDeps.rmSync(dirPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    return { renamedTo: null };
+  } catch (err) {
+    if (!isTransientLockError(err)) throw err;
+  }
+
+  let lastError;
+  for (let attempt = 1; attempt <= maxRenameAttempts; attempt++) {
+    const stalePath = path.join(parent, `${STALE_PREFIX}${pid}-${now()}-${attempt}`);
+    try {
+      fsDeps.renameSync(dirPath, stalePath);
+      try {
+        fsDeps.rmSync(stalePath, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      } catch {
+        // Target path is already free; ignore transient lock while deleting the moved sibling.
+      }
+      return { renamedTo: stalePath };
+    } catch (err) {
+      lastError = err;
+      if (!isTransientLockError(err) || attempt === maxRenameAttempts) {
+        throw err;
+      }
+      sleepMs(baseDelayMs * attempt);
+    }
+  }
+  throw lastError;
+}
 
 const REQUIRED_PATHS = [
   path.join(ROOT, "catcut-clone", "dist", "index.html"),
   path.join(ROOT, "catcut-clone", "server"),
   path.join(ROOT, "catcut-clone", "scripts"),
-  path.join(ROOT, "src", "main", "main.cjs"),
-  path.join(ROOT, "src", "preload", "preload.cjs"),
   path.join(ROOT, "src", "backend", "server.cjs"),
   path.join(ROOT, "extracted", "backend", "data", "voices.dat"),
   path.join(ROOT, "extracted", "backend", "data", "preview_scripts.dat"),
@@ -44,8 +113,7 @@ export function stageRuntime({ allowMissingNative = process.argv.includes("--all
     );
   }
 
-  rmSync(RUNTIME, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  mkdirSync(path.join(RUNTIME, "dist-electron"), { recursive: true });
+  cleanDirResilient(RUNTIME);
   mkdirSync(path.join(RUNTIME, "dist-server", "data"), { recursive: true });
   mkdirSync(path.join(RUNTIME, "server", "data"), { recursive: true });
   mkdirSync(path.join(RUNTIME, "bin"), { recursive: true });
@@ -57,7 +125,6 @@ export function stageRuntime({ allowMissingNative = process.argv.includes("--all
         name: "catcut",
         version: "1.0.3",
         private: true,
-        main: "dist-electron/main.cjs",
       },
       null,
       2,
@@ -69,8 +136,6 @@ export function stageRuntime({ allowMissingNative = process.argv.includes("--all
   cpSync(path.join(ROOT, "catcut-clone", "server"), path.join(RUNTIME, "server"), { recursive: true });
   cpSync(path.join(ROOT, "catcut-clone", "scripts"), path.join(RUNTIME, "scripts"), { recursive: true });
 
-  copyFileSync(path.join(ROOT, "src", "main", "main.cjs"), path.join(RUNTIME, "dist-electron", "main.cjs"));
-  copyFileSync(path.join(ROOT, "src", "preload", "preload.cjs"), path.join(RUNTIME, "dist-electron", "preload.cjs"));
   copyFileSync(path.join(ROOT, "src", "backend", "server.cjs"), path.join(RUNTIME, "dist-server", "server.cjs"));
 
   for (const dat of ["voices.dat", "preview_scripts.dat"]) {
@@ -86,5 +151,5 @@ export function stageRuntime({ allowMissingNative = process.argv.includes("--all
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   stageRuntime();
-  console.log(`Staged legacy runtime at ${RUNTIME}`);
+  console.log(`Staged runtime resources at ${RUNTIME}`);
 }

@@ -1,0 +1,62 @@
+appId: com.catcut.desktop
+productName: CatCut
+asar: true
+npmRebuild: false
+nodeGypRebuild: false
+buildDependenciesFromSource: false
+electronDist: node_modules/electron/dist
+directories:
+  output: release
+files:
+  - package.json
+  - out/main/**/*
+  - out/preload/**/*
+  - from: src/backend
+    to: backend
+    filter:
+      - server.cjs
+  - from: extracted/backend/data
+    to: backend/data
+    filter:
+      - "*.dat"
+  - from: catcut-clone/dist
+    to: ui
+  - "!**/node_modules/**/*"
+extraResources:
+  - from: native/bin
+    to: bin
+  - from: catcut-clone/server
+    to: server
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+  - from: extracted/backend/data
+    to: server/data
+    filter:
+      - "*.dat"
+  - from: catcut-clone/scripts
+    to: scripts
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+win:
+  executableName: CatCut
+  icon: catcut-clone/dist/favicon.ico
+  signAndEditExecutable: true
+  target:
+    - target: dir
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: true
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
