@@ -82,6 +82,7 @@ export interface IsolatedElectronHandle {
   electronApp: ElectronApplication;
   tempRoot: string;
   userDataDir: string;
+  getStdioLogs: () => string;
 }
 
 export async function launchIsolatedElectron(
@@ -118,7 +119,21 @@ export async function launchIsolatedElectron(
     ...(options.timeout ? { timeout: options.timeout } : {}),
   });
 
-  return { electronApp, tempRoot, userDataDir };
+  const stdioChunks: string[] = [];
+  const appendLog = (label: string, chunk: Buffer) => {
+    stdioChunks.push(`[${label}] ${chunk.toString()}`);
+    if (stdioChunks.length > 200) stdioChunks.shift();
+  };
+  const proc = electronApp.process();
+  proc?.stdout?.on("data", (chunk: Buffer) => appendLog("stdout", chunk));
+  proc?.stderr?.on("data", (chunk: Buffer) => appendLog("stderr", chunk));
+
+  return {
+    electronApp,
+    tempRoot,
+    userDataDir,
+    getStdioLogs: () => stdioChunks.join(""),
+  };
 }
 
 export async function waitForLoopbackWindow(electronApp: ElectronApplication, timeoutMs = 25_000): Promise<Page> {

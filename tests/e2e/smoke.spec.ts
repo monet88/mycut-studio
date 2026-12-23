@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type TestInfo } from "@playwright/test";
 import { PRELOAD_GLOBALS } from "../../src/shared/contracts/ipc/channels";
 import {
   PRELOAD_BRIDGE_MEMBERS,
@@ -17,7 +17,26 @@ const ROOT = path.resolve(__dirname, "../..");
 const RUNTIME_DIR = path.join(ROOT, "out", "runtime");
 const REMOTE_DEBUGGING_PORT = 9223;
 
-test("CatCut Electron smoke: isolated boot, network isolation, preload, API, project creation, clean teardown", async () => {
+async function attachDiagnosticsOnFailure(
+  testInfo: TestInfo,
+  userDataDir: string,
+  getStdioLogs: () => string,
+): Promise<void> {
+  if (testInfo.status === testInfo.expectedStatus) return;
+  const stdio = getStdioLogs();
+  if (stdio) {
+    await testInfo.attach("electron-stdio.log", { body: stdio, contentType: "text/plain" });
+  }
+  const mainLogPath = path.join(userDataDir, "logs", "catcut-main.log");
+  if (existsSync(mainLogPath)) {
+    await testInfo.attach("catcut-main.log", {
+      body: readFileSync(mainLogPath, "utf8"),
+      contentType: "text/plain",
+    });
+  }
+}
+
+test("CatCut Electron smoke: isolated boot, network isolation, preload, API, project creation, clean teardown", async ({ browserName: _browserName }, testInfo) => {
   if (!existsSync(path.join(RUNTIME_DIR, "dist-electron", "main.cjs"))) {
     throw new Error(`Missing staged runtime at ${RUNTIME_DIR}. Run "pnpm build" before "pnpm test:e2e".`);
   }
@@ -28,7 +47,7 @@ test("CatCut Electron smoke: isolated boot, network isolation, preload, API, pro
     );
   }
 
-  const { electronApp, tempRoot, userDataDir } = await launchIsolatedElectron(RUNTIME_DIR, {
+  const { electronApp, tempRoot, userDataDir, getStdioLogs } = await launchIsolatedElectron(RUNTIME_DIR, {
     prefix: "catcut-e2e-smoke-",
   });
 
@@ -216,6 +235,76 @@ test("CatCut Electron smoke: isolated boot, network isolation, preload, API, pro
     const portReleased = await waitForPortReleased(backendPort, 5_000, 100);
     expect(portReleased).toBe(true);
   } finally {
+    await attachDiagnosticsOnFailure(testInfo, userDataDir, getStdioLogs);
+    if (!closed) {
+      await closeElectronBounded(electronApp, 10_000);
+    }
+    cleanupTempDir(tempRoot);
+  }
+});
+
+test("CatCut scaffold root entry (out/main/index.js) boots legacy Dashboard, preload bridge, and backend", async ({ browserName: _browserName }, testInfo) => {
+  if (!existsSync(path.join(ROOT, "out", "main", "index.js"))) {
+    throw new Error(`Missing built entry at ${path.join(ROOT, "out", "main", "index.js")}. Run "pnpm build" first.`);
+  }
+  if (!(await isPortFree(REMOTE_DEBUGGING_PORT))) {
+    throw new Error(`Remote debugging port ${REMOTE_DEBUGGING_PORT} is already in use on 127.0.0.1.`);
+  }
+
+  const { electronApp, tempRoot, userDataDir, getStdioLogs } = await launchIsolatedElectron(ROOT, {
+    prefix: "catcut-root-entry-e2e-",
+  });
+  let backendPort: number | null = null;
+  let closed = false;
+
+  try {
+    const mainWindow = await waitForLoopbackWindow(electronApp, 25_000);
+    await mainWindow.waitForLoadState("domcontentloaded", { timeout: 15_000 });
+    await mainWindow.waitForFunction(
+      () => {
+        const doc = (globalThis as unknown as { document?: { getElementById: (id: string) => { childElementCount: number } | null } }).document;
+        const root = doc?.getElementById("root");
+        return Boolean(root && root.childElementCount > 0);
+      },
+      undefined,
+      { timeout: 15_000 },
+    );
+
+    const surface = await mainWindow.evaluate(
+      async ({ globals, members }) => {
+        const win = globalThis as unknown as Record<string, Record<string, unknown> | undefined>;
+        const exposedGlobals = globals.filter((g) => Boolean(win[g]));
+        const missingByGlobal: Record<string, string[]> = {};
+        for (const g of globals) {
+          const obj = win[g] || {};
+          missingByGlobal[g] = members.filter((m) => !(m in obj));
+        }
+        const appInfo = await (win.catcut as { getAppInfo: () => Promise<{ version: string; port: number }> }).getAppInfo();
+        const appVersion = await (
+          win.catcut as { getAppVersion: () => Promise<{ currentVersion: string; factoryVersion: string }> }
+        ).getAppVersion();
+        const projectsRes = await fetch("/api/projects");
+        return { exposedGlobals, missingByGlobal, appInfo, appVersion, projectsStatus: projectsRes.status };
+      },
+      { globals: [...PRELOAD_GLOBALS], members: [...PRELOAD_BRIDGE_MEMBERS] },
+    );
+
+    expect(surface.exposedGlobals).toEqual([...PRELOAD_GLOBALS]);
+    for (const missing of Object.values(surface.missingByGlobal)) {
+      expect(missing).toEqual([]);
+    }
+    expect(surface.appInfo.version).toBe("1.0.3");
+    expect(surface.appVersion).toEqual({ currentVersion: "1.0.3", factoryVersion: "1.0.3" });
+    expect(surface.appInfo.port).toBeGreaterThanOrEqual(6500);
+    expect(surface.appInfo.port).toBeLessThanOrEqual(6599);
+    expect(surface.projectsStatus).toBe(200);
+    backendPort = surface.appInfo.port;
+
+    await closeElectronBounded(electronApp, 10_000);
+    closed = true;
+    expect(await waitForPortReleased(backendPort, 5_000, 100)).toBe(true);
+  } finally {
+    await attachDiagnosticsOnFailure(testInfo, userDataDir, getStdioLogs);
     if (!closed) {
       await closeElectronBounded(electronApp, 10_000);
     }

@@ -27,20 +27,22 @@ Quy ước này tuân theo [ADR 0001](adr/0001-canonical-source-layout.md) và [
 ### Lệnh chuẩn Phase 0 (khuyên dùng)
 
 ```powershell
-corepack pnpm install --frozen-lockfile
-corepack pnpm run verify:electron
-corepack pnpm native:fetch
-corepack pnpm typecheck
-corepack pnpm build
-corepack pnpm dev
-corepack pnpm test
-corepack pnpm test:e2e
+pnpm install --frozen-lockfile
+pnpm run verify:electron
+pnpm native:fetch
+pnpm lint
+pnpm typecheck
+pnpm build
+pnpm dev
+pnpm test
+pnpm test:e2e
+pnpm verify
 ```
 
 - `pnpm build` chạy `verify:electron`, biên dịch boundary TypeScript qua `electron-vite` (`out/main/index.js`, `out/preload/index.js`, `out/renderer/`), và gọi `scripts/stage-runtime.mjs` để dựng `out/runtime/` gồm legacy UI, main, preload, backend, `.dat` catalogs (`dist-server/data/` và `server/data/`), Python wrappers và `native/bin/` FFmpeg.
 - `pnpm dev` (`scripts/dev-launch.mjs`) làm mới `out/runtime/`, xoá `ELECTRON_RUN_AS_NODE` và `TEST_RUNNER`, cô lập `LOCALAPPDATA`/`APPDATA` vào `.cache/dev-data` (hoặc `CATCUT_DATA_ROOT`) rồi chạy Electron.
-- `pnpm native:fetch` (`scripts/native-fetch.mjs`) tải và xác minh SHA-256 cho nhóm `ffmpeg` (bắt buộc) vào `native/bin/` với cache `.cache/native-assets` (hoặc `CATCUT_NATIVE_CACHE`).
-- `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` chạy TypeScript check, Vitest và Playwright `_electron` smoke test; pipeline đầy đủ chạy trên CI tại `.github/workflows/ci-windows.yml`.
+- `pnpm native:fetch` (`scripts/native-fetch.mjs`) tải và xác minh SHA-256 cho nhóm `ffmpeg` (bắt buộc) vào `native/bin/` với cache dùng chung `%LOCALAPPDATA%\catcut-native-cache` (hoặc `CATCUT_NATIVE_CACHE`).
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` chạy oxlint + kiểm tra invariant (`scripts/check-invariants.mjs`), TypeScript check, Vitest (Node/jsdom) và Playwright `_electron` smoke test; `pnpm verify` chạy nối tiếp toàn bộ cổng kiểm tra. Pipeline CI đầy đủ nằm tại `.github/workflows/ci-windows.yml`.
 
 ### Launcher rollback legacy
 
@@ -168,5 +170,5 @@ catcut-portable\run-portable.cmd
 
 - Chỉ commit source/docs/tests/tools; không commit `out/`, `release/`, `native/bin/`, `.cache/`, `coverage/`, `test-results/`, `playwright-report/`, `catcut-portable/`, `build/`, `.data/`, `*.deob.cjs` hoặc log.
 - Chạy xác minh đầy đủ trước khi kết thúc thay đổi code: `corepack pnpm typecheck`, `corepack pnpm build`, `corepack pnpm test`, `corepack pnpm test:e2e`.
-- Đảm bảo không sửa nhầm legacy files khi làm việc ở Phase 0 (`git diff integration/phase-0 -- src/main/main.cjs src/preload/preload.cjs src/backend/server.cjs catcut-clone extracted tools` rỗng).
+- Đảm bảo không sửa nhầm legacy files khi làm việc ở Phase 0 (`git diff main -- src/main/main.cjs src/preload/preload.cjs src/backend/server.cjs catcut-clone extracted tools` rỗng).
 - **Hạng mục chuyển giao Phase 1+ (ngoài scope Phase 0):** tách main/preload sang TypeScript ở Phase 1 và backend ở Phase 2 ([ADR 0005](adr/0005-module-architecture-main-preload-backend.md)); port UI sang React TSX/Vite HMR/i18n ở Phase 3+ ([ADR 0011](adr/0011-ui-architecture-and-reconstruction-strategy.md)); đóng gói NSIS/ASAR fuses/OTA hardening ở Phase 6 ([ADR 0004](adr/0004-build-toolchain-workspace-packaging.md), [ADR 0012](adr/0012-migration-sequence-and-phase-gates.md)). Checklist chi tiết: [TESTING.md](TESTING.md).

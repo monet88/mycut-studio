@@ -2,14 +2,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { PRELOAD_GLOBALS } from "../../src/shared/contracts/ipc/channels";
-import {
-  PRELOAD_BRIDGE_MEMBERS,
-  cleanupTempDir,
-  closeElectronBounded,
-  launchIsolatedElectron,
-  waitForLoopbackWindow,
-} from "../helpers/electron-test-utils";
 import { startLegacyBackend } from "../helpers/legacy-backend-harness";
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -43,8 +35,10 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
       dev: "node scripts/dev-launch.mjs",
       build: "node scripts/verify-electron.mjs && electron-vite build && node scripts/stage-runtime.mjs",
       typecheck: "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+      lint: "oxlint --deny-warnings src tests scripts && node scripts/check-invariants.mjs",
       test: "vitest run",
       "test:e2e": "playwright test",
+      verify: "pnpm lint && pnpm typecheck && pnpm build && pnpm test && pnpm test:e2e",
     });
 
     expect(pkg.dependencies).toBeUndefined();
@@ -58,6 +52,7 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
       "electron-vite": "6.0.0",
       esbuild: "0.28.2",
       jsdom: "31.3.0",
+      oxlint: "1.99.0",
       react: "19.3.1",
       "react-dom": "19.3.1",
       typescript: "6.0.3",
@@ -157,73 +152,4 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
       await backend.stop();
     }
   });
-
-  it("boots real Electron app via out/main/index.js, renders Dashboard, completes backend handshake, and exposes 4 preload globals / 21 members", async () => {
-    let phase = "electron.launch";
-    const { electronApp, tempRoot } = await launchIsolatedElectron(ROOT, {
-      prefix: "catcut-electron-test-",
-      timeout: 25_000,
-    });
-
-    try {
-      phase = "waitForMainWindow";
-      const mainWindow = await waitForLoopbackWindow(electronApp, 25_000);
-
-      phase = "waitForLoadState";
-      await mainWindow.waitForLoadState("domcontentloaded", { timeout: 15_000 });
-      phase = "waitForRootMount";
-      await mainWindow.waitForFunction(
-        () => {
-          const doc = (globalThis as unknown as { document?: { getElementById: (id: string) => { childElementCount: number } | null } }).document;
-          const root = doc?.getElementById("root");
-          return Boolean(root && root.childElementCount > 0);
-        },
-        undefined,
-        { timeout: 15_000 },
-      );
-      phase = "evaluateSurface";
-
-      const surface = await mainWindow.evaluate(
-        async ({ globals, members }) => {
-          const win = globalThis as unknown as Record<string, Record<string, unknown> | undefined>;
-          const exposedGlobals = globals.filter((g) => Boolean(win[g]));
-          const missingByGlobal: Record<string, string[]> = {};
-          for (const g of globals) {
-            const obj = win[g] || {};
-            missingByGlobal[g] = members.filter((m) => !(m in obj));
-          }
-          const appInfo = await (win.catcut as { getAppInfo: () => Promise<{ version: string; port: number }> }).getAppInfo();
-          const appVersion = await (
-            win.catcut as { getAppVersion: () => Promise<{ currentVersion: string; factoryVersion: string }> }
-          ).getAppVersion();
-          const projectsRes = await fetch("/api/projects");
-          return {
-            exposedGlobals,
-            missingByGlobal,
-            appInfo,
-            appVersion,
-            projectsStatus: projectsRes.status,
-          };
-        },
-        { globals: [...PRELOAD_GLOBALS], members: [...PRELOAD_BRIDGE_MEMBERS] },
-      );
-
-      expect(surface.exposedGlobals).toEqual([...PRELOAD_GLOBALS]);
-      for (const missing of Object.values(surface.missingByGlobal)) {
-        expect(missing).toEqual([]);
-      }
-      expect(surface.appInfo.version).toBe("1.0.3");
-      expect(surface.appVersion.currentVersion).toBe("1.0.3");
-      expect(surface.appVersion.factoryVersion).toBe("1.0.3");
-      expect(surface.appInfo.port).toBeGreaterThanOrEqual(6500);
-      expect(surface.appInfo.port).toBeLessThanOrEqual(6599);
-      expect(surface.projectsStatus).toBe(200);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new Error(`[phase=${phase}] ${msg}`);
-    } finally {
-      await closeElectronBounded(electronApp, 10_000);
-      cleanupTempDir(tempRoot);
-    }
-  }, 90_000);
 });

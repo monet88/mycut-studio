@@ -12,8 +12,10 @@
     "dev": "node scripts/dev-launch.mjs",
     "build": "node scripts/verify-electron.mjs && electron-vite build && node scripts/stage-runtime.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "lint": "oxlint --deny-warnings src tests scripts && node scripts/check-invariants.mjs",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "verify": "pnpm lint && pnpm typecheck && pnpm build && pnpm test && pnpm test:e2e"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
@@ -25,6 +27,7 @@
     "electron-vite": "6.0.0",
     "esbuild": "0.28.2",
     "jsdom": "31.3.0",
+    "oxlint": "1.99.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "typescript": "6.0.3",

@@ -82,7 +82,7 @@ describe("Shared contracts: domain/project", () => {
     expect((parsed as Record<string, unknown>).legacyCustomFlag).toBe("keep-me");
     expect((parsed.segments[0] as Record<string, unknown>).futureSegmentMeta).toEqual({ nested: 42 });
     expect((parsed.overlayClips[0] as Record<string, unknown>).customOverlayProp).toBe(true);
-    expect((parsed.mediaAssets?.[0] as Record<string, unknown>).customAssetTag).toBe("raw");
+    expect((parsed.mediaAssets?.[0] as Record<string, unknown> | undefined)?.customAssetTag).toBe("raw");
   });
 
   it("rejects invalid core fields in ProjectSchema and ExportOptionsSchema", () => {
@@ -108,7 +108,7 @@ describe("Shared contracts: domain/settings & domain/export", () => {
     expect(parsed.language).toBe("en");
     expect(parsed.telemetryEnabled).toBe(false);
     expect((parsed as Record<string, unknown>).futureSetting).toBe("preserve");
-    expect((parsed.aiKeys?.[0] as Record<string, unknown>).extraKeyField).toBe(1);
+    expect((parsed.aiKeys?.[0] as Record<string, unknown> | undefined)?.extraKeyField).toBe(1);
     expect((parsed.ttsSettings as Record<string, unknown>).extraTtsField).toBe("ok");
   });
 

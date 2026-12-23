@@ -60,6 +60,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: pnpm native:fetch
 
+      - name: Lint & invariants
+        run: pnpm lint
+
       - name: Typecheck
         run: pnpm typecheck
 

@@ -6,10 +6,10 @@ Tài liệu cho phần binary không có mã nguồn gốc trong repo. Các thà
 
 Toàn bộ binary/model ngoài git được ghim phiên bản, kích thước, SHA-256 và thông tin bản quyền trong `native-assets.manifest.json` (schema `1`, profile `catcut-1.0.3-win64`).
 
-- **Lệnh bootstrap mặc định:** `corepack pnpm native:fetch` (`scripts/native-fetch.mjs`) chỉ tải các asset `required: true` (hiện tại là nhóm `ffmpeg` từ release private `monet88/catcut@native-assets-v1`, giải nén vào `native/bin/`).
+- **Lệnh bootstrap mặc định:** `pnpm native:fetch` (`scripts/native-fetch.mjs`) chỉ tải các asset `required: true` (hiện tại là nhóm `ffmpeg` từ release private `monet88/catcut@native-assets-v1`, giải nén vào `native/bin/`).
 - **Xác thực release private:** yêu cầu `gh auth login` hoặc biến `GH_TOKEN`/`GITHUB_TOKEN` có quyền `contents: read`.
-- **Nhóm tùy chọn (`required: false`):** `python-runtime`, `vieneu`, `audio8`, `whisper`, `stt-runtime`, `yt-dlp`. Chỉ tải khi truyền `--group <tên,...>` (ví dụ `corepack pnpm native:fetch -- --group python-runtime,whisper`); mặc định không tải trong `pnpm install`, `pnpm test` hay CI.
-- **Cache & chế độ:** cache tải về lưu ở `.cache/native-assets` (có thể đổi bằng `CATCUT_NATIVE_CACHE` hoặc `--cache-dir`). Hỗ trợ `--offline` (dùng cache đã xác minh) và `--verify-only` (kiểm tra file đích tại `native/`).
+- **Nhóm tùy chọn (`required: false`):** `python-runtime`, `vieneu`, `audio8`, `whisper`, `stt-runtime`, `yt-dlp`. Chỉ tải khi truyền `--group <tên,...>` (ví dụ `pnpm native:fetch -- --group python-runtime,whisper`); mặc định không tải trong `pnpm install`, `pnpm test` hay CI.
+- **Cache & chế độ:** cache tải về lưu dùng chung ở `%LOCALAPPDATA%\catcut-native-cache` (có thể đổi bằng `CATCUT_NATIVE_CACHE` hoặc `--cache-dir`). Hỗ trợ `--offline` (dùng cache đã xác minh) và `--verify-only` (kiểm tra file đích tại `native/`).
 - **Staging:** `scripts/stage-runtime.mjs` (chạy trong `pnpm build` / `pnpm dev`) copy `native/bin/` sang `out/runtime/bin/`, yêu cầu đủ 10 file FFmpeg/DLL/license trừ khi truyền `--allow-missing-native`.
 
 ## 1. Thành phần đang có

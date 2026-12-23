@@ -12,17 +12,22 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
+function defaultCacheDir() {
+  return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), ".cache"), "catcut-native-cache");
+}
+
 function parseArgs(argv) {
   const opts = {
     groups: [],
     manifest: path.join(ROOT, "native-assets.manifest.json"),
-    cacheDir: process.env.CATCUT_NATIVE_CACHE || path.join(ROOT, ".cache", "native-assets"),
+    cacheDir: process.env.CATCUT_NATIVE_CACHE || defaultCacheDir(),
     destRoot: ROOT,
     offline: false,
     verifyOnly: false,

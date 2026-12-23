@@ -7,26 +7,30 @@ Repo sử dụng **Vitest** cho kiểm thử unit/characterization/integration v
 ### Lệnh chạy cục bộ
 
 ```powershell
-corepack pnpm typecheck
-corepack pnpm build
-corepack pnpm test
-corepack pnpm test:e2e
+pnpm lint
+pnpm typecheck
+pnpm build
+pnpm test
+pnpm test:e2e
+# hoặc chạy trọn bộ:
+pnpm verify
 ```
 
 | Suite | Vị trí | Nội dung kiểm tra |
 | --- | --- | --- |
+| Lint & Invariants | `.oxlintrc.json`, `scripts/check-invariants.mjs` | Kiểm tra oxlint (`--deny-warnings`) và invariant ADR 0004/0005/0006/0010. |
 | Typecheck | `tsconfig.json`, `tsconfig.node.json` | Kiểm tra type cho renderer, main, preload và shared contracts. |
 | Characterization | `tests/characterization/legacy-surface.test.ts`, `http-auth.test.ts` | Khớp 177 route registrations (155 unique `/api/*` paths) với `tests/snapshots/legacy-routes.snapshot.json`; 29 main IPC channels + 1 preload-only hook (30 total) và 4 preload globals (21 members) với `tests/snapshots/legacy-ipc-preload.snapshot.json`; xác thực `x-catcut-session` (403 khi thiếu/sai token, 200 khi hợp lệ, miễn trừ `GET /api/auth/callback`). |
 | Contracts | `tests/contracts/contracts.test.ts` | Kiểm tra schema Zod v4 cho project config và IPC/preload boundary. |
 | Persistence | `tests/integration/project-persistence.test.ts` | Round-trip fixtures trong `tests/fixtures/projects/` (defaults, unknown keys, disk-first media assets, multi-timeline, imported subtitle file sync, `allowEmptyTimeline` wipe protection). |
-| Native & Runtime | `tests/native/native-fetch.test.ts`, `tests/scaffold/staged-runtime.test.ts` | Kiểm tra `native:fetch` (hash/cache/offline/redirect) và cấu trúc `out/runtime/` (UI, main, preload, backend, `.dat`, `bin/`). |
-| E2E Smoke | `tests/e2e/smoke.spec.ts` | Khởi chạy `out/runtime/` qua Playwright `_electron`, cô lập hoàn toàn mạng ngoài và dữ liệu người dùng. |
+| Native & Runtime | `tests/native/native-fetch.test.ts`, `tests/scaffold/staged-runtime.test.ts` | Kiểm tra `native:fetch` (hash/cache/offline/redirect) và cấu trúc `out/runtime/` (UI, main, preload, backend, `.dat`, `bin/`, Python wrappers) thuần Node/Vitest (không mở Electron). |
+| E2E Smoke | `tests/e2e/smoke.spec.ts` | Khởi chạy cả `out/runtime/` và root entry `out/main/index.js` qua Playwright `_electron`, cô lập mạng ngoài/dữ liệu người dùng và đính kèm log khi fail. |
 
 ### Windows CI (`.github/workflows/ci-windows.yml`)
 
 - Chạy trên `windows-2025` cho push lên `main`/`integration/**`, pull request vào `main` và `workflow_dispatch`.
 - Cache `.cache/electron` (theo `pnpm-lock.yaml`) và `.cache/native-assets` (theo `native-assets.manifest.json`).
-- Thứ tự bước: `pnpm install --frozen-lockfile` → `pnpm run verify:electron` → `pnpm native:fetch` (với `GH_TOKEN`) → `pnpm typecheck` → `pnpm build` → `pnpm test` → `pnpm test:e2e`, sau đó upload `playwright-report` và `test-results`.
+- Thứ tự bước: `pnpm install --frozen-lockfile` → `pnpm run verify:electron` → `pnpm native:fetch` (với `GH_TOKEN`) → `pnpm lint` → `pnpm typecheck` → `pnpm build` → `pnpm test` → `pnpm test:e2e`, sau đó upload `playwright-report` và `test-results`.
 
 ### Cô lập môi trường trong E2E smoke (`tests/e2e/smoke.spec.ts`)
 
