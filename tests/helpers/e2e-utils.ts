@@ -22,11 +22,23 @@ export async function installExternalNetworkBlocker(
   return blocked;
 }
 
-export function assertNoUnexpectedExternalRequests(blocked: BlockedExternalRequest[]): void {
+export interface ExternalRequestAssertionOptions {
+  allowGoogleFonts?: boolean;
+}
+
+export function assertNoUnexpectedExternalRequests(
+  blocked: BlockedExternalRequest[],
+  options: ExternalRequestAssertionOptions = {},
+): void {
   const telemetryOrServiceRequests = blocked.filter((r) =>
     /telemetry|feedback|catalog|update|manifest|r2\.|workers\.dev|supabase/i.test(r.url),
   );
   expect(telemetryOrServiceRequests).toEqual([]);
+
+  if (options.allowGoogleFonts === false) {
+    expect(blocked).toEqual([]);
+    return;
+  }
 
   const unexpectedExternal = blocked.filter(
     (r) => !/^https?:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com)\//i.test(r.url),

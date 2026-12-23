@@ -123,15 +123,22 @@ function wrapElectronHandle(
 
 export async function launchIsolatedElectron(
   entryDir: string,
-  options: { prefix?: string; timeout?: number; env?: Record<string, string> } = {},
+  options: {
+    prefix?: string;
+    timeout?: number;
+    env?: Record<string, string>;
+    beforeLaunch?: (userDataDir: string) => void;
+    extraArgs?: string[];
+  } = {},
 ): Promise<IsolatedElectronHandle> {
   const { tempRoot, userDataDir, env } = createIsolatedElectronEnv(options.prefix ?? "catcut-electron-test-");
   env.CATCUT_DISABLE_DEVTOOLS = "1";
   if (options.env) Object.assign(env, options.env);
+  options.beforeLaunch?.(userDataDir);
   const electronExecutable = require("electron") as string;
   const electronApp = await electron.launch({
     executablePath: electronExecutable,
-    args: [entryDir, ...SOFTWARE_WEBGL_FLAGS],
+    args: [entryDir, ...SOFTWARE_WEBGL_FLAGS, ...(options.extraArgs ?? [])],
     cwd: entryDir,
     env,
     ...(options.timeout ? { timeout: options.timeout } : {}),
@@ -225,7 +232,7 @@ export async function closeElectronBounded(
 
 export function cleanupTempDir(tempRoot: string): void {
   try {
-    rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    rmSync(tempRoot, { recursive: true, force: true, maxRetries: 15, retryDelay: 250 });
   } catch {
     // best-effort temp cleanup on Windows
   }

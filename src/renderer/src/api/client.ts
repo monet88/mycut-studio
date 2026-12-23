@@ -1,3 +1,4 @@
+import "../csp-init";
 import type { z } from "zod";
 import { SettingsSchema } from "../../../shared/contracts/domain/settings";
 import {
