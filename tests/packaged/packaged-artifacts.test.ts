@@ -45,6 +45,7 @@ const REQUIRED_ASAR_ENTRIES = [
   "backend/data/voices.dat",
   "backend/data/preview_scripts.dat",
   "ui/index.html",
+  "ui-next/index.html",
 ];
 
 function normalizeAsarEntry(entry: string): string {
@@ -86,6 +87,16 @@ describe("Packaged Windows artifacts (ADR 0004)", () => {
     const entrySet = new Set(entries);
     for (const required of REQUIRED_ASAR_ENTRIES) {
       expect(entrySet.has(required), `Missing ASAR entry: ${required}`).toBe(true);
+    }
+    for (const sharedAsset of [
+      "ui-next/fonts/inter-latin.woff2",
+      "ui-next/fonts/inter-vi.woff2",
+      "ui-next/catcut-logo.png",
+      "ui-next/catcut-white.svg",
+      "ui-next/favicon.ico",
+      "ui-next/favicon.png",
+    ]) {
+      expect(entrySet.has(sharedAsset), `Unexpected duplicate ASAR entry: ${sharedAsset}`).toBe(false);
     }
   });
 

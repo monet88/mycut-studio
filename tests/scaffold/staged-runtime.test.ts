@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { startLegacyBackend } from "../helpers/legacy-backend-harness";
@@ -116,10 +116,30 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
     expect(runtimePkg.type).toBeUndefined();
     expect(runtimePkg.main).toBeUndefined();
 
-    // Verbatim UI index.html and backend bundle; legacy main/preload are no longer staged.
+    // Verbatim legacy UI index.html, staged v2 ui-next/index.html (without duplicated public assets), and backend bundle.
     expect(readFileSync(path.join(RUNTIME_DIR, "dist", "index.html"))).toEqual(
       readFileSync(path.join(ROOT, "catcut-clone", "dist", "index.html")),
     );
+    const uiNextDir = path.join(RUNTIME_DIR, "ui-next");
+    expect(readFileSync(path.join(uiNextDir, "index.html"))).toEqual(
+      readFileSync(path.join(ROOT, "out", "renderer", "index.html")),
+    );
+    const v2AssetsDir = path.join(uiNextDir, "v2-assets");
+    expect(statSync(v2AssetsDir).isDirectory()).toBe(true);
+    const v2AssetFiles = readdirSync(v2AssetsDir);
+    expect(v2AssetFiles.some((name) => /^boot-[a-f0-9]+\.js$/i.test(name))).toBe(true);
+    for (const sharedAsset of [
+      "fonts/inter-latin.woff2",
+      "fonts/inter-vi.woff2",
+      "catcut-logo.png",
+      "catcut-white.svg",
+      "favicon.ico",
+      "favicon.png",
+    ]) {
+      expect(existsSync(path.join(uiNextDir, sharedAsset)), `Unexpected duplicate in ui-next: ${sharedAsset}`).toBe(
+        false,
+      );
+    }
     expect(existsSync(path.join(RUNTIME_DIR, "dist-electron"))).toBe(false);
     expect(readFileSync(path.join(RUNTIME_DIR, "dist-server", "server.cjs"))).toEqual(
       readFileSync(path.join(ROOT, "out", "backend", "server.cjs")),
