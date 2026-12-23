@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { t } from "./i18n";
 import { dismissAppSplash } from "./splash";
 
 interface ErrorBoundaryProps {
@@ -31,7 +32,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         ? this.state.error.message
         : typeof this.state.error === "string" && this.state.error
           ? this.state.error
-          : "An unexpected UI error occurred.";
+          : t("errors.unexpectedUiError");
 
     return (
       <div
@@ -50,7 +51,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           textAlign: "center",
         }}
       >
-        <h1 style={{ margin: 0, fontSize: "20px", fontWeight: 600 }}>CatCut failed to render</h1>
+        <h1 style={{ margin: 0, fontSize: "20px", fontWeight: 600 }}>
+          {t("errors.renderFailedTitle")}
+        </h1>
         <p style={{ margin: 0, maxWidth: "480px", color: "#94a3b8", fontSize: "14px" }}>
           {message}
         </p>
@@ -67,7 +70,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             fontWeight: 500,
           }}
         >
-          Open legacy dashboard
+          {t("errors.openLegacyDashboard")}
         </a>
       </div>
     );

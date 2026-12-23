@@ -54,7 +54,7 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
       dev: "node scripts/dev-launch.mjs",
       build: "node scripts/verify-electron.mjs && electron-vite build && node scripts/build-backend.mjs && node scripts/stage-runtime.mjs",
       package: "pnpm build && node scripts/package-win.mjs",
-      typecheck: "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+      typecheck: "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.renderer-tests.json --noEmit",
       lint: "oxlint --deny-warnings src tests scripts && node scripts/check-invariants.mjs",
       test: "vitest run",
       "test:packaged": "vitest run --config vitest.packaged.config.mts",

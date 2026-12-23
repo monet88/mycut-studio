@@ -223,6 +223,107 @@ export function findDisallowedBundleRequires(source, fileName = "server.cjs") {
   return disallowed;
 }
 
+const UI_STRING_ATTRS = new Set(["title", "placeholder", "aria-label"]);
+const ALLOWED_UI_LITERALS = new Set(["CatCut"]);
+const SEMVER_TAG_RE = /^v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+const NON_WORD_UI_RE = /^[\s\d\p{P}\p{S}]+$/u;
+
+function isAllowedUiLiteral(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  if (ALLOWED_UI_LITERALS.has(trimmed)) return true;
+  if (SEMVER_TAG_RE.test(trimmed)) return true;
+  return NON_WORD_UI_RE.test(trimmed);
+}
+
+function unwrapStaticExpression(expr) {
+  let current = expr;
+  while (current) {
+    if (
+      ts.isParenthesizedExpression(current) ||
+      ts.isAsExpression(current) ||
+      ts.isSatisfiesExpression(current) ||
+      ts.isTypeAssertionExpression(current)
+    ) {
+      current = current.expression;
+      continue;
+    }
+    return current;
+  }
+  return null;
+}
+
+export function findHardcodedUiStrings(relPath, sourceText) {
+  const violations = [];
+  const sf = ts.createSourceFile(relPath, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+
+  const report = (node, kind, text) => {
+    const trimmed = text.trim();
+    if (isAllowedUiLiteral(trimmed)) return;
+    const { line, character } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+    violations.push(`${relPath}:${line + 1}:${character + 1} hard-coded ${kind}: "${trimmed}"`);
+  };
+
+  const inspectUiExpression = (expr, kind) => {
+    const inner = unwrapStaticExpression(expr);
+    if (!inner) return;
+    if (ts.isStringLiteralLike(inner)) {
+      report(inner, kind, inner.text);
+      return;
+    }
+    if (ts.isConditionalExpression(inner)) {
+      inspectUiExpression(inner.whenTrue, kind);
+      inspectUiExpression(inner.whenFalse, kind);
+      return;
+    }
+    if (ts.isBinaryExpression(inner)) {
+      const op = inner.operatorToken.kind;
+      if (op === ts.SyntaxKind.AmpersandAmpersandToken) {
+        inspectUiExpression(inner.right, kind);
+      } else if (
+        op === ts.SyntaxKind.BarBarToken ||
+        op === ts.SyntaxKind.QuestionQuestionToken
+      ) {
+        inspectUiExpression(inner.left, kind);
+        inspectUiExpression(inner.right, kind);
+      }
+    }
+  };
+
+  const visit = (node) => {
+    if (ts.isJsxText(node)) {
+      if (!node.containsOnlyTriviaWhiteSpaces) {
+        report(node, "JSX text", node.text);
+      }
+      return;
+    }
+
+    if (
+      ts.isJsxExpression(node) &&
+      node.expression &&
+      (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))
+    ) {
+      inspectUiExpression(node.expression, "JSX expression");
+    }
+
+    if (ts.isJsxAttribute(node) && UI_STRING_ATTRS.has(node.name.getText(sf))) {
+      const attrName = node.name.getText(sf);
+      const init = node.initializer;
+      if (init && ts.isStringLiteral(init)) {
+        report(init, `attribute ${attrName}`, init.text);
+      } else if (init && ts.isJsxExpression(init) && init.expression) {
+        inspectUiExpression(init.expression, `attribute ${attrName}`);
+      }
+      return;
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sf);
+  return violations;
+}
+
 function runChecks() {
   const errors = [];
 
@@ -330,6 +431,12 @@ function runChecks() {
     for (const bad of findDisallowedBundleRequires(readFileSync(BUILT_BACKEND, "utf8"))) {
       errors.push(`out/backend/server.cjs contains disallowed ${bad}.`);
     }
+  }
+
+  // 8. src/renderer/src/**/*.tsx must not contain hard-coded UI strings outside minimal allowlist
+  for (const file of walk(path.join(ROOT, "src", "renderer", "src"))) {
+    if (!/\.tsx$/i.test(file)) continue;
+    errors.push(...findHardcodedUiStrings(rel(file), readFileSync(file, "utf8")));
   }
 
   if (errors.length > 0) {

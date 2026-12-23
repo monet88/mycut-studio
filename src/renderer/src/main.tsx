@@ -1,6 +1,9 @@
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import "./styles/tokens.css";
+import "./styles/base.css";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { t } from "./i18n";
 import { dismissAppSplash, installAppSplashHelper } from "./splash";
 
 installAppSplashHelper();
@@ -10,7 +13,7 @@ function AppShell() {
     dismissAppSplash();
   }, []);
 
-  return <main>CatCut Dashboard v2 Shell</main>;
+  return <main>{t("common.dashboardShell")}</main>;
 }
 
 const rootEl = document.getElementById("root");

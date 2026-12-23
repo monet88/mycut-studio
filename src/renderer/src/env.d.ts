@@ -1,5 +1,5 @@
-import "../../preload/index";
 /// <reference types="vite/client" />
+import "../../preload/index";
 import type { BootPrefs } from "../../shared/contracts";
 
 declare global {
