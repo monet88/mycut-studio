@@ -1,0 +1,362 @@
+import crypto from "node:crypto";
+import nodeFs from "node:fs";
+import http from "node:http";
+import https from "node:https";
+import path from "node:path";
+import type { UpdateManifest } from "../../shared/contracts";
+
+const MAX_REDIRECTS = 5;
+const REDIRECT_STATUS_CODES = new Set([301, 302, 307, 308]);
+const SENSITIVE_HEADERS = new Set([
+  "authorization",
+  "cookie",
+  "proxy-authorization",
+  "x-catcut-session",
+]);
+
+function normalizeHostname(hostname: string): string {
+  return hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+}
+
+export function isLoopbackHost(hostname: string): boolean {
+  const host = normalizeHostname(hostname);
+  return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "::ffff:127.0.0.1";
+}
+
+export function readOtaChannel(userDataDir: string, fs: typeof nodeFs = nodeFs): "beta" | "stable" {
+  try {
+    const channelPath = path.join(userDataDir, "ota-channel.txt");
+    if (fs.existsSync(channelPath)) {
+      return fs.readFileSync(channelPath, "utf-8").trim().toLowerCase() === "beta" ? "beta" : "stable";
+    }
+  } catch {
+    return "stable";
+  }
+  return "stable";
+}
+
+export interface ResolveUpdateUrlOptions {
+  userDataDir: string;
+  isPackaged: boolean;
+  env?: NodeJS.ProcessEnv;
+  fs?: typeof nodeFs;
+}
+
+export function resolveUpdateUrl(options: ResolveUpdateUrlOptions): string | null {
+  const env = options.env ?? process.env;
+  const raw = env.CATCUT_UPDATE_URL?.trim();
+  if (!raw) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+
+  const allowedProtocol =
+    parsed.protocol === "https:" ||
+    (!options.isPackaged && parsed.protocol === "http:" && isLoopbackHost(parsed.hostname));
+  if (!allowedProtocol) return null;
+
+  const channel = readOtaChannel(options.userDataDir, options.fs ?? nodeFs);
+  const manifestFile = channel === "beta" ? "version-beta.json" : "version.json";
+  if (/\/version\.json$/i.test(parsed.pathname)) {
+    if (channel === "beta") {
+      parsed.pathname = parsed.pathname.replace(/\/version\.json$/i, "/version-beta.json");
+    }
+  } else if (!/\.json$/i.test(parsed.pathname)) {
+    parsed.pathname = `${parsed.pathname.replace(/\/+$/, "")}/${manifestFile}`;
+  }
+
+  return parsed.toString();
+}
+
+export interface DownloadUrlValidatorOptions {
+  updateUrl: string | null;
+  isPackaged: boolean;
+  env?: NodeJS.ProcessEnv;
+  allowedHosts?: readonly string[];
+}
+
+export function createDownloadUrlValidator(
+  options: DownloadUrlValidatorOptions,
+): (candidateUrl: string) => boolean {
+  const env = options.env ?? process.env;
+  const localTestMode = !options.isPackaged && env.CATCUT_LOCAL_TEST_UPDATE === "1";
+  const trustedHosts = new Set<string>();
+
+  if (options.updateUrl) {
+    try {
+      const parsed = new URL(options.updateUrl);
+      if (
+        parsed.protocol === "https:" ||
+        (!options.isPackaged && parsed.protocol === "http:" && isLoopbackHost(parsed.hostname))
+      ) {
+        trustedHosts.add(normalizeHostname(parsed.hostname));
+      }
+    } catch {
+      // Ignore malformed updateUrl; trustedHosts remains empty unless explicitly supplied.
+    }
+  }
+
+  const extraHosts = (env.CATCUT_UPDATE_ALLOWED_HOSTS ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  for (const host of [...extraHosts, ...(options.allowedHosts ?? [])]) {
+    trustedHosts.add(normalizeHostname(host));
+  }
+
+  if (trustedHosts.size === 0 && !localTestMode) {
+    return () => false;
+  }
+
+  return (candidateUrl: string): boolean => {
+    if (!candidateUrl || typeof candidateUrl !== "string") return false;
+    let parsed: URL;
+    try {
+      parsed = new URL(candidateUrl);
+    } catch {
+      return false;
+    }
+
+    const host = normalizeHostname(parsed.hostname);
+    if (options.isPackaged) {
+      return parsed.protocol === "https:" && trustedHosts.has(host);
+    }
+    if (parsed.protocol === "https:") {
+      return trustedHosts.has(host) || (localTestMode && isLoopbackHost(host));
+    }
+    if (parsed.protocol === "http:") {
+      return isLoopbackHost(host) && (trustedHosts.has(host) || localTestMode);
+    }
+    return false;
+  };
+}
+
+function stripSensitiveHeaders(headers: Record<string, string>): Record<string, string> {
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (!SENSITIVE_HEADERS.has(key.toLowerCase())) {
+      next[key] = value;
+    }
+  }
+  return next;
+}
+
+function resolveRedirect(
+  currentUrl: string,
+  location: string,
+  headers: Record<string, string>,
+  redirectCount: number,
+  maxRedirects: number,
+  validateUrl?: (url: string) => boolean,
+): { nextUrl: string; nextHeaders: Record<string, string> } {
+  if (redirectCount >= maxRedirects) {
+    throw new Error("Too many redirects");
+  }
+
+  const current = new URL(currentUrl);
+  const next = new URL(location, currentUrl);
+  if (next.protocol !== "http:" && next.protocol !== "https:") {
+    throw new Error(`Unsupported redirect protocol: ${next.protocol}`);
+  }
+  if (current.protocol === "https:" && next.protocol === "http:") {
+    throw new Error("Refusing insecure redirect downgrade.");
+  }
+
+  const nextUrl = next.toString();
+  if (validateUrl && !validateUrl(nextUrl)) {
+    throw new Error("Blocked untrusted redirect URL.");
+  }
+
+  const nextHeaders = next.origin !== current.origin ? stripSensitiveHeaders(headers) : headers;
+  return { nextUrl, nextHeaders };
+}
+
+export interface FetchManifestOptions {
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  maxRedirects?: number;
+  userAgent?: string;
+  validateUrl?: (url: string) => boolean;
+}
+
+export function fetchManifestJson(
+  url: string,
+  options: FetchManifestOptions = {},
+): Promise<UpdateManifest> {
+  const timeoutMs = options.timeoutMs ?? 8000;
+  const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS;
+  const initialHeaders: Record<string, string> = {
+    "User-Agent": options.userAgent ?? "CatCut-PC",
+    "Cache-Control": "no-cache",
+    Pragma: "no-cache",
+    ...options.headers,
+  };
+
+  return new Promise<UpdateManifest>((resolve, reject) => {
+    const request = (currentUrl: string, headers: Record<string, string>, redirectCount: number) => {
+      let client: typeof http | typeof https;
+      try {
+        client = new URL(currentUrl).protocol === "https:" ? https : http;
+      } catch (err) {
+        reject(err);
+        return;
+      }
+
+      const req = client.get(currentUrl, { headers, timeout: timeoutMs }, (res) => {
+        if (res.statusCode && REDIRECT_STATUS_CODES.has(res.statusCode) && res.headers.location) {
+          res.resume();
+          try {
+            const { nextUrl, nextHeaders } = resolveRedirect(
+              currentUrl,
+              res.headers.location,
+              headers,
+              redirectCount,
+              maxRedirects,
+              options.validateUrl,
+            );
+            request(nextUrl, nextHeaders, redirectCount + 1);
+          } catch (err) {
+            reject(err);
+          }
+          return;
+        }
+        if (res.statusCode !== 200) {
+          res.resume();
+          reject(new Error(`HTTP ${res.statusCode} reading manifest`));
+          return;
+        }
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk: string) => {
+          body += chunk;
+        });
+        res.on("end", () => {
+          try {
+            resolve(JSON.parse(body) as UpdateManifest);
+          } catch (err) {
+            reject(err);
+          }
+        });
+      });
+
+      req.on("error", reject);
+      req.on("timeout", () => {
+        req.destroy();
+        reject(new Error("Request timeout"));
+      });
+    };
+
+    request(url, initialHeaders, 0);
+  });
+}
+
+export interface DownloadFileOptions {
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  maxRedirects?: number;
+  userAgent?: string;
+  validateUrl?: (url: string) => boolean;
+  fs?: typeof nodeFs;
+}
+
+export function downloadAndHashFile(
+  url: string,
+  destPath: string,
+  expectedSize: number | undefined,
+  onProgress: (percent: number, downloadedBytes: number, totalBytes: number) => void,
+  options: DownloadFileOptions = {},
+): Promise<string> {
+  const timeoutMs = options.timeoutMs ?? 8000;
+  const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS;
+  const fsImpl = options.fs ?? nodeFs;
+  const initialHeaders: Record<string, string> = {
+    "User-Agent": options.userAgent ?? "CatCut-PC",
+    ...options.headers,
+  };
+
+  return new Promise<string>((resolve, reject) => {
+    let settled = false;
+    const fail = (err: unknown, writeStream?: nodeFs.WriteStream) => {
+      if (settled) return;
+      settled = true;
+      writeStream?.destroy();
+      fsImpl.unlink(destPath, () => {});
+      reject(err);
+    };
+
+    const request = (currentUrl: string, headers: Record<string, string>, redirectCount: number) => {
+      let client: typeof http | typeof https;
+      try {
+        client = new URL(currentUrl).protocol === "https:" ? https : http;
+      } catch (err) {
+        fail(err);
+        return;
+      }
+
+      const req = client.get(currentUrl, { headers, timeout: timeoutMs }, (res) => {
+        if (res.statusCode && REDIRECT_STATUS_CODES.has(res.statusCode) && res.headers.location) {
+          res.resume();
+          try {
+            const { nextUrl, nextHeaders } = resolveRedirect(
+              currentUrl,
+              res.headers.location,
+              headers,
+              redirectCount,
+              maxRedirects,
+              options.validateUrl,
+            );
+            request(nextUrl, nextHeaders, redirectCount + 1);
+          } catch (err) {
+            fail(err);
+          }
+          return;
+        }
+        if (res.statusCode !== 200) {
+          res.resume();
+          fail(new Error(`Download failed with HTTP ${res.statusCode}`));
+          return;
+        }
+
+        const totalBytes = parseInt(String(res.headers["content-length"] || "0"), 10) || expectedSize || 0;
+        let downloadedBytes = 0;
+        let lastEmit = 0;
+        const hash = crypto.createHash("sha256");
+        const writeStream = fsImpl.createWriteStream(destPath);
+
+        res.on("data", (chunk: Buffer) => {
+          downloadedBytes += chunk.length;
+          hash.update(chunk);
+          const now = Date.now();
+          if (totalBytes > 0 && (now - lastEmit >= 60 || downloadedBytes === totalBytes)) {
+            lastEmit = now;
+            const percent = Math.min(95, Math.round((downloadedBytes / totalBytes) * 95));
+            onProgress(percent, downloadedBytes, totalBytes);
+          }
+        });
+        res.on("error", (err) => fail(err, writeStream));
+        res.pipe(writeStream);
+        writeStream.on("finish", () => {
+          writeStream.close(() => {
+            if (!settled) {
+              settled = true;
+              resolve(hash.digest("hex"));
+            }
+          });
+        });
+        writeStream.on("error", (err) => fail(err, writeStream));
+      });
+
+      req.on("error", (err) => fail(err));
+      req.on("timeout", () => {
+        req.destroy();
+        fail(new Error("Request timeout"));
+      });
+    };
+
+    request(url, initialHeaders, 0);
+  });
+}
