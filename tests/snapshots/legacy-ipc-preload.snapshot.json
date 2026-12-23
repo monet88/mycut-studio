@@ -1,0 +1,184 @@
+{
+  "summary": {
+    "mainChannelsTotal": 29,
+    "mainHandleTotal": 26,
+    "mainOnTotal": 1,
+    "mainWebContentsSendTotal": 2,
+    "preloadOnlyChannelsTotal": 1,
+    "allChannelsTotal": 30,
+    "preloadGlobalsCount": 4,
+    "preloadMembersCount": 21,
+    "preloadMembersByKind": {
+      "invoke": 15,
+      "send": 2,
+      "subscribe": 2,
+      "syncFn": 1,
+      "boolean": 1
+    }
+  },
+  "main": {
+    "handle": [
+      "catcut:clear-app-cache",
+      "catcut:get-app-cache-info",
+      "catcut:get-app-info",
+      "catcut:open-external",
+      "catcut:open-files",
+      "catcut:open-folder",
+      "catcut:show-in-folder",
+      "catcut:window-close",
+      "catcut:window-is-maximized",
+      "catcut:window-maximize",
+      "catcut:window-minimize",
+      "fox:clear-app-cache",
+      "fox:get-app-cache-info",
+      "fox:get-app-info",
+      "fox:open-external",
+      "fox:open-files",
+      "fox:open-folder",
+      "fox:show-in-folder",
+      "fox:window-close",
+      "fox:window-is-maximized",
+      "fox:window-maximize",
+      "fox:window-minimize",
+      "update:check",
+      "update:get-version",
+      "update:relaunch",
+      "update:start"
+    ],
+    "on": [
+      "update:boot-verified"
+    ],
+    "webContentsSend": [
+      "catcut:window-maximized-changed",
+      "update:progress"
+    ]
+  },
+  "preload": {
+    "globals": [
+      "catcut",
+      "catcutStudio",
+      "foxStudio",
+      "electronAPI"
+    ],
+    "members": {
+      "isElectron": {
+        "kind": "boolean",
+        "value": true
+      },
+      "getPathForFile": {
+        "kind": "syncFn"
+      },
+      "getAppInfo": {
+        "kind": "invoke",
+        "channel": "catcut:get-app-info"
+      },
+      "openFileDialog": {
+        "kind": "invoke",
+        "channel": "catcut:open-files"
+      },
+      "openFolderDialog": {
+        "kind": "invoke",
+        "channel": "catcut:open-folder"
+      },
+      "showItemInFolder": {
+        "kind": "invoke",
+        "channel": "catcut:show-in-folder"
+      },
+      "openExternal": {
+        "kind": "invoke",
+        "channel": "catcut:open-external"
+      },
+      "clearAppCache": {
+        "kind": "invoke",
+        "channel": "catcut:clear-app-cache"
+      },
+      "getAppCacheInfo": {
+        "kind": "invoke",
+        "channel": "catcut:get-app-cache-info"
+      },
+      "getAppVersion": {
+        "kind": "invoke",
+        "channel": "update:get-version"
+      },
+      "checkForUpdates": {
+        "kind": "invoke",
+        "channel": "update:check"
+      },
+      "startHotUpdate": {
+        "kind": "invoke",
+        "channel": "update:start"
+      },
+      "relaunchApp": {
+        "kind": "invoke",
+        "channel": "update:relaunch"
+      },
+      "markBootVerified": {
+        "kind": "send",
+        "channel": "update:boot-verified"
+      },
+      "notifyUiReady": {
+        "kind": "send",
+        "channel": "catcut:ui-ready"
+      },
+      "onUpdateProgress": {
+        "kind": "subscribe",
+        "channel": "update:progress"
+      },
+      "minimize": {
+        "kind": "invoke",
+        "channel": "catcut:window-minimize"
+      },
+      "maximize": {
+        "kind": "invoke",
+        "channel": "catcut:window-maximize"
+      },
+      "close": {
+        "kind": "invoke",
+        "channel": "catcut:window-close"
+      },
+      "isMaximized": {
+        "kind": "invoke",
+        "channel": "catcut:window-is-maximized"
+      },
+      "onMaximizedChange": {
+        "kind": "subscribe",
+        "channel": "catcut:window-maximized-changed"
+      }
+    },
+    "preloadOnlyChannels": [
+      "catcut:ui-ready"
+    ]
+  },
+  "allChannels": [
+    "catcut:clear-app-cache",
+    "catcut:get-app-cache-info",
+    "catcut:get-app-info",
+    "catcut:open-external",
+    "catcut:open-files",
+    "catcut:open-folder",
+    "catcut:show-in-folder",
+    "catcut:ui-ready",
+    "catcut:window-close",
+    "catcut:window-is-maximized",
+    "catcut:window-maximize",
+    "catcut:window-maximized-changed",
+    "catcut:window-minimize",
+    "fox:clear-app-cache",
+    "fox:get-app-cache-info",
+    "fox:get-app-info",
+    "fox:open-external",
+    "fox:open-files",
+    "fox:open-folder",
+    "fox:show-in-folder",
+    "fox:window-close",
+    "fox:window-is-maximized",
+    "fox:window-maximize",
+    "fox:window-minimize",
+    "update:boot-verified",
+    "update:check",
+    "update:get-version",
+    "update:progress",
+    "update:relaunch",
+    "update:start"
+  ]
+}
