@@ -204,15 +204,18 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
     env.NODE_ENV = "production";
 
     const electronExecutable = require("electron") as string;
+    let phase = "electron.launch";
     const electronApp = await electron.launch({
       executablePath: electronExecutable,
       args: [ROOT, "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu-sandbox"],
       cwd: ROOT,
       env,
+      timeout: 25_000,
     });
 
     try {
-      const deadline = Date.now() + 30_000;
+      phase = "waitForMainWindow";
+      const deadline = Date.now() + 25_000;
       let mainWindow = electronApp.windows().find((w) => /^http:\/\/127\.0\.0\.1:\d+\//.test(w.url()));
       while (!mainWindow && Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 200));
@@ -227,12 +230,19 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
         );
       }
 
-      await mainWindow.waitForLoadState("domcontentloaded");
-      await mainWindow.waitForFunction(() => {
-        const doc = (globalThis as unknown as { document?: { getElementById: (id: string) => { childElementCount: number } | null } }).document;
-        const root = doc?.getElementById("root");
-        return Boolean(root && root.childElementCount > 0);
-      });
+      phase = "waitForLoadState";
+      await mainWindow.waitForLoadState("domcontentloaded", { timeout: 15_000 });
+      phase = "waitForRootMount";
+      await mainWindow.waitForFunction(
+        () => {
+          const doc = (globalThis as unknown as { document?: { getElementById: (id: string) => { childElementCount: number } | null } }).document;
+          const root = doc?.getElementById("root");
+          return Boolean(root && root.childElementCount > 0);
+        },
+        undefined,
+        { timeout: 15_000 },
+      );
+      phase = "evaluateSurface";
 
       const expectedMembers = [
         "isElectron",
@@ -291,9 +301,12 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
       expect(surface.appInfo.port).toBeGreaterThanOrEqual(6500);
       expect(surface.appInfo.port).toBeLessThanOrEqual(6599);
       expect(surface.projectsStatus).toBe(200);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(`[phase=${phase}] ${msg}`);
     } finally {
-      await electronApp.close();
+      await Promise.race([electronApp.close().catch(() => {}), new Promise((r) => setTimeout(r, 10_000))]);
       rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
-  });
+  }, 90_000);
 });
