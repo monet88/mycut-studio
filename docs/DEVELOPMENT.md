@@ -25,6 +25,22 @@ Quy ước này được chốt trong [ADR 0001](adr/0001-canonical-source-layou
 
 ## 3. Chạy bản dev
 
+### Scaffold Phase 0 (khuyên dùng)
+
+```powershell
+corepack pnpm install --frozen-lockfile
+corepack pnpm run verify:electron
+corepack pnpm typecheck
+corepack pnpm build
+corepack pnpm dev
+```
+
+- `corepack pnpm build` kiểm tra binary Electron 45.5.0, build boundary TypeScript (`out/main/index.js`, `out/preload/index.js`, `out/renderer/`), và assemble `out/runtime/` chứa nguyên trạng legacy UI, main, preload, backend và `.dat` catalog.
+- `corepack pnpm dev` làm mới `out/runtime/`, xoá `ELECTRON_RUN_AS_NODE`/`TEST_RUNNER`, cô lập `LOCALAPPDATA`/`APPDATA` vào `.cache/dev-data` (hoặc `CATCUT_DATA_ROOT`) rồi chạy Electron.
+- `corepack pnpm test` chạy Vitest; `corepack pnpm test:e2e` chạy Playwright (`tests/e2e`); `corepack pnpm native:fetch` là placeholder cho Phase 0.2 (#18, chưa tải FFmpeg ở Phase 0.1).
+
+### Launcher legacy
+
 ```powershell
 catcut-clone\run.cmd
 ```

@@ -6,6 +6,12 @@
 /catcut-clone/bin/
 /.cache/
 /.smoke*/
+/out/
+/release/
+/native/bin/
+/coverage/
+/test-results/
+/playwright-report/
 
 # Local app data used by the dev/portable launchers
 **/.data/
