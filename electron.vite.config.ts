@@ -3,7 +3,12 @@ import { defineConfig } from "electron-vite";
 
 export default defineConfig({
   main: {},
-  preload: {},
+  preload: {
+    build: {
+      externalizeDeps: false,
+      isolatedEntries: true,
+    },
+  },
   renderer: {
     plugins: [react()],
   },

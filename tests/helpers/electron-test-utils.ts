@@ -6,31 +6,9 @@ import os from "node:os";
 import path from "node:path";
 import { _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
 
-const require = createRequire(path.resolve("package.json"));
+export { PRELOAD_BRIDGE_MEMBERS } from "../../src/shared/contracts";
 
-export const PRELOAD_BRIDGE_MEMBERS = [
-  "isElectron",
-  "getPathForFile",
-  "getAppInfo",
-  "openFileDialog",
-  "openFolderDialog",
-  "showItemInFolder",
-  "openExternal",
-  "clearAppCache",
-  "getAppCacheInfo",
-  "getAppVersion",
-  "checkForUpdates",
-  "startHotUpdate",
-  "relaunchApp",
-  "markBootVerified",
-  "notifyUiReady",
-  "onUpdateProgress",
-  "minimize",
-  "maximize",
-  "close",
-  "isMaximized",
-  "onMaximizedChange",
-] as const;
+const require = createRequire(path.resolve("package.json"));
 
 export function isLoopbackHost(hostname: string): boolean {
   const normalized = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");

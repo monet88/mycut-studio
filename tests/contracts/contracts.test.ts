@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import legacyIpcSnapshot from "../snapshots/legacy-ipc-preload.snapshot.json";
 import * as allContracts from "../../src/shared/contracts";
 import {
   ALL_IPC_CHANNELS,
@@ -17,9 +18,21 @@ import {
   ExportResponseSchema,
   FOX_IPC_CHANNELS,
   HotUpdateResultSchema,
+  IPC_CHANNEL_CONTRACTS,
+  MAIN_IPC_HANDLE_CHANNELS,
+  MAIN_IPC_ON_CHANNELS,
+  MAIN_WEBCONTENTS_SEND_CHANNELS,
+  OpenExternalResultSchema,
+  OpenExternalUrlSchema,
+  OpenFilesArgsSchema,
   OpenFilesOptionsSchema,
+  OpenFilesResultSchema,
+  OpenFolderArgsSchema,
   OpenFolderOptionsSchema,
+  OpenFolderResultSchema,
+  PRELOAD_BRIDGE_MEMBERS,
   PRELOAD_GLOBALS,
+  PRELOAD_ONLY_IPC_CHANNELS,
   ProjectCreateRequestSchema,
   ProjectCreateResponseSchema,
   ProjectGetResponseSchema,
@@ -28,9 +41,13 @@ import {
   ProjectSaveResponseSchema,
   ProjectSchema,
   SettingsSchema,
+  ShowInFolderPathSchema,
   SystemPathsResponseSchema,
   UpdateCheckResultSchema,
+  UpdateManifestSchema,
   UpdateProgressEventSchema,
+  VoidIpcSchema,
+  WindowMaximizedSchema,
 } from "../../src/shared/contracts";
 import { type LegacyBackendHandle, startLegacyBackend } from "../helpers/legacy-backend-harness";
 
@@ -135,13 +152,19 @@ describe("Shared contracts: domain/settings & domain/export", () => {
 });
 
 describe("Shared contracts: ipc/channels & ipc/schemas", () => {
-  it("exposes all 30 legacy IPC channels and 4 preload globals", () => {
-    expect(PRELOAD_GLOBALS).toEqual(["catcut", "catcutStudio", "foxStudio", "electronAPI"]);
+  it("exposes all 30 legacy IPC channels, grouped channel sets, 4 preload globals, and 21 bridge members", () => {
+    expect(PRELOAD_GLOBALS).toEqual(legacyIpcSnapshot.preload.globals);
     expect(CATCUT_IPC_CHANNELS.UI_READY).toBe("catcut:ui-ready");
     expect(CATCUT_IPC_CHANNELS.GET_APP_INFO).toBe("catcut:get-app-info");
     expect(FOX_IPC_CHANNELS.GET_APP_INFO).toBe("fox:get-app-info");
     expect(ALL_IPC_CHANNELS).toHaveLength(30);
     expect(new Set(ALL_IPC_CHANNELS).size).toBe(30);
+
+    expect([...MAIN_IPC_HANDLE_CHANNELS].sort()).toEqual([...legacyIpcSnapshot.main.handle].sort());
+    expect(MAIN_IPC_ON_CHANNELS).toEqual(legacyIpcSnapshot.main.on);
+    expect(MAIN_WEBCONTENTS_SEND_CHANNELS).toEqual(legacyIpcSnapshot.main.webContentsSend);
+    expect(PRELOAD_ONLY_IPC_CHANNELS).toEqual(legacyIpcSnapshot.preload.preloadOnlyChannels);
+    expect(PRELOAD_BRIDGE_MEMBERS).toEqual(Object.keys(legacyIpcSnapshot.preload.members));
   });
 
   it("validates IPC payload/response schemas and preserves unknown fields", () => {
@@ -160,6 +183,31 @@ describe("Shared contracts: ipc/channels & ipc/schemas", () => {
     expect(AppCacheInfoSchema.parse({ bytes: 1024, formattedSize: "1 KB" }).bytes).toBe(1024);
     expect(ClearAppCacheResultSchema.parse({ success: true }).success).toBe(true);
     expect(AppVersionSchema.parse({ currentVersion: "1.0.3", factoryVersion: "1.0.0" }).currentVersion).toBe("1.0.3");
+    const manifest = UpdateManifestSchema.parse({
+      version: "1.1.0",
+      minAppVersion: "1.0.0",
+      type: "hot",
+      bundleUrl: "https://example.com/bundle.zip",
+      fullInstallerUrl: "https://example.com/setup.exe",
+      bundleSize: 4096,
+      sha256: "abc",
+      installerSha256: "def",
+      extraManifestField: "keep-manifest",
+    });
+    expect((manifest as Record<string, unknown>).extraManifestField).toBe("keep-manifest");
+    expect(
+      UpdateCheckResultSchema.parse({
+        hasUpdate: true,
+        currentVersion: "1.0.3",
+        requiresFullInstaller: false,
+        manifest,
+        extraCheckField: "keep-check",
+      }),
+    ).toMatchObject({
+      hasUpdate: true,
+      manifest: { version: "1.1.0", extraManifestField: "keep-manifest" },
+      extraCheckField: "keep-check",
+    });
     expect(
       UpdateCheckResultSchema.parse({
         hasUpdate: false,
@@ -177,10 +225,63 @@ describe("Shared contracts: ipc/channels & ipc/schemas", () => {
         filters: [{ name: "Video", extensions: ["mp4"] }],
       }).multi,
     ).toBe(true);
+    expect(OpenFilesArgsSchema.parse(undefined)).toBeUndefined();
+    expect(OpenFilesResultSchema.parse(["C:\\a.mp4"])).toEqual(["C:\\a.mp4"]);
     expect(OpenFolderOptionsSchema.parse({ title: "Export dir" }).title).toBe("Export dir");
+    expect(OpenFolderArgsSchema.parse(undefined)).toBeUndefined();
+    expect(OpenFolderResultSchema.parse(null)).toBeNull();
+    expect(OpenFolderResultSchema.parse("C:\\exports")).toBe("C:\\exports");
+    expect(ShowInFolderPathSchema.parse("C:\\exports\\out.mp4")).toBe("C:\\exports\\out.mp4");
+    expect(OpenExternalUrlSchema.parse("https://example.com")).toBe("https://example.com");
+    expect(OpenExternalUrlSchema.parse("HTTP://localhost:3000/test")).toBe("HTTP://localhost:3000/test");
+    expect(OpenExternalResultSchema.parse(true)).toBe(true);
+    expect(WindowMaximizedSchema.parse(false)).toBe(false);
+    expect(VoidIpcSchema.parse(undefined)).toBeUndefined();
 
+    expect(() => UpdateManifestSchema.parse({})).toThrow();
+    expect(() => UpdateCheckResultSchema.parse({ hasUpdate: true, currentVersion: "1.0.3", requiresFullInstaller: false, manifest: {} })).toThrow();
+    expect(() => OpenExternalUrlSchema.parse("javascript:alert(1)")).toThrow();
+    expect(() => OpenExternalUrlSchema.parse("file:///C:/secret")).toThrow();
+    expect(() => OpenFilesResultSchema.parse([123])).toThrow();
+    expect(() => OpenFolderResultSchema.parse(42)).toThrow();
+    expect(() => ShowInFolderPathSchema.parse(123)).toThrow();
+    expect(() => OpenExternalResultSchema.parse("yes")).toThrow();
+    expect(() => WindowMaximizedSchema.parse(1)).toThrow();
+    expect(() => VoidIpcSchema.parse("unexpected")).toThrow();
     expect(() => ClearAppCacheResultSchema.parse({ success: false })).toThrow();
     expect(() => AppInfoSchema.parse({ name: "CatCut", port: "3456" })).toThrow();
+  });
+
+  it("registers IPC_CHANNEL_CONTRACTS for all 29 main channels and 1 preload-only hook", () => {
+    const contractChannels = Object.keys(IPC_CHANNEL_CONTRACTS).sort();
+    expect(contractChannels).toEqual([...legacyIpcSnapshot.allChannels].sort());
+
+    for (const ch of legacyIpcSnapshot.main.handle) {
+      expect(IPC_CHANNEL_CONTRACTS[ch as keyof typeof IPC_CHANNEL_CONTRACTS].direction, ch).toBe("handle");
+    }
+    for (const ch of legacyIpcSnapshot.main.on) {
+      expect(IPC_CHANNEL_CONTRACTS[ch as keyof typeof IPC_CHANNEL_CONTRACTS].direction, ch).toBe("on");
+    }
+    for (const ch of legacyIpcSnapshot.main.webContentsSend) {
+      expect(IPC_CHANNEL_CONTRACTS[ch as keyof typeof IPC_CHANNEL_CONTRACTS].direction, ch).toBe("send");
+    }
+    for (const ch of legacyIpcSnapshot.preload.preloadOnlyChannels) {
+      expect(IPC_CHANNEL_CONTRACTS[ch as keyof typeof IPC_CHANNEL_CONTRACTS].direction, ch).toBe("preload-only");
+    }
+
+    expect(() => IPC_CHANNEL_CONTRACTS["catcut:open-external"].input.parse("ftp://invalid")).toThrow();
+    expect(IPC_CHANNEL_CONTRACTS["catcut:open-external"].output.parse(false)).toBe(false);
+    expect(IPC_CHANNEL_CONTRACTS["update:progress"].output.parse({ status: "ok", percent: 100, extra: 1 })).toEqual({
+      status: "ok",
+      percent: 100,
+      extra: 1,
+    });
+    expect(IPC_CHANNEL_CONTRACTS["catcut:window-maximized-changed"].output.parse(true)).toBe(true);
+    expect(IPC_CHANNEL_CONTRACTS["fox:open-files"].input.parse({ multi: false, extraOpt: true })).toEqual({
+      multi: false,
+      extraOpt: true,
+    });
+    expect(() => IPC_CHANNEL_CONTRACTS["catcut:ui-ready"].input.parse("bad")).toThrow();
   });
 });
 
