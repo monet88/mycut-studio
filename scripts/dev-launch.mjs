@@ -7,7 +7,6 @@ import { stageRuntime } from "./stage-runtime.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const RUNTIME = path.join(ROOT, "out", "runtime");
 
 stageRuntime();
 
@@ -26,8 +25,8 @@ env.LOCALAPPDATA = localAppData;
 env.APPDATA = appData;
 
 const electronExe = require("electron");
-const child = spawn(electronExe, [RUNTIME, ...process.argv.slice(2)], {
-  cwd: RUNTIME,
+const child = spawn(electronExe, [ROOT, ...process.argv.slice(2)], {
+  cwd: ROOT,
   env,
   stdio: "inherit",
 });

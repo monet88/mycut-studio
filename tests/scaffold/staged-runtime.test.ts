@@ -62,32 +62,37 @@ describe("Phase 0.1 scaffold & staged runtime", () => {
     });
   });
 
-  it("stages out/runtime with verbatim legacy UI, main, preload, backend, data, and resource dirs", () => {
+  it("builds TS main/preload bundles and stages out/runtime backend, UI, data, and resource dirs", () => {
+    const mainBundlePath = path.join(ROOT, "out", "main", "index.js");
+    const preloadBundlePath = path.join(ROOT, "out", "preload", "index.js");
+    expect(existsSync(mainBundlePath)).toBe(true);
+    expect(existsSync(preloadBundlePath)).toBe(true);
+
+    const mainBundle = readFileSync(mainBundlePath, "utf8");
+    expect(mainBundle).not.toContain("main.cjs");
+    expect(mainBundle).not.toContain("preload.cjs");
+    expect(mainBundle).not.toContain("process.chdir");
+
     const runtimePkg = JSON.parse(readFileSync(path.join(RUNTIME_DIR, "package.json"), "utf8")) as {
       name: string;
       version: string;
       private: boolean;
       type?: string;
-      main: string;
+      main?: string;
     };
     expect(runtimePkg).toEqual({
       name: "catcut",
       version: "1.0.3",
       private: true,
-      main: "dist-electron/main.cjs",
     });
     expect(runtimePkg.type).toBeUndefined();
+    expect(runtimePkg.main).toBeUndefined();
 
-    // Verbatim UI index.html and legacy bundles
+    // Verbatim UI index.html and backend bundle; legacy main/preload are no longer staged.
     expect(readFileSync(path.join(RUNTIME_DIR, "dist", "index.html"))).toEqual(
       readFileSync(path.join(ROOT, "catcut-clone", "dist", "index.html")),
     );
-    expect(readFileSync(path.join(RUNTIME_DIR, "dist-electron", "main.cjs"))).toEqual(
-      readFileSync(path.join(ROOT, "src", "main", "main.cjs")),
-    );
-    expect(readFileSync(path.join(RUNTIME_DIR, "dist-electron", "preload.cjs"))).toEqual(
-      readFileSync(path.join(ROOT, "src", "preload", "preload.cjs")),
-    );
+    expect(existsSync(path.join(RUNTIME_DIR, "dist-electron"))).toBe(false);
     expect(readFileSync(path.join(RUNTIME_DIR, "dist-server", "server.cjs"))).toEqual(
       readFileSync(path.join(ROOT, "src", "backend", "server.cjs")),
     );

@@ -8,6 +8,7 @@ export type StartupSwitch = readonly [string] | readonly [string, string];
 
 export interface ComputeStartupSwitchesOptions {
   isPackaged: boolean;
+  enableRemoteDebugging?: boolean;
   totalMemBytes?: number;
 }
 
@@ -33,7 +34,7 @@ export function computeStartupSwitches(
   const isLowRam = totalRamGb <= LOW_RAM_THRESHOLD_GB;
   const switches: StartupSwitch[] = [];
 
-  if (!options.isPackaged) {
+  if (!options.isPackaged && options.enableRemoteDebugging !== false) {
     switches.push(["remote-debugging-port", String(REMOTE_DEBUGGING_PORT)]);
   }
   if (!isLowRam) {

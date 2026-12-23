@@ -9,8 +9,6 @@ const REQUIRED_PATHS = [
   path.join(ROOT, "catcut-clone", "dist", "index.html"),
   path.join(ROOT, "catcut-clone", "server"),
   path.join(ROOT, "catcut-clone", "scripts"),
-  path.join(ROOT, "src", "main", "main.cjs"),
-  path.join(ROOT, "src", "preload", "preload.cjs"),
   path.join(ROOT, "src", "backend", "server.cjs"),
   path.join(ROOT, "extracted", "backend", "data", "voices.dat"),
   path.join(ROOT, "extracted", "backend", "data", "preview_scripts.dat"),
@@ -45,7 +43,6 @@ export function stageRuntime({ allowMissingNative = process.argv.includes("--all
   }
 
   rmSync(RUNTIME, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  mkdirSync(path.join(RUNTIME, "dist-electron"), { recursive: true });
   mkdirSync(path.join(RUNTIME, "dist-server", "data"), { recursive: true });
   mkdirSync(path.join(RUNTIME, "server", "data"), { recursive: true });
   mkdirSync(path.join(RUNTIME, "bin"), { recursive: true });
@@ -57,7 +54,6 @@ export function stageRuntime({ allowMissingNative = process.argv.includes("--all
         name: "catcut",
         version: "1.0.3",
         private: true,
-        main: "dist-electron/main.cjs",
       },
       null,
       2,
@@ -69,8 +65,6 @@ export function stageRuntime({ allowMissingNative = process.argv.includes("--all
   cpSync(path.join(ROOT, "catcut-clone", "server"), path.join(RUNTIME, "server"), { recursive: true });
   cpSync(path.join(ROOT, "catcut-clone", "scripts"), path.join(RUNTIME, "scripts"), { recursive: true });
 
-  copyFileSync(path.join(ROOT, "src", "main", "main.cjs"), path.join(RUNTIME, "dist-electron", "main.cjs"));
-  copyFileSync(path.join(ROOT, "src", "preload", "preload.cjs"), path.join(RUNTIME, "dist-electron", "preload.cjs"));
   copyFileSync(path.join(ROOT, "src", "backend", "server.cjs"), path.join(RUNTIME, "dist-server", "server.cjs"));
 
   for (const dat of ["voices.dat", "preview_scripts.dat"]) {
@@ -86,5 +80,5 @@ export function stageRuntime({ allowMissingNative = process.argv.includes("--all
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   stageRuntime();
-  console.log(`Staged legacy runtime at ${RUNTIME}`);
+  console.log(`Staged runtime resources at ${RUNTIME}`);
 }

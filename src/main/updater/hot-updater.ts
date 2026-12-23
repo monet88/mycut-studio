@@ -1,5 +1,6 @@
 import childProcess from "node:child_process";
 import nodeFs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import {
@@ -437,6 +438,19 @@ export class HotUpdater {
         if (settled) return;
         settled = true;
         clearTimeout(timeout);
+        if (child.pid) {
+          try {
+            // Windows GPU subprocess locks Chromium cache dirs until the probe exits.
+            this.fs.rmSync(path.join(os.tmpdir(), `catcut-ota-probe-${child.pid}`), {
+              recursive: true,
+              force: true,
+              maxRetries: 5,
+              retryDelay: 100,
+            });
+          } catch {
+            // Best-effort cleanup for probe temp directory.
+          }
+        }
         resolve();
       };
       const child = this.spawnImpl(exePath, ["--catcut-verify-ota"], {

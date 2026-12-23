@@ -30,8 +30,17 @@ export interface PostLoadCleanupResult {
   siblingPurgeEnabled: boolean;
 }
 
+export type SessionStorageType =
+  | "cookies"
+  | "filesystem"
+  | "indexdb"
+  | "localstorage"
+  | "shadercache"
+  | "serviceworkers"
+  | "cachestorage";
+
 export interface SessionStorageTarget {
-  clearStorageData(options: { storages: string[] }): Promise<void>;
+  clearStorageData(options: { storages: SessionStorageType[] }): Promise<void>;
 }
 
 export function runPostLoadCleanup(options: PostLoadCleanupOptions): PostLoadCleanupResult {

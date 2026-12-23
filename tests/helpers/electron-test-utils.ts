@@ -85,7 +85,7 @@ export async function launchIsolatedElectron(
   env.APPDATA = appData;
   env.R2_PUBLIC_DOMAIN = "off";
   env.VOICE_PREVIEWS_CDN_URL = "off";
-  env.CATCUT_UPDATE_URL = "http://127.0.0.1:0/disabled";
+  delete env.CATCUT_UPDATE_URL;
   env.NODE_ENV = "production";
 
   const electronExecutable = require("electron") as string;
