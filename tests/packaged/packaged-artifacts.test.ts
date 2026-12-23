@@ -41,6 +41,7 @@ const REQUIRED_ASAR_ENTRIES = [
   "out/main/index.js",
   "out/preload/index.js",
   "backend/server.cjs",
+  "backend/legacy-server.cjs",
   "backend/data/voices.dat",
   "backend/data/preview_scripts.dat",
   "ui/index.html",

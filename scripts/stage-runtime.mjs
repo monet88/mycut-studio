@@ -80,6 +80,7 @@ const REQUIRED_PATHS = [
   path.join(ROOT, "catcut-clone", "dist", "index.html"),
   path.join(ROOT, "catcut-clone", "server"),
   path.join(ROOT, "catcut-clone", "scripts"),
+  path.join(ROOT, "out", "backend", "server.cjs"),
   path.join(ROOT, "src", "backend", "server.cjs"),
   path.join(ROOT, "extracted", "backend", "data", "voices.dat"),
   path.join(ROOT, "extracted", "backend", "data", "preview_scripts.dat"),
@@ -136,7 +137,8 @@ export function stageRuntime({ allowMissingNative = process.argv.includes("--all
   cpSync(path.join(ROOT, "catcut-clone", "server"), path.join(RUNTIME, "server"), { recursive: true });
   cpSync(path.join(ROOT, "catcut-clone", "scripts"), path.join(RUNTIME, "scripts"), { recursive: true });
 
-  copyFileSync(path.join(ROOT, "src", "backend", "server.cjs"), path.join(RUNTIME, "dist-server", "server.cjs"));
+  copyFileSync(path.join(ROOT, "out", "backend", "server.cjs"), path.join(RUNTIME, "dist-server", "server.cjs"));
+  copyFileSync(path.join(ROOT, "src", "backend", "server.cjs"), path.join(RUNTIME, "dist-server", "legacy-server.cjs"));
 
   for (const dat of ["voices.dat", "preview_scripts.dat"]) {
     const src = path.join(ROOT, "extracted", "backend", "data", dat);
