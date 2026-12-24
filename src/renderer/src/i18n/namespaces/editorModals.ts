@@ -91,6 +91,7 @@ export const editorModalsEn = {
   "editorModals.captions.serviceUnavailable": "Auto captions service is unavailable (HTTP 503). Legacy transcription endpoints are disabled.",
   "editorModals.captions.errorFailed": "Auto captions failed.",
   "editorModals.captions.errorReadFile": "Could not read the selected subtitle file.",
+  "editorModals.captions.useGemini": "Enhance with Gemini AI",
 
   "editorModals.stillFrame.title": "Export Still Frame",
   "editorModals.stillFrame.previewAlt": "Still frame preview",
@@ -109,6 +110,7 @@ export const editorModalsEn = {
   "editorModals.stillFrame.res4k": "4K",
   "editorModals.stillFrame.qualityLabel": "JPEG quality (1-100)",
   "editorModals.stillFrame.importProject": "Import exported frame into project",
+  "editorModals.stillFrame.includeOverlays": "Include overlays",
   "editorModals.stillFrame.missingFrame": "No captured frame data is available to export.",
   "editorModals.stillFrame.errorFailed": "Failed to export still frame.",
 
@@ -130,10 +132,12 @@ export const editorModalsEn = {
   "editorModals.export.folderPlaceholder": "Downloads",
   "editorModals.export.formatLabel": "Format",
   "editorModals.export.resolutionLabel": "Resolution",
+  "editorModals.export.res480p": "480p",
   "editorModals.export.res720p": "720p",
   "editorModals.export.res1080p": "1080p",
   "editorModals.export.res2k": "2K",
   "editorModals.export.res4k": "4K",
+  "editorModals.export.res8k": "8K",
   "editorModals.export.fpsLabel": "Frame rate",
   "editorModals.export.fpsOption": "{fps} fps",
   "editorModals.export.bitrateLabel": "Bitrate (kbps)",
@@ -158,6 +162,8 @@ export const editorModalsEn = {
   "editorModals.export.cancelExport": "Cancel export",
   "editorModals.export.runnerUnavailable": "Export runner is not connected in this view.",
   "editorModals.export.startFailed": "Failed to start export.",
+  "editorModals.export.showInFolder": "Show in folder",
+  "editorModals.export.benchmarkBtn": "10s Benchmark",
 } as const;
 
 export const editorModalsVi: Record<keyof typeof editorModalsEn, string> = {
@@ -253,6 +259,7 @@ export const editorModalsVi: Record<keyof typeof editorModalsEn, string> = {
   "editorModals.captions.serviceUnavailable": "Dịch vụ phụ đề tự động không khả dụng (HTTP 503). Endpoint legacy đã bị tắt.",
   "editorModals.captions.errorFailed": "Tạo phụ đề tự động thất bại.",
   "editorModals.captions.errorReadFile": "Không thể đọc tệp phụ đề đã chọn.",
+  "editorModals.captions.useGemini": "Tối ưu với Gemini AI",
 
   "editorModals.stillFrame.title": "Xuất khung hình tĩnh",
   "editorModals.stillFrame.previewAlt": "Xem trước khung hình",
@@ -271,6 +278,7 @@ export const editorModalsVi: Record<keyof typeof editorModalsEn, string> = {
   "editorModals.stillFrame.res4k": "4K",
   "editorModals.stillFrame.qualityLabel": "Chất lượng JPEG (1-100)",
   "editorModals.stillFrame.importProject": "Nhập ảnh đã xuất vào dự án",
+  "editorModals.stillFrame.includeOverlays": "Bao gồm lớp phủ",
   "editorModals.stillFrame.missingFrame": "Không có dữ liệu khung hình để xuất.",
   "editorModals.stillFrame.errorFailed": "Không thể xuất khung hình tĩnh.",
 
@@ -292,10 +300,12 @@ export const editorModalsVi: Record<keyof typeof editorModalsEn, string> = {
   "editorModals.export.folderPlaceholder": "Downloads",
   "editorModals.export.formatLabel": "Định dạng",
   "editorModals.export.resolutionLabel": "Độ phân giải",
+  "editorModals.export.res480p": "480p",
   "editorModals.export.res720p": "720p",
   "editorModals.export.res1080p": "1080p",
   "editorModals.export.res2k": "2K",
   "editorModals.export.res4k": "4K",
+  "editorModals.export.res8k": "8K",
   "editorModals.export.fpsLabel": "Tốc độ khung hình",
   "editorModals.export.fpsOption": "{fps} fps",
   "editorModals.export.bitrateLabel": "Bitrate (kbps)",
@@ -320,4 +330,6 @@ export const editorModalsVi: Record<keyof typeof editorModalsEn, string> = {
   "editorModals.export.cancelExport": "Hủy xuất",
   "editorModals.export.runnerUnavailable": "Trình chạy xuất chưa được kết nối trong chế độ này.",
   "editorModals.export.startFailed": "Không thể bắt đầu xuất.",
+  "editorModals.export.showInFolder": "Mở thư mục",
+  "editorModals.export.benchmarkBtn": "Đo hiệu năng 10s",
 };

@@ -21,13 +21,27 @@ export interface AutoCaptionsPanelProps {
   defaultTab?: CaptionsTab;
   pollIntervalMs?: number;
   api?: ApiClient;
+  projectId?: string;
+  audioClips?: Array<Record<string, unknown>>;
+  apiKey?: string;
+  enableGemini?: boolean;
+  includeRawContent?: boolean;
   isGenerating?: boolean;
   progress?: number;
   phase?: string;
   errorMessage?: string | null;
-  onImportCues?: (cues: SubtitleCue[], meta: { format: SubtitleFormat; fileName?: string }) => void;
-  onStartAutoGenerate?: (options: { language: string; model: string }) => void | Promise<void>;
+  onImportCues?: (
+    cues: SubtitleCue[],
+    meta: { format: SubtitleFormat; fileName?: string; rawContent?: string },
+  ) => void;
+  onStartAutoGenerate?: (options: {
+    language: string;
+    model: string;
+    useGemini?: boolean;
+  }) => void | Promise<void>;
+  onBeforeStart?: () => Promise<void>;
   onCancelAutoGenerate?: () => void | Promise<void>;
+  onAutoCaptionsComplete?: (captions: Array<Record<string, unknown>>) => void;
 }
 
 function inferFormatFromFileName(fileName: string): SubtitleFormat | null {
@@ -43,13 +57,20 @@ export function AutoCaptionsPanel({
   defaultTab = "import",
   pollIntervalMs = 300,
   api = apiClient,
+  projectId,
+  audioClips,
+  apiKey,
+  enableGemini = false,
+  includeRawContent = false,
   isGenerating,
   progress,
   phase,
   errorMessage = null,
   onImportCues,
   onStartAutoGenerate,
+  onBeforeStart,
   onCancelAutoGenerate,
+  onAutoCaptionsComplete,
 }: AutoCaptionsPanelProps) {
   const [activeTab, setActiveTab] = useState<CaptionsTab>(defaultTab);
   const [importFormat, setImportFormat] = useState<SubtitleFormat>("srt");
@@ -57,6 +78,7 @@ export function AutoCaptionsPanel({
   const [loadedFileName, setLoadedFileName] = useState<string | undefined>(undefined);
   const [language, setLanguage] = useState("auto");
   const [model, setModel] = useState("whisper-small");
+  const [useGemini, setUseGemini] = useState(enableGemini);
 
   const [internalGenerating, setInternalGenerating] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -166,7 +188,12 @@ export function AutoCaptionsPanel({
 
   const handleImport = () => {
     if (parsedCues.length === 0) return;
-    onImportCues?.(parsedCues, { format: importFormat, fileName: loadedFileName });
+    const withRaw = includeRawContent || projectId !== undefined || onAutoCaptionsComplete !== undefined;
+    onImportCues?.(parsedCues, {
+      format: importFormat,
+      fileName: loadedFileName,
+      ...(withRaw ? { rawContent: rawText } : {}),
+    });
   };
 
   const handleStartAuto = async () => {
@@ -179,11 +206,33 @@ export function AutoCaptionsPanel({
     setPolledProgress(0);
     setPolledPhase("generating");
     try {
-      await onStartAutoGenerate?.({ language, model });
-      if (!mountedRef.current || runId !== runIdRef.current) return;
-      if (isGenerating === undefined) setInternalGenerating(true);
+      if (onBeforeStart) {
+        await onBeforeStart();
+        if (!mountedRef.current || runId !== runIdRef.current) return;
+      }
+      if (onStartAutoGenerate) {
+        await onStartAutoGenerate({ language, model, ...(useGemini ? { useGemini: true } : {}) });
+        if (!mountedRef.current || runId !== runIdRef.current) return;
+        if (isGenerating === undefined) setInternalGenerating(true);
+      } else if (audioClips && audioClips.length > 0) {
+        if (isGenerating === undefined) setInternalGenerating(true);
+        const res = await api.startAutoCaptions({
+          audioClips,
+          language,
+          whisperModel: model,
+          ...(projectId ? { projectId } : {}),
+          ...(useGemini && apiKey ? { apiKey, captionModel: "gemini" } : {}),
+        });
+        if (!mountedRef.current || runId !== runIdRef.current) return;
+        if (isGenerating === undefined) setInternalGenerating(false);
+        onAutoCaptionsComplete?.(res.captions);
+      }
     } catch (err) {
       if (!mountedRef.current || runId !== runIdRef.current) return;
+      if ((err as { status?: number })?.status === 499) {
+        if (isGenerating === undefined) setInternalGenerating(false);
+        return;
+      }
       if (isServiceUnavailableError(err)) {
         setLocalError(t("editorModals.captions.serviceUnavailable", undefined, localeRef.current));
       } else {
@@ -208,7 +257,11 @@ export function AutoCaptionsPanel({
     setPolledProgress(0);
     setPolledPhase("");
     try {
-      await onCancelAutoGenerate?.();
+      if (onCancelAutoGenerate) {
+        await onCancelAutoGenerate();
+      } else {
+        await api.cancelAutoCaptions();
+      }
     } catch (err) {
       if (mountedRef.current) {
         setLocalError(
@@ -381,6 +434,19 @@ export function AutoCaptionsPanel({
             </select>
           </label>
         </div>
+
+        {apiKey || enableGemini ? (
+          <label className="em-checkbox-label">
+            <input
+              type="checkbox"
+              data-testid="captions-gemini-toggle"
+              disabled={isBusy}
+              checked={useGemini}
+              onChange={(e) => setUseGemini(e.target.checked)}
+            />
+            <span>{t("editorModals.captions.useGemini", undefined, locale)}</span>
+          </label>
+        ) : null}
 
         <div className="em-progress-wrap">
           <div className="em-progress-meta">

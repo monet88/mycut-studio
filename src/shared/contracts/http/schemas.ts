@@ -680,12 +680,14 @@ export type ClonedVoiceCreateRequest = z.infer<typeof ClonedVoiceCreateRequestSc
 
 export const VoiceSampleUploadResponseSchema = z.looseObject({
   audioUrl: z.string().optional(),
+  name: z.string().optional(),
   error: z.string().optional(),
 });
 export type VoiceSampleUploadResponse = z.infer<typeof VoiceSampleUploadResponseSchema>;
 
 export const VoiceSampleTranscribeResponseSchema = z.looseObject({
   transcript: z.string().optional(),
+  durationSec: z.number().optional(),
   detectedLanguage: z.string().optional(),
   error: z.string().optional(),
 });
@@ -693,6 +695,7 @@ export type VoiceSampleTranscribeResponse = z.infer<typeof VoiceSampleTranscribe
 
 export const VoiceTempSampleDeleteResponseSchema = z.looseObject({
   success: z.boolean().optional(),
+  deleted: z.boolean().optional(),
   error: z.string().optional(),
 });
 export type VoiceTempSampleDeleteResponse = z.infer<typeof VoiceTempSampleDeleteResponseSchema>;
@@ -1091,3 +1094,237 @@ export const AutoCaptionsProgressResponseSchema = z.looseObject({
   updatedAt: z.number().optional(),
 });
 export type AutoCaptionsProgressResponse = z.infer<typeof AutoCaptionsProgressResponseSchema>;
+
+// Phase 5.4: Export Cache, Benchmark & Timeline ZIP
+export const ExportBenchmarkResultSchema = z.looseObject({
+  variant: z.string(),
+  wallMs: z.number(),
+  fps: z.number().nullable(),
+  speedX: z.number().nullable(),
+  hwNotes: z.array(z.string()),
+});
+export type ExportBenchmarkResult = z.infer<typeof ExportBenchmarkResultSchema>;
+
+export const ExportBenchmarkResponseSchema = z.looseObject({
+  status: z.literal("success"),
+  sourceFile: z.string(),
+  testedDurationSec: z.number(),
+  detectedEncoder: z.string(),
+  results: z.array(ExportBenchmarkResultSchema),
+  summary: z.looseObject({
+    padSpeedupOverOverlay: z.string(),
+    gpuSpeedupOverCpu: z.string(),
+    recommendation: z.string(),
+  }),
+});
+export type ExportBenchmarkResponse = z.infer<typeof ExportBenchmarkResponseSchema>;
+
+export const ExportTimelineZipResponseSchema = z.looseObject({
+  status: z.literal("success"),
+  message: z.string(),
+  downloadUrl: z.string(),
+  zipName: z.string(),
+  totalFiles: z.number(),
+});
+export type ExportTimelineZipResponse = z.infer<typeof ExportTimelineZipResponseSchema>;
+
+// Phase 5.1-5.5: Editor Media, Cache, B-roll, Export, Reverse & Auto-Captions
+export const ProjectLinkMediaResponseSchema = z.looseObject({
+  success: z.literal(true),
+  asset: z.looseObject({
+    id: z.string(),
+    type: z.string(),
+    url: z.string(),
+    filePath: z.string().optional(),
+    proxyUrl: z.string().optional(),
+  }),
+  proxyQueued: z.boolean().optional(),
+});
+export type ProjectLinkMediaResponse = z.infer<typeof ProjectLinkMediaResponseSchema>;
+
+export const ProjectTimelineZoomResponseSchema = z.looseObject({
+  success: z.literal(true),
+  timelineZoom: z.number().optional(),
+});
+export type ProjectTimelineZoomResponse = z.infer<typeof ProjectTimelineZoomResponseSchema>;
+
+export const ProjectAuditMediaResponseSchema = z.looseObject({
+  success: z.literal(true),
+  hasChanges: z.boolean(),
+  mediaAssets: z.array(z.looseObject({})),
+  overlayClips: z.array(z.looseObject({})),
+  segments: z.array(z.looseObject({})),
+});
+export type ProjectAuditMediaResponse = z.infer<typeof ProjectAuditMediaResponseSchema>;
+
+export const ProjectProxyStatusResponseSchema = z.looseObject({
+  mediaAssets: z.array(z.looseObject({})),
+});
+export type ProjectProxyStatusResponse = z.infer<typeof ProjectProxyStatusResponseSchema>;
+
+export const ProjectGenerateWaveformRequestSchema = z.looseObject({
+  mediaUrl: z.string().min(1),
+  key: z.string().optional(),
+  assetId: z.string().optional(),
+});
+export type ProjectGenerateWaveformRequest = z.infer<typeof ProjectGenerateWaveformRequestSchema>;
+
+export const ProjectGenerateWaveformResponseSchema = z.looseObject({
+  success: z.literal(true),
+  key: z.string(),
+  url: z.string(),
+});
+export type ProjectGenerateWaveformResponse = z.infer<typeof ProjectGenerateWaveformResponseSchema>;
+
+export const ProjectExtractFilmstripRequestSchema = z.looseObject({
+  videoUrl: z.string().min(1),
+  items: z.array(z.looseObject({})),
+  assetId: z.string().optional(),
+  fpsNum: z.number().optional(),
+  fpsDen: z.number().optional(),
+  fps: z.number().optional(),
+  inlineData: z.boolean().optional(),
+});
+export type ProjectExtractFilmstripRequest = z.infer<typeof ProjectExtractFilmstripRequestSchema>;
+
+export const ProjectExtractFilmstripResponseSchema = z.looseObject({
+  success: z.literal(true),
+  items: z.array(z.looseObject({})).optional(),
+  urls: z.array(z.string()).optional(),
+});
+export type ProjectExtractFilmstripResponse = z.infer<typeof ProjectExtractFilmstripResponseSchema>;
+
+export const ProjectMediaTimingResponseSchema = z.looseObject({
+  success: z.literal(true),
+  timing: z.looseObject({}).nullable(),
+  cached: z.boolean().optional(),
+});
+export type ProjectMediaTimingResponse = z.infer<typeof ProjectMediaTimingResponseSchema>;
+
+export const ProjectCacheManifestResponseSchema = z.looseObject({
+  filmstrips: z.array(z.string()),
+  waveforms: z.array(z.string()),
+  bootstraps: z.array(z.string()),
+  timings: z.record(z.string(), z.unknown()),
+});
+export type ProjectCacheManifestResponse = z.infer<typeof ProjectCacheManifestResponseSchema>;
+
+export const GenerateProxyRequestSchema = z.looseObject({
+  projectId: z.string().optional(),
+  assetId: z.string().optional(),
+  url: z.string().optional(),
+  filePath: z.string().optional(),
+  resolution: z.string().optional(),
+});
+export type GenerateProxyRequest = z.infer<typeof GenerateProxyRequestSchema>;
+
+export const GenerateProxyResponseSchema = z.looseObject({
+  success: z.boolean(),
+  proxyUrl: z.string().optional(),
+  proxyStatus: z.string().optional(),
+  queued: z.boolean().optional(),
+});
+export type GenerateProxyResponse = z.infer<typeof GenerateProxyResponseSchema>;
+
+export const BrollFileSchema = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  url: z.string(),
+  duration: z.number(),
+});
+export type BrollFile = z.infer<typeof BrollFileSchema>;
+
+export const BrollFilesResponseSchema = z.looseObject({
+  files: z.array(BrollFileSchema),
+});
+export type BrollFilesResponse = z.infer<typeof BrollFilesResponseSchema>;
+
+export const BrollUploadRequestSchema = z.looseObject({
+  name: z.string().min(1),
+  base64: z.string().min(1),
+});
+export type BrollUploadRequest = z.infer<typeof BrollUploadRequestSchema>;
+
+export const BrollUploadResponseSchema = z.looseObject({
+  success: z.literal(true),
+  file: BrollFileSchema,
+});
+export type BrollUploadResponse = z.infer<typeof BrollUploadResponseSchema>;
+
+export const BrollDeleteResponseSchema = z.looseObject({
+  success: z.literal(true),
+});
+export type BrollDeleteResponse = z.infer<typeof BrollDeleteResponseSchema>;
+
+export const VideoReverseStartRequestSchema = z.looseObject({
+  videoUrl: z.string().min(1),
+  projectId: z.string().optional(),
+  jobId: z.string().optional(),
+  clipStart: z.number().optional(),
+  clipDuration: z.number().optional(),
+  reverseAudio: z.boolean().optional(),
+});
+export type VideoReverseStartRequest = z.infer<typeof VideoReverseStartRequestSchema>;
+
+export const VideoReverseStartResponseSchema = z.looseObject({
+  success: z.literal(true),
+  jobId: z.string().optional(),
+  reversedUrl: z.string().optional(),
+  filePath: z.string().optional(),
+});
+export type VideoReverseStartResponse = z.infer<typeof VideoReverseStartResponseSchema>;
+
+export const VideoReverseCancelResponseSchema = z.looseObject({
+  success: z.literal(true),
+  killed: z.number(),
+});
+export type VideoReverseCancelResponse = z.infer<typeof VideoReverseCancelResponseSchema>;
+
+export const AutoCaptionsStartRequestSchema = z.looseObject({
+  audioClips: z.array(z.looseObject({})),
+  language: z.string().optional(),
+  apiKey: z.string().optional(),
+  captionModel: z.string().optional(),
+  whisperModel: z.string().optional(),
+  projectId: z.string().optional(),
+});
+export type AutoCaptionsStartRequest = z.infer<typeof AutoCaptionsStartRequestSchema>;
+
+export const AutoCaptionsStartResponseSchema = z.looseObject({
+  success: z.literal(true),
+  captions: z.array(z.looseObject({})),
+  usedModel: z.string().optional(),
+  device: z.string().optional(),
+});
+export type AutoCaptionsStartResponse = z.infer<typeof AutoCaptionsStartResponseSchema>;
+
+export const AutoCaptionsCancelResponseSchema = z.looseObject({
+  success: z.literal(true),
+  killed: z.number(),
+});
+export type AutoCaptionsCancelResponse = z.infer<typeof AutoCaptionsCancelResponseSchema>;
+
+export const WhisperModelsResponseSchema = z.looseObject({
+  success: z.literal(true),
+  cacheDir: z.string().optional(),
+  defaultTier: z.string(),
+  activeDevice: z.string(),
+  tiers: z.array(
+    z.looseObject({
+      id: z.string(),
+      label: z.string(),
+      description: z.string().optional(),
+      approxSizeMb: z.number().optional(),
+      recommended: z.boolean().optional(),
+      cached: z.boolean(),
+    }),
+  ),
+});
+export type WhisperModelsResponse = z.infer<typeof WhisperModelsResponseSchema>;
+
+export const ExportCancelResponseSchema = z.looseObject({
+  status: z.string().optional(),
+  success: z.boolean().optional(),
+  cancelled: z.boolean().optional(),
+});
+export type ExportCancelResponse = z.infer<typeof ExportCancelResponseSchema>;

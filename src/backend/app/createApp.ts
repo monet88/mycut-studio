@@ -2,14 +2,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import express, { type ErrorRequestHandler, type Express } from "express";
+import { createAiStubRouter } from "../ai/router";
 import { createAuthRouter } from "../auth/router";
 import { createBrollRouter } from "../broll/router";
+import { createCaptionsRouter } from "../captions/router";
 import { createR2CatalogService, type R2CatalogService } from "../catalog/r2";
 import { createCatalogRouter } from "../catalog/router";
 import { createSealedCatalogLoader, type SealedCatalogLoader } from "../catalog/sealed";
 import { createDashboardReadsRouter } from "../dashboard-reads/router";
 import { createHttpAuthMiddleware, normalizeRequestPath } from "../core/http-auth";
-import { createPathResolver, resolveContainedPath, type BackendPaths } from "../core/paths";
+import { createPathResolver, resolveCanonicalPath, resolveContainedPath, type BackendPaths } from "../core/paths";
 import { createSettingsService, type SettingsService } from "../core/settings";
 import { createDebugLogRouter } from "../debug-log/router";
 import {
@@ -17,12 +19,16 @@ import {
   type ApprovedExportDirStore,
   type ParentPortLike,
 } from "../export/approved-dirs";
+import { createExportCacheRouter } from "../export/cache-router";
 import { createExportCleanupRouter } from "../export/cleanup-router";
 import { createExportJobManager, type ExportJobManager } from "../export/jobs";
 import { createExportProgressRouter } from "../export/progress-router";
 import { createExportReportStore, type ExportReportStore } from "../export/runner";
 import { createExportStillFrameRouter } from "../export/still-frame-router";
+import { createExportTimelineZipRouter } from "../export/timeline-zip-router";
+import { createExportVideoRouter } from "../export/video-export-router";
 import { createFeedbackRouter } from "../feedback/router";
+import { createFootageRouter } from "../footage/router";
 import { createDirectLinkRegistry, type DirectLinkRegistry } from "../media/direct-links";
 import { createMediaProbeService, type MediaProbeService } from "../media/ffprobe";
 import { createProxyJobQueue, type ProxyJobQueue, type ProxyTask } from "../media/proxy";
@@ -35,10 +41,12 @@ import {
   type ShellAdapter,
 } from "../platform/adapters";
 import { createRuntimeService, type RuntimeService } from "../platform/runtime";
+import { createSttRunner, type SttRunner } from "../platform/stt-runner";
 import { createProjectHistoryRouter } from "../projects/history-router";
 import { createProjectsRouter } from "../projects/router";
 import { createProjectsStaticRouter } from "../projects/static-routes";
 import { createProjectStore, type ProjectStore } from "../projects/store";
+import { createReverseRouter } from "../reverse/router";
 import { createSystemRouter } from "../system/router";
 import {
   createFilmstripTelemetryStore,
@@ -46,6 +54,9 @@ import {
   type FilmstripTelemetryStore,
 } from "../telemetry/router";
 import { createUpdateRouter } from "../update/router";
+import { createModelDownloadManager, type ModelDownloadManager } from "../voice/download-manager";
+import { createVoiceCloneRouter } from "../voice/voice-clone-router";
+import { createVoiceStudioRouter } from "../voice/voice-studio-router";
 import {
   createLegacyBridge,
   isLegacyRoutePath,
@@ -59,6 +70,7 @@ import {
   createHtmlCache,
   injectBootPrefsScript,
   isDashboardV2Request,
+  isEditorV2Request,
   normalizeUiRequestPath,
   resolveUiNextDir,
 } from "./ui-serving";
@@ -87,6 +99,8 @@ export interface CreateAppDeps extends LegacyBridgeOptions {
   proxyQueue?: ProxyJobQueue;
   sealedCatalog?: SealedCatalogLoader;
   r2Catalog?: R2CatalogService;
+  sttRunner?: SttRunner;
+  modelDownloadManager?: ModelDownloadManager;
   fetch?: typeof globalThis.fetch;
   homedir?: string;
   debugLogger?: (line: string) => void;
@@ -216,8 +230,8 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
     const store = projectStoreRef;
     if (!store || !task.projectId || !task.assetId) return;
     const sameFile = (a: string, b: string) => {
-      const ra = path.resolve(a);
-      const rb = path.resolve(b);
+      const ra = resolveCanonicalPath(a) ?? path.resolve(a);
+      const rb = resolveCanonicalPath(b) ?? path.resolve(b);
       return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
     };
     try {
@@ -260,6 +274,10 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
   const sealedCatalog = deps.sealedCatalog ?? createSealedCatalogLoader({ paths });
   const r2Catalog =
     deps.r2Catalog ?? createR2CatalogService({ paths, settings, env: deps.env, fetch: deps.fetch });
+  const sttRunner = deps.sttRunner ?? createSttRunner({ paths, runtime, r2Catalog, env: deps.env, fetch: deps.fetch });
+  const modelDownloadManager =
+    deps.modelDownloadManager ??
+    createModelDownloadManager({ paths, sealedCatalog, r2Catalog, fetch: deps.fetch });
   const projectsRouterHandle = createProjectsRouter({
     paths,
     settings,
@@ -323,7 +341,21 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
       approvedExportDirs,
       exportJobs,
       exportReports,
-      legacyBridge,
+    }),
+  );
+  app.use(
+    createExportVideoRouter({
+      paths,
+      runtime,
+      mediaProbe,
+      directLinks,
+      approvedExportDirs,
+      projectStore,
+      exportJobs,
+      exportReports,
+      proxyQueue,
+      shellAdapter,
+      totalMemBytes,
     }),
   );
   app.use(createExportCleanupRouter({ paths }));
@@ -333,6 +365,27 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
       approvedExportDirs,
       projectStore,
       homedir: deps.homedir ? () => deps.homedir! : undefined,
+    }),
+  );
+  app.use(
+    createExportCacheRouter({
+      paths,
+      runtime,
+      mediaProbe,
+      directLinks,
+      approvedExportDirs,
+      projectStore,
+      exportJobs,
+    }),
+  );
+  app.use(
+    createExportTimelineZipRouter({
+      paths,
+      runtime,
+      directLinks,
+      approvedExportDirs,
+      projectStore,
+      exportJobs,
     }),
   );
   // Mount history before projects & static routes so /:type/:historyId resolves cleanly.
@@ -361,12 +414,71 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
   app.use(createUpdateRouter({ paths, env: deps.env, fetch: deps.fetch, onRelaunch: deps.onUpdateRelaunch }));
   app.use(createAuthRouter({ paths, settings, secretStore, fetch: deps.fetch }));
   app.use(createCatalogRouter({ settings, sealedCatalog, r2Catalog, fetch: deps.fetch }));
-  app.use(createDashboardReadsRouter({ paths, settings, sealedCatalog, legacyBridge }));
+  app.use(createDashboardReadsRouter({ paths, settings, sealedCatalog, modelDownloadManager }));
+  app.use(
+    createVoiceStudioRouter({
+      paths,
+      settings,
+      runtime,
+      mediaProbe,
+      directLinks,
+      projectStore,
+      modelDownloadManager,
+      fetch: deps.fetch,
+    }),
+  );
+  app.use(
+    createVoiceCloneRouter({
+      paths,
+      runtime,
+      mediaProbe,
+      sealedCatalog,
+      modelDownloadManager,
+      sttRunner,
+    }),
+  );
   app.use(createFeedbackRouter({ paths, settings, fetch: deps.fetch }));
+  const footageRouterHandle = createFootageRouter({
+    paths,
+    settings,
+    projectStore,
+    directLinks,
+    shellAdapter,
+    runtime,
+    mediaProbe,
+    env: deps.env,
+    fetch: deps.fetch,
+  });
+  app.use(footageRouterHandle.router);
+  const captionsRouterHandle = createCaptionsRouter({
+    paths,
+    settings,
+    runtime,
+    mediaProbe,
+    projectStore,
+    directLinks,
+    approvedExportDirs,
+    sttRunner,
+    fetch: deps.fetch,
+  });
+  app.use(captionsRouterHandle.router);
+  const reverseRouterHandle = createReverseRouter({
+    paths,
+    settings,
+    runtime,
+    mediaProbe,
+    projectStore,
+    directLinks,
+    approvedExportDirs,
+    totalMemBytes,
+  });
+  app.use(reverseRouterHandle.router);
+  app.use(createAiStubRouter());
 
-  // 4. Lazy legacy fallback for unextracted Phase 5 API & asset routes.
+  // 4. Opt-in legacy fallback (CATCUT_ALLOW_LEGACY_FALLBACK=1; default OFF). CATCUT_FORBID_LEGACY_LOAD=1 always overrides.
+  const allowLegacyFallback = env.CATCUT_ALLOW_LEGACY_FALLBACK === "1";
   app.use((req, res, next) => {
-    if (!isLegacyRoutePath(req.path)) {
+    if (!allowLegacyFallback || !isLegacyRoutePath(req.path)) {
       next();
       return;
     }
@@ -462,7 +574,9 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
       return;
     }
 
-    if (env.CATCUT_UI_DASHBOARD_V2 !== "0" && isDashboardV2Request(req)) {
+    const serveV2Dashboard = env.CATCUT_UI_DASHBOARD_V2 !== "0" && isDashboardV2Request(req);
+    const serveV2Editor = env.CATCUT_UI_EDITOR_V2 !== "0" && isEditorV2Request(req);
+    if (serveV2Dashboard || serveV2Editor) {
       const uiNextDir = resolveUiNextDir(activeDistDir);
       if (uiNextDir) {
         const uiNextIndexPath = path.join(uiNextDir, "index.html");
@@ -529,9 +643,13 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
     dispose: () => {
       projectStoreRef = null;
       projectsRouterHandle.dispose();
+      footageRouterHandle.dispose();
+      captionsRouterHandle.dispose();
+      reverseRouterHandle.dispose();
       projectStore.dispose();
       proxyQueue.dispose();
       r2Catalog.dispose();
+      modelDownloadManager.dispose();
       if (ownsSecretStore) secretStore.dispose();
       directLinks.clear();
       approvedExportDirs.dispose();

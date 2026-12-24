@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { apiClient } from "../../api/client";
 import { getLocale, t } from "../../i18n";
 import { CatalogShell, useR2CatalogPanel } from "./CatalogShell";
 import type { CatalogCategory, CatalogPanelBaseProps } from "./types";
@@ -16,6 +17,46 @@ export function FiltersCatalogPanel({
   onToggleFavorite,
   onDragStartPayload,
 }: FiltersCatalogPanelProps) {
+  const resolvedApi = api ?? apiClient;
+  const [settingsFavorites, setSettingsFavorites] = useState<string[]>([]);
+  const settingsFavoritesRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    if (favoritesProp || typeof resolvedApi.getSettings !== "function") return;
+    let cancelled = false;
+    void resolvedApi
+      .getSettings()
+      .then((res) => {
+        if (cancelled) return;
+        const list = Array.isArray(res?.favoriteFilters)
+          ? res.favoriteFilters.filter((id): id is string => typeof id === "string")
+          : [];
+        settingsFavoritesRef.current = list;
+        setSettingsFavorites(list);
+      })
+      .catch(() => {
+        // Keep empty favorites when settings endpoint is unavailable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [favoritesProp, resolvedApi]);
+
+  const handleFilterFavoriteToggle = useCallback(
+    (itemId: string, nextFavorites: string[]) => {
+      onToggleFavorite?.(itemId, nextFavorites);
+      if (favoritesProp || typeof resolvedApi.saveSettings !== "function") return;
+      const prevFavorites = settingsFavoritesRef.current;
+      settingsFavoritesRef.current = nextFavorites;
+      setSettingsFavorites(nextFavorites);
+      void resolvedApi.saveSettings({ favoriteFilters: nextFavorites }).catch(() => {
+        settingsFavoritesRef.current = prevFavorites;
+        setSettingsFavorites(prevFavorites);
+      });
+    },
+    [favoritesProp, onToggleFavorite, resolvedApi],
+  );
+
   const { items, categories, favorites, status, notice, retry, handleToggleFavorite } =
     useR2CatalogPanel({
       catalog: "filters",
@@ -23,8 +64,8 @@ export function FiltersCatalogPanel({
       api,
       itemsProp,
       categoriesProp,
-      favoritesProp,
-      onToggleFavorite,
+      favoritesProp: favoritesProp ?? settingsFavorites,
+      onToggleFavorite: handleFilterFavoriteToggle,
       locale,
     });
 

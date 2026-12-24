@@ -1,0 +1,1359 @@
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import type { MediaAsset, OverlayClip } from "../../../../shared/contracts/domain/project";
+import type { ApiClient } from "../../api/client";
+import {
+  CatCutMarkIcon,
+  EditIcon,
+  FilmIcon,
+  HeartIcon,
+  MessageIcon,
+  PlusIcon,
+  RotateCcwIcon,
+  SettingsIcon,
+  WaveformIcon,
+} from "../../components/icons";
+import type { Locale } from "../../i18n";
+import { tEditor, type EditorTranslationKey } from "../../i18n/namespaces/editor";
+import {
+  getCatCutBridge,
+  navigateToEditor,
+} from "../../platform/bridge";
+import { AudioCatalogPanel } from "../catalogs/AudioCatalogPanel";
+import { FiltersCatalogPanel } from "../catalogs/FiltersCatalogPanel";
+import { StickersCatalogPanel } from "../catalogs/StickersCatalogPanel";
+import { TextPresetsPanel } from "../catalogs/TextPresetsPanel";
+import { TransitionsCatalogPanel } from "../catalogs/TransitionsCatalogPanel";
+import { VideoEffectsCatalogPanel } from "../catalogs/VideoEffectsCatalogPanel";
+import type { CatalogItem } from "../catalogs/types";
+import { AutoCaptionsPanel } from "../editor-modals/AutoCaptionsPanel";
+import { CropModal, type CropApplyResult } from "../editor-modals/CropModal";
+import {
+  ExportModalShell,
+  type ExportShellStartRequest,
+  type ExportWarningItem,
+} from "../editor-modals/ExportModalShell";
+import { ExportStillFrameModal } from "../editor-modals/ExportStillFrameModal";
+import { ReverseModal, type ReverseStatus } from "../editor-modals/ReverseModal";
+import type { SubtitleCue, SubtitleFormat } from "../editor-modals/subtitleParser";
+import { EditorPlayer } from "./player/EditorPlayer";
+import { EditorInspector } from "./inspector/EditorInspector";
+import {
+  ProjectSettingsModal,
+  type UpdateProjectSettingsCommand,
+} from "../settings/ProjectSettingsModal";
+import { editorStore } from "./editorStore";
+import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
+import { MediaBinPanel } from "./MediaBinPanel";
+import { TimelinePanel } from "./timeline/TimelinePanel";
+import "./editor.css";
+
+const LazySettingsModal = lazy(() => import("../settings/SettingsModal"));
+
+export const EDITOR_RAIL_TABS = [
+  "media",
+  "text",
+  "stickers",
+  "audio",
+  "effects",
+  "transitions",
+  "captions",
+  "filters",
+] as const;
+
+export type EditorRailTab = (typeof EDITOR_RAIL_TABS)[number];
+
+const MENU_KBD = {
+  newProject: "Ctrl+N",
+  backHome: "Ctrl+Q",
+} as const;
+
+export interface EditorWorkspaceProps {
+  api: ApiClient;
+  locale: Locale;
+  renderPlayer?: (ctx: { previewAsset: MediaAsset | null }) => ReactNode;
+  renderTimeline?: () => ReactNode;
+  renderInspector?: () => ReactNode;
+  onExportRequest?: () => void;
+  onNavigateHome?: () => void;
+}
+
+const RAIL_LABEL_KEYS: Record<EditorRailTab, EditorTranslationKey> = {
+  media: "editor.rail.media",
+  text: "editor.rail.text",
+  stickers: "editor.rail.stickers",
+  audio: "editor.rail.audio",
+  effects: "editor.rail.effects",
+  transitions: "editor.rail.transitions",
+  captions: "editor.rail.captions",
+  filters: "editor.rail.filters",
+};
+
+function renderRailIcon(tab: EditorRailTab) {
+  switch (tab) {
+    case "media":
+      return <FilmIcon width={16} height={16} />;
+    case "text":
+      return <EditIcon width={16} height={16} />;
+    case "stickers":
+      return <HeartIcon width={16} height={16} />;
+    case "audio":
+      return <WaveformIcon width={16} height={16} />;
+    case "captions":
+      return <MessageIcon width={16} height={16} />;
+    default:
+      return <PlusIcon width={16} height={16} />;
+  }
+}
+
+export function EditorWorkspace({
+  api,
+  locale,
+  renderPlayer,
+  renderTimeline,
+  renderInspector,
+  onExportRequest,
+  onNavigateHome,
+}: EditorWorkspaceProps) {
+  const state = editorStore.useStore();
+  const project = state.project;
+
+  const [activeTab, setActiveTab] = useState<EditorRailTab>("media");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
+  const [appSettingsOpen, setAppSettingsOpen] = useState(false);
+  const [headerNotice, setHeaderNotice] = useState<string | null>(null);
+  const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(null);
+  const [importTrigger, setImportTrigger] = useState(0);
+  const [stillFrameState, setStillFrameState] = useState<{
+    dataUrl: string;
+    width: number;
+    height: number;
+    includeOverlays: boolean;
+    captureFn?: (includeOverlays: boolean) => string;
+  } | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportJob, setExportJob] = useState<{
+    jobId: string | null;
+    isExporting: boolean;
+    progress: number;
+    stage: string;
+    exportedFilePath: string | null;
+    warnings: ExportWarningItem[];
+  }>({
+    jobId: null,
+    isExporting: false,
+    progress: 0,
+    stage: "",
+    exportedFilePath: null,
+    warnings: [],
+  });
+  const [cropClipId, setCropClipId] = useState<string | null>(null);
+  const [reverseState, setReverseState] = useState<{
+    clipId: string;
+    jobId: string | null;
+    status: ReverseStatus;
+    errorMessage: string | null;
+    pendingReversedUrl?: string;
+    pendingReversedDuration?: number;
+  } | null>(null);
+
+  const exportPollTimerRef = useRef<number | null>(null);
+  const exportGenerationRef = useRef(0);
+  const reverseGenerationRef = useRef(0);
+  const mountedRef = useRef(true);
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
+  const menuWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      exportGenerationRef.current += 1;
+      reverseGenerationRef.current += 1;
+      if (exportPollTimerRef.current !== null) {
+        window.clearTimeout(exportPollTimerRef.current);
+        exportPollTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onMouseDown = (event: MouseEvent) => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onEscape);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onEscape);
+    };
+  }, [menuOpen]);
+
+  const handleBackHome = useCallback(async () => {
+    setMenuOpen(false);
+    setHeaderNotice(null);
+    await editorStore.flushAutosave({ skipCoverCapture: true });
+    const saveErr = editorStore.getState().saveError;
+    if (saveErr) {
+      setHeaderNotice(saveErr);
+      return;
+    }
+    if (onNavigateHome) {
+      onNavigateHome();
+      return;
+    }
+    if (typeof window !== "undefined") {
+      window.location.assign("/");
+    }
+  }, [onNavigateHome]);
+
+  const handleNewProject = useCallback(async () => {
+    setMenuOpen(false);
+    setHeaderNotice(null);
+    await editorStore.flushAutosave({ skipCoverCapture: true });
+    const saveErr = editorStore.getState().saveError;
+    if (saveErr) {
+      setHeaderNotice(saveErr);
+      return;
+    }
+    try {
+      const res = await api.createProject({});
+      navigateToEditor(res.project.id);
+    } catch (err) {
+      setHeaderNotice(
+        err instanceof Error && err.message
+          ? err.message
+          : tEditor("editor.project.createFailed", undefined, locale),
+      );
+    }
+  }, [api, locale]);
+
+  const handleQuit = useCallback(async () => {
+    setMenuOpen(false);
+    await editorStore.flushAutosave({ skipCoverCapture: true });
+    void getCatCutBridge()?.close?.();
+  }, []);
+
+  const handleExportClick = useCallback(() => {
+    setHeaderNotice(null);
+    const curr = editorStore.getState();
+    if (curr.segments.length === 0 && curr.overlayClips.length === 0) {
+      setHeaderNotice(tEditor("editor.exportEmptyTimeline", undefined, locale));
+      return;
+    }
+    if (onExportRequest) {
+      onExportRequest();
+      return;
+    }
+    setExportJob({
+      jobId: null,
+      isExporting: false,
+      progress: 0,
+      stage: "",
+      exportedFilePath: null,
+      warnings: [],
+    });
+    setExportOpen(true);
+  }, [locale, onExportRequest]);
+
+  const stopExportPolling = useCallback(() => {
+    exportGenerationRef.current += 1;
+    if (exportPollTimerRef.current !== null) {
+      window.clearTimeout(exportPollTimerRef.current);
+      exportPollTimerRef.current = null;
+    }
+  }, []);
+
+  const handleStartExport = useCallback(
+    async (req: ExportShellStartRequest) => {
+      const curr = editorStore.getState();
+      if (!curr.project) return;
+      stopExportPolling();
+      const gen = exportGenerationRef.current;
+
+      if (req.tab === "zip") {
+        setExportJob((prev) => ({ ...prev, isExporting: true, stage: "starting", progress: 0 }));
+        try {
+          const res = await api.exportTimelineZip({
+            projectId: curr.project.id,
+            projectName: req.fileName,
+            includeMedia: req.includeMedia,
+            options: req.dir ? { exportTo: req.dir } : undefined,
+          });
+          if (!mountedRef.current || exportGenerationRef.current !== gen) return;
+          setExportJob((prev) => ({
+            ...prev,
+            isExporting: false,
+            progress: 100,
+            stage: "completed",
+            exportedFilePath:
+              typeof res.zipPath === "string"
+                ? res.zipPath
+                : typeof res.zipName === "string"
+                  ? res.zipName
+                  : null,
+          }));
+        } catch (err) {
+          if (mountedRef.current && exportGenerationRef.current === gen) {
+            setExportJob((prev) => ({ ...prev, isExporting: false, stage: "error" }));
+          }
+          throw err;
+        }
+        return;
+      }
+
+      const activeTl = curr.timelines.find((t) => t.id === curr.activeTimelineId);
+      const jobId = `exp_${Date.now()}`;
+      setExportJob({
+        jobId,
+        isExporting: true,
+        progress: 0,
+        stage: "starting",
+        exportedFilePath: null,
+        warnings: [],
+      });
+
+      let res: Awaited<ReturnType<typeof api.startVideoExport>>;
+      try {
+        res = await api.startVideoExport({
+          projectId: curr.project.id,
+          jobId,
+          overlayClips: curr.overlayClips,
+          segments: curr.segments,
+          projectMediaAssets: curr.project.mediaAssets,
+          options: {
+            ...curr.exportOptions,
+            format: req.format,
+            ...(req.tab === "video"
+              ? { resolution: req.resolution, fps: req.fps, bitrateKbps: req.bitrateKbps }
+              : req.tab === "audio" && req.bitrateKbps
+                ? { bitrateKbps: req.bitrateKbps }
+                : {}),
+            ...(req.dir ? { exportTo: req.dir } : {}),
+            name: req.fileName.trim() || curr.exportOptions?.name || curr.project.name,
+            fileName: req.fileName.trim() || curr.exportOptions?.name || curr.project.name,
+          },
+          mutedTracks: Array.isArray(activeTl?.mutedTracks) ? activeTl.mutedTracks : undefined,
+          hiddenTracks: Array.isArray(activeTl?.hiddenTracks) ? activeTl.hiddenTracks : undefined,
+        });
+      } catch (err) {
+        if (mountedRef.current && exportGenerationRef.current === gen) {
+          setExportJob((prev) => ({ ...prev, jobId: null, isExporting: false, stage: "error" }));
+        }
+        throw err;
+      }
+
+      if (!mountedRef.current || exportGenerationRef.current !== gen) return;
+
+      const rawDetails = res.details as Record<string, unknown> | undefined;
+      const rawWarnings = Array.isArray((res as Record<string, unknown>).warnings)
+        ? ((res as Record<string, unknown>).warnings as ExportWarningItem[])
+        : Array.isArray(rawDetails?.warnings)
+          ? (rawDetails.warnings as ExportWarningItem[])
+          : [];
+
+      const resolvedJobId =
+        typeof (res as Record<string, unknown>).jobId === "string"
+          ? String((res as Record<string, unknown>).jobId)
+          : typeof rawDetails?.jobId === "string"
+            ? String(rawDetails.jobId)
+            : jobId;
+
+      if (res.savedPath && res.status !== "started") {
+        setExportJob({
+          jobId: resolvedJobId,
+          isExporting: false,
+          progress: 100,
+          stage: "completed",
+          exportedFilePath: res.savedPath,
+          warnings: rawWarnings,
+        });
+        return;
+      }
+
+      setExportJob((prev) => ({
+        ...prev,
+        jobId: resolvedJobId,
+        warnings: rawWarnings,
+      }));
+
+      const scheduleNextPoll = () => {
+        if (!mountedRef.current || exportGenerationRef.current !== gen) return;
+        exportPollTimerRef.current = window.setTimeout(() => {
+          void api
+            .getExportProgress(resolvedJobId)
+            .then((prog) => {
+              if (!mountedRef.current || exportGenerationRef.current !== gen) return;
+              const st = (prog.stage || "").trim().toLowerCase();
+              if (prog.progress >= 100 || st === "completed" || st === "done") {
+                stopExportPolling();
+                const progRecord = prog as Record<string, unknown>;
+                const outPath =
+                  typeof progRecord.savedPath === "string"
+                    ? progRecord.savedPath
+                    : res.savedPath ?? null;
+                const progWarnings = Array.isArray(progRecord.warnings)
+                  ? (progRecord.warnings as ExportWarningItem[])
+                  : rawWarnings;
+                setExportJob({
+                  jobId: resolvedJobId,
+                  isExporting: false,
+                  progress: 100,
+                  stage: prog.stage || "completed",
+                  exportedFilePath: outPath,
+                  warnings: progWarnings,
+                });
+              } else if (st === "error" || st === "failed") {
+                stopExportPolling();
+                setExportJob((prev) => ({
+                  ...prev,
+                  isExporting: false,
+                  stage: prog.stage || "error",
+                }));
+              } else {
+                setExportJob((prev) => ({
+                  ...prev,
+                  progress: prog.progress,
+                  stage: prog.stage || prev.stage,
+                }));
+                scheduleNextPoll();
+              }
+            })
+            .catch(() => {
+              if (!mountedRef.current || exportGenerationRef.current !== gen) return;
+              stopExportPolling();
+              setExportJob((prev) => ({ ...prev, isExporting: false }));
+            });
+        }, 250);
+      };
+      scheduleNextPoll();
+    },
+    [api, stopExportPolling],
+  );
+
+  const handleCancelExport = useCallback(async () => {
+    stopExportPolling();
+    const curr = editorStore.getState();
+    await api.cancelExport({
+      ...(curr.project?.id ? { projectId: curr.project.id } : {}),
+      ...(exportJob.jobId ? { jobId: exportJob.jobId } : {}),
+    });
+    setExportJob((prev) => ({ ...prev, isExporting: false }));
+  }, [api, exportJob.jobId, stopExportPolling]);
+
+  const handleRunBenchmark = useCallback(async () => {
+    const res = await api.exportBenchmark10s({});
+    setExportJob((prev) => ({
+      ...prev,
+      exportedFilePath: typeof res.outputPath === "string" ? res.outputPath : null,
+      stage: typeof res.message === "string" ? res.message : "benchmark",
+    }));
+  }, [api]);
+
+  const handleOpenCropModal = useCallback(() => {
+    const curr = editorStore.getState();
+    const firstId = curr.selectedClipIds[0];
+    if (firstId) setCropClipId(firstId);
+  }, []);
+
+  const handleApplyCrop = useCallback(
+    (result: CropApplyResult) => {
+      if (!cropClipId) return;
+      editorStore.applyCommand((curr) => ({
+        overlayClips: curr.overlayClips.map((c) =>
+          c.id === cropClipId
+            ? {
+                ...c,
+                cropEnabled: true,
+                cropRect: { ...result.rect },
+                cropRotation: result.rotation,
+                cropX: result.rect.x,
+                cropY: result.rect.y,
+                cropWidth: result.rect.width,
+                cropHeight: result.rect.height,
+              }
+            : c,
+        ),
+      }));
+      setCropClipId(null);
+    },
+    [cropClipId],
+  );
+
+  const applyReversedClipResult = useCallback(
+    (clipId: string, reversedUrl?: string, reversedDuration?: number) => {
+      editorStore.applyCommand((curr) => {
+        const updateItem = <T extends { id?: string; url?: string; originalUrl?: string; duration?: number; mediaOffset?: number; timelineStart?: number; startTime?: number; endTime?: number; isReversed?: boolean; keyframes?: Array<{ time?: number } & Record<string, unknown>> }>(
+          c: T,
+        ): T => {
+          if (c.id !== clipId) return c;
+          const nextDur =
+            typeof reversedDuration === "number" && reversedDuration > 0
+              ? Math.min(c.duration ?? reversedDuration, reversedDuration)
+              : c.duration;
+          const curOffset = c.mediaOffset ?? 0;
+          const span = nextDur ?? 0;
+          const nextOffset =
+            typeof reversedDuration === "number" && reversedDuration > 0
+              ? Math.max(0, reversedDuration - (curOffset + span))
+              : curOffset;
+          const nextKeyframes = Array.isArray(c.keyframes)
+            ? c.keyframes
+                .map((kf) => ({
+                  ...kf,
+                  time:
+                    typeof nextDur === "number" && typeof kf.time === "number"
+                      ? Math.max(0, Math.min(nextDur, nextDur - kf.time))
+                      : kf.time,
+                }))
+                .sort((a, b) => Number(a.time ?? 0) - Number(b.time ?? 0))
+            : c.keyframes;
+          const preservedOriginal = c.originalUrl || c.url;
+          return {
+            ...c,
+            isReversed: !c.isReversed,
+            ...(preservedOriginal ? { originalUrl: preservedOriginal } : {}),
+            ...(reversedUrl ? { url: reversedUrl, reversedUrl } : {}),
+            ...(typeof nextDur === "number"
+              ? { duration: nextDur, endTime: (c.timelineStart ?? c.startTime ?? 0) + nextDur }
+              : {}),
+            mediaOffset: nextOffset,
+            keyframes: nextKeyframes,
+          };
+        };
+        return {
+          overlayClips: curr.overlayClips.map(updateItem),
+          segments: curr.segments.map(updateItem),
+        };
+      });
+    },
+    [],
+  );
+
+  const handleOpenReverseModal = useCallback(async () => {
+    const curr = editorStore.getState();
+    const firstId = curr.selectedClipIds[0];
+    const clip = curr.overlayClips.find((c) => c.id === firstId);
+    if (!clip || !clip.id) return;
+    const videoUrl = clip.url || clip.originalUrl || clip.localUrl;
+    if (!videoUrl) return;
+    const reqId = ++reverseGenerationRef.current;
+    const jobId = `rev_${Date.now()}`;
+    setReverseState({ clipId: clip.id, jobId, status: "running", errorMessage: null });
+    try {
+      const res = await api.startVideoReverse({
+        videoUrl,
+        jobId,
+        ...(curr.project?.id ? { projectId: curr.project.id } : {}),
+        clipStart: clip.mediaOffset ?? 0,
+        clipDuration: clip.duration,
+      });
+      if (!mountedRef.current || reverseGenerationRef.current !== reqId) return;
+      const resRec = res as Record<string, unknown>;
+      const revDur = typeof resRec.duration === "number" ? resRec.duration : undefined;
+      if (res.reversedUrl && !res.jobId) {
+        applyReversedClipResult(clip.id, res.reversedUrl, revDur);
+        setReverseState({ clipId: clip.id, jobId, status: "completed", errorMessage: null });
+        return;
+      }
+      setReverseState({
+        clipId: clip.id,
+        jobId: res.jobId ?? jobId,
+        status: "running",
+        errorMessage: null,
+        pendingReversedUrl: res.reversedUrl,
+        pendingReversedDuration: revDur,
+      });
+    } catch (err) {
+      if (!mountedRef.current || reverseGenerationRef.current !== reqId) return;
+      setReverseState({
+        clipId: clip.id,
+        jobId: null,
+        status: "error",
+        errorMessage:
+          err instanceof Error && err.message
+            ? err.message
+            : tEditor("editor.player.reverseFailed", undefined, locale),
+      });
+    }
+  }, [api, applyReversedClipResult, locale]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey || event.isComposing) return;
+      if (shortcutsOpen || projectSettingsOpen || appSettingsOpen || exportOpen || Boolean(stillFrameState) || Boolean(cropClipId) || Boolean(reverseState)) return;
+      const target = event.target as HTMLElement | null;
+      const isInput =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        target?.isContentEditable;
+      if (isInput) return;
+
+      const mod = event.ctrlKey || event.metaKey;
+      if (!mod) return;
+      const key = event.key.toLowerCase();
+      if (key === "n") {
+        event.preventDefault();
+        void handleNewProject();
+      } else if (key === "q") {
+        event.preventDefault();
+        void handleBackHome();
+      } else if (key === "e") {
+        event.preventDefault();
+        handleExportClick();
+      } else if (key === "i") {
+        event.preventDefault();
+        setActiveTab("media");
+        setImportTrigger((n) => n + 1);
+      } else if (key === "z" && !event.shiftKey) {
+        event.preventDefault();
+        editorStore.undo();
+      } else if (key === "y" || (key === "z" && event.shiftKey)) {
+        event.preventDefault();
+        editorStore.redo();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [appSettingsOpen, cropClipId, exportOpen, handleBackHome, handleExportClick, handleNewProject, projectSettingsOpen, reverseState, shortcutsOpen, stillFrameState]);
+
+  if (!project) return null;
+
+  const commitRename = async () => {
+    const trimmed = renameDraft.trim();
+    setRenaming(false);
+    if (!trimmed || trimmed === project.name) return;
+    editorStore.applyCommand((curr) => ({
+      project: curr.project ? { ...curr.project, name: trimmed } : null,
+    }));
+    await editorStore.flushAutosave();
+  };
+
+  const addOverlayClip = (clip: OverlayClip) => {
+    editorStore.applyCommand((curr) => {
+      const nextClips = [...curr.overlayClips, clip];
+      const clipEnd = (clip.timelineStart ?? clip.startTime ?? 0) + (clip.duration ?? 0);
+      return {
+        overlayClips: nextClips,
+        duration: Math.max(curr.duration, clipEnd),
+        selectedClipIds: clip.id ? [clip.id] : curr.selectedClipIds,
+      };
+    });
+  };
+
+  const handleAddMediaToTimeline = (item: {
+    id: string;
+    name: string;
+    type: string;
+    url: string;
+    duration?: number;
+  }) => {
+    const curr = editorStore.getState();
+    const start = curr.playheadSec;
+    const dur = item.duration && item.duration > 0 ? item.duration : 5;
+    addOverlayClip({
+      id: `clip_${item.id}_${Date.now()}`,
+      assetId: item.id,
+      type: item.type,
+      name: item.name,
+      url: item.url,
+      originalUrl: item.url,
+      localUrl: item.url,
+      timelineStart: start,
+      startTime: start,
+      duration: dur,
+      endTime: start + dur,
+      mediaOffset: 0,
+    });
+  };
+
+  const handleAddTextOverlay = (preset?: CatalogItem) => {
+    const curr = editorStore.getState();
+    const start = curr.playheadSec;
+    const meta = preset?.metadata ?? {};
+    const textContent = preset?.sampleText || tEditor("editor.text.defaultContent", undefined, locale);
+    addOverlayClip({
+      id: `text_${Date.now()}`,
+      type: "text",
+      name: preset?.name || textContent,
+      textContent,
+      fontFamily: preset?.fontFamily || (typeof meta.fontFamily === "string" ? meta.fontFamily : "Inter"),
+      fontSize: typeof meta.fontSize === "number" ? meta.fontSize : 36,
+      fontWeight: typeof meta.fontWeight === "number" || typeof meta.fontWeight === "string" ? meta.fontWeight : 600,
+      textColor: typeof meta.color === "string" ? meta.color : "#ffffff",
+      timelineStart: start,
+      startTime: start,
+      duration: 3,
+      endTime: start + 3,
+    });
+  };
+
+  const handleApplyCatalogItem = (type: string, item: CatalogItem) => {
+    const curr = editorStore.getState();
+    const start = curr.playheadSec;
+    const dur = item.duration && item.duration > 0 ? item.duration : 3;
+
+    if (type === "audio" && item.isLocal && item.url) {
+      const existing = curr.project?.mediaAssets ?? [];
+      if (!existing.some((a) => a.id === item.id || a.url === item.url)) {
+        editorStore.applyCommand((prev) => ({
+          project: prev.project
+            ? {
+                ...prev.project,
+                mediaAssets: [
+                  ...(prev.project.mediaAssets ?? []),
+                  {
+                    id: item.id,
+                    type: "audio",
+                    url: item.url,
+                    originalUrl: item.url,
+                    localUrl: item.url,
+                    name: item.name,
+                    duration: item.duration,
+                  },
+                ],
+              }
+            : null,
+        }));
+      }
+    }
+
+    addOverlayClip({
+      id: `${type}_${item.id}_${Date.now()}`,
+      type,
+      name: item.name,
+      url: item.url,
+      imageUrl: item.thumbnailUrl ?? item.previewUrl ?? null,
+      stickerId: type === "sticker" ? item.id : undefined,
+      effectId: type === "effect" ? item.id : undefined,
+      filterId: type === "filter" ? item.id : undefined,
+      timelineStart: start,
+      startTime: start,
+      duration: dur,
+      endTime: start + dur,
+    });
+  };
+
+  const handleImportSubtitleCues = (
+    cues: SubtitleCue[],
+    meta: { format: SubtitleFormat; fileName?: string; rawContent?: string },
+  ) => {
+    editorStore.beginTransaction("import-captions");
+    editorStore.applyCommand((curr) => {
+      const captionClips: OverlayClip[] = cues.map((cue, idx) => {
+        const start = cue.startMs / 1000;
+        const end = cue.endMs / 1000;
+        const words = (cue as { words?: OverlayClip["words"] }).words;
+        return {
+          id: `cap_${Date.now()}_${idx}`,
+          type: "text",
+          isCaption: true,
+          textContent: cue.text,
+          ...(Array.isArray(words) ? { words } : {}),
+          timelineStart: start,
+          startTime: start,
+          duration: Math.max(0.1, end - start),
+          endTime: end,
+        };
+      });
+      const nextSubs = meta.rawContent
+        ? [
+            ...(curr.project?.importedSubtitles ?? []),
+            {
+              id: `sub_${Date.now()}`,
+              fileName: meta.fileName || `captions.${meta.format}`,
+              rawContent: meta.rawContent,
+            },
+          ]
+        : curr.project?.importedSubtitles;
+
+      let maxEnd = curr.duration;
+      for (const clip of captionClips) {
+        const end = (clip.timelineStart ?? 0) + (clip.duration ?? 0);
+        if (end > maxEnd) maxEnd = end;
+      }
+
+      return {
+        project: curr.project
+          ? { ...curr.project, importedSubtitles: nextSubs }
+          : null,
+        overlayClips: [...curr.overlayClips, ...captionClips],
+        duration: maxEnd,
+      };
+    });
+    editorStore.commitTransaction();
+  };
+
+  const handleAutoCaptionsComplete = (captions: Array<Record<string, unknown>>) => {
+    editorStore.beginTransaction("auto-captions");
+    editorStore.applyCommand((curr) => {
+      const newClips: OverlayClip[] = captions.map((cap, idx) => {
+        const start = typeof cap.start === "number" ? cap.start : typeof cap.timelineStart === "number" ? cap.timelineStart : 0;
+        const end = typeof cap.end === "number" ? cap.end : start + 2;
+        return {
+          id: `autocap_${Date.now()}_${idx}`,
+          type: "text",
+          isCaption: true,
+          textContent: String(cap.text ?? cap.textContent ?? ""),
+          words: Array.isArray(cap.words) ? (cap.words as OverlayClip["words"]) : undefined,
+          timelineStart: start,
+          startTime: start,
+          duration: Math.max(0.1, end - start),
+          endTime: end,
+        };
+      });
+      let maxEnd = curr.duration;
+      for (const clip of newClips) {
+        const end = (clip.timelineStart ?? 0) + (clip.duration ?? 0);
+        if (end > maxEnd) maxEnd = end;
+      }
+      return {
+        overlayClips: [...curr.overlayClips, ...newClips],
+        duration: maxEnd,
+      };
+    });
+    editorStore.commitTransaction();
+  };
+
+  const handleApplyProjectSettings = (command: UpdateProjectSettingsCommand) => {
+    const { name, timelineId, exportOptions } = command.payload;
+    editorStore.applyCommand((curr) => {
+      const targetTlId = timelineId || curr.activeTimelineId;
+      const nextTimelines = curr.timelines.map((tl) =>
+        tl.id === targetTlId ? { ...tl, exportOptions } : tl,
+      );
+      return {
+        project: curr.project ? { ...curr.project, name, exportOptions } : null,
+        exportOptions: targetTlId === curr.activeTimelineId ? exportOptions : curr.exportOptions,
+        timelines: nextTimelines,
+      };
+    });
+  };
+
+  const autosaveStatus = state.saving
+    ? "saving"
+    : state.saveError
+      ? "error"
+      : state.revision > state.savedRevision
+        ? "unsaved"
+        : "saved";
+
+  const autosaveLabel =
+    autosaveStatus === "saving"
+      ? tEditor("editor.autosaveSaving", undefined, locale)
+      : autosaveStatus === "error"
+        ? tEditor("editor.autosaveError", undefined, locale)
+        : autosaveStatus === "unsaved"
+          ? tEditor("editor.autosaveUnsaved", undefined, locale)
+          : tEditor("editor.autosaveSaved", undefined, locale);
+
+  const cropTargetClip = cropClipId
+    ? state.overlayClips.find((c) => c.id === cropClipId) ?? null
+    : null;
+
+  const projectCaptionCues: SubtitleCue[] = state.overlayClips
+    .filter((c) => c.type === "text" && c.isCaption && c.textContent)
+    .map((c, idx) => {
+      const startMs = Math.round((c.timelineStart ?? c.startTime ?? 0) * 1000);
+      const endMs = Math.round(((c.timelineStart ?? c.startTime ?? 0) + (c.duration ?? 1)) * 1000);
+      return { index: idx + 1, startMs, endMs, text: c.textContent ?? "" };
+    });
+
+  return (
+    <main className="editor-shell" data-testid="editor-v2-shell">
+      <header className="editor-header" data-testid="editor-header">
+        <div className="editor-header-left">
+          <div className="editor-menu-wrap" ref={menuWrapRef}>
+            <button
+              type="button"
+              className="btn-secondary"
+              data-testid="editor-menu-trigger"
+              aria-expanded={menuOpen}
+              aria-label={tEditor("editor.menu.trigger", undefined, locale)}
+              onClick={() => setMenuOpen((o) => !o)}
+            >
+              <CatCutMarkIcon width={16} height={16} />
+              <span>CatCut</span>
+            </button>
+            {menuOpen ? (
+              <div className="editor-menu-popover" role="menu" data-testid="editor-menu-popover">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="editor-menu-item"
+                  data-testid="editor-menu-new-project"
+                  onClick={() => void handleNewProject()}
+                >
+                  <span>{tEditor("editor.menu.newProject", undefined, locale)}</span>
+                  <span className="editor-menu-shortcut">{MENU_KBD.newProject}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="editor-menu-item"
+                  data-testid="editor-menu-app-settings"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setAppSettingsOpen(true);
+                  }}
+                >
+                  <span>{tEditor("editor.menu.appSettings", undefined, locale)}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="editor-menu-item"
+                  data-testid="editor-menu-back-home"
+                  onClick={() => void handleBackHome()}
+                >
+                  <span>{tEditor("editor.menu.backHome", undefined, locale)}</span>
+                  <span className="editor-menu-shortcut">{MENU_KBD.backHome}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="editor-menu-item editor-menu-item-danger"
+                  data-testid="editor-menu-quit"
+                  onClick={() => void handleQuit()}
+                >
+                  <span>{tEditor("editor.menu.quit", undefined, locale)}</span>
+                </button>
+              </div>
+            ) : null}
+          </div>
+
+          {renaming ? (
+            <input
+              ref={renameInputRef}
+              type="text"
+              className="editor-title-input"
+              data-testid="editor-title-input"
+              aria-label={tEditor("editor.project.renameInputAria", undefined, locale)}
+              value={renameDraft}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onBlur={() => void commitRename()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) void commitRename();
+                if (e.key === "Escape") setRenaming(false);
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              className="editor-title-btn"
+              data-testid="editor-title-btn"
+              aria-label={tEditor("editor.project.renameAria", undefined, locale)}
+              onClick={() => {
+                setRenameDraft(project.name || tEditor("editor.project.untitled", undefined, locale));
+                setRenaming(true);
+                queueMicrotask(() => renameInputRef.current?.focus());
+              }}
+            >
+              {project.name || tEditor("editor.project.untitled", undefined, locale)}
+            </button>
+          )}
+
+          <span
+            className="editor-autosave-badge"
+            data-testid="editor-autosave-badge"
+            data-status={autosaveStatus}
+          >
+            {autosaveLabel}
+          </span>
+        </div>
+
+        <div className="editor-header-center">
+          {headerNotice ? (
+            <div className="notice-box" role="status" data-testid="editor-header-notice">
+              {headerNotice}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="editor-header-right">
+          <button
+            type="button"
+            className="btn-secondary"
+            data-testid="editor-undo-btn"
+            aria-label={tEditor("editor.undo", undefined, locale)}
+            disabled={state.undoStack.length === 0}
+            onClick={() => editorStore.undo()}
+          >
+            <RotateCcwIcon width={14} height={14} />
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            data-testid="editor-redo-btn"
+            aria-label={tEditor("editor.redo", undefined, locale)}
+            disabled={state.redoStack.length === 0}
+            onClick={() => editorStore.redo()}
+          >
+            {tEditor("editor.redo", undefined, locale)}
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            data-testid="editor-shortcuts-btn"
+            onClick={() => setShortcutsOpen(true)}
+          >
+            {tEditor("editor.shortcuts.openButton", undefined, locale)}
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            data-testid="editor-export-btn"
+            onClick={handleExportClick}
+          >
+            {tEditor("editor.exportButton", undefined, locale)}
+          </button>
+        </div>
+      </header>
+
+      <div className="editor-main-row" data-testid="editor-main-row">
+        <nav
+          className="editor-rail"
+          aria-label={tEditor("editor.rail.aria", undefined, locale)}
+          data-testid="editor-left-rail"
+        >
+          <div className="editor-rail-tabs" role="tablist">
+            {EDITOR_RAIL_TABS.map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab}
+                data-testid={`editor-rail-tab-${tab}`}
+                className={`editor-rail-btn${activeTab === tab ? " editor-rail-btn-active" : ""}`}
+                onClick={() => setActiveTab(tab)}
+              >
+                {renderRailIcon(tab)}
+                <span>{tEditor(RAIL_LABEL_KEYS[tab], undefined, locale)}</span>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="editor-rail-btn"
+            data-testid="editor-project-settings-btn"
+            onClick={() => setProjectSettingsOpen(true)}
+          >
+            <SettingsIcon width={16} height={16} />
+            <span>{tEditor("editor.settingsButton", undefined, locale)}</span>
+          </button>
+        </nav>
+
+        <aside className="editor-left-panel" data-testid="editor-left-panel">
+          {activeTab === "media" ? (
+            <MediaBinPanel
+              projectId={project.id}
+              projectName={project.name}
+              mediaAssets={project.mediaAssets ?? []}
+              segments={state.segments}
+              overlayClips={state.overlayClips}
+              api={api}
+              locale={locale}
+              importTrigger={importTrigger}
+              onPreviewAsset={(asset) => setPreviewAsset(asset)}
+              onAddToTimeline={handleAddMediaToTimeline}
+              onMediaAssetsChanged={(nextAssets) => {
+                editorStore.applyCommand((curr) => ({
+                  project: curr.project ? { ...curr.project, mediaAssets: nextAssets } : null,
+                }));
+              }}
+            />
+          ) : null}
+
+          {activeTab === "text" ? (
+            <div className="editor-panel-stack" data-testid="editor-text-panel">
+              <div className="editor-text-quickbar">
+                <button
+                  type="button"
+                  className="btn-primary"
+                  data-testid="editor-quick-add-text"
+                  onClick={() => handleAddTextOverlay()}
+                >
+                  <PlusIcon width={14} height={14} />
+                  <span>{tEditor("editor.text.quickAdd", undefined, locale)}</span>
+                </button>
+              </div>
+              <TextPresetsPanel
+                locale={locale}
+                api={api}
+                onApply={(item) => handleAddTextOverlay(item)}
+              />
+            </div>
+          ) : null}
+
+          {activeTab === "stickers" ? (
+            <StickersCatalogPanel
+              locale={locale}
+              api={api}
+              onApply={(item) => handleApplyCatalogItem("sticker", item)}
+            />
+          ) : null}
+
+          {activeTab === "audio" ? (
+            <AudioCatalogPanel
+              locale={locale}
+              api={api}
+              projectId={project.id}
+              onApply={(item) => handleApplyCatalogItem("audio", item)}
+            />
+          ) : null}
+
+          {activeTab === "effects" ? (
+            <VideoEffectsCatalogPanel
+              locale={locale}
+              api={api}
+              onApply={(item) => handleApplyCatalogItem("effect", item)}
+            />
+          ) : null}
+
+          {activeTab === "transitions" ? (
+            <TransitionsCatalogPanel
+              locale={locale}
+              api={api}
+              onApply={(item) => handleApplyCatalogItem("transition", item)}
+            />
+          ) : null}
+
+          {activeTab === "captions" ? (
+            <AutoCaptionsPanel
+              locale={locale}
+              api={api}
+              projectId={project.id}
+              audioClips={[
+                ...state.segments
+                  .filter((seg) => Boolean(seg.url || seg.originalUrl || seg.localUrl))
+                  .map((seg) => ({
+                    id: seg.id,
+                    url: seg.url || seg.originalUrl || seg.localUrl,
+                    startTime: seg.startTime ?? 0,
+                    duration: seg.duration ?? 0,
+                  })),
+                ...state.overlayClips
+                  .filter(
+                    (clip) =>
+                      (clip.type === "video" || clip.type === "audio") &&
+                      Boolean(clip.url || clip.originalUrl || clip.localUrl),
+                  )
+                  .map((clip) => ({
+                    id: clip.id,
+                    url: clip.url || clip.originalUrl || clip.localUrl,
+                    startTime: clip.timelineStart ?? clip.startTime ?? 0,
+                    duration: clip.duration ?? 0,
+                  })),
+              ]}
+              apiKey={
+                typeof (project as Record<string, unknown>).customApiKey === "string"
+                  ? String((project as Record<string, unknown>).customApiKey)
+                  : undefined
+              }
+              includeRawContent
+              enableGemini
+              onBeforeStart={() => editorStore.flushAutosave()}
+              onImportCues={handleImportSubtitleCues}
+              onAutoCaptionsComplete={handleAutoCaptionsComplete}
+            />
+          ) : null}
+
+          {activeTab === "filters" ? (
+            <FiltersCatalogPanel
+              locale={locale}
+              api={api}
+              onApply={(item) => handleApplyCatalogItem("filter", item)}
+            />
+          ) : null}
+        </aside>
+
+        <section className="editor-player-slot" data-testid="editor-player-slot">
+          {renderPlayer ? (
+            renderPlayer({ previewAsset })
+          ) : (
+            <EditorPlayer
+              locale={locale}
+              previewAsset={previewAsset}
+              onClearPreviewAsset={() => setPreviewAsset(null)}
+              onOpenStillFrame={(dataUrl, dims, captureFn) =>
+                setStillFrameState({
+                  dataUrl,
+                  width: dims.width,
+                  height: dims.height,
+                  includeOverlays: true,
+                  captureFn,
+                })
+              }
+            />
+          )}
+        </section>
+
+        <aside className="editor-inspector-slot" data-testid="editor-inspector-slot">
+          {renderInspector ? (
+            renderInspector()
+          ) : (
+            <EditorInspector
+              api={api}
+              locale={locale}
+              onOpenProjectSettings={() => setProjectSettingsOpen(true)}
+            />
+          )}
+        </aside>
+      </div>
+
+      <section className="editor-timeline-slot" data-testid="editor-timeline-slot">
+        {renderTimeline ? (
+          renderTimeline()
+        ) : (
+          <TimelinePanel
+            api={api}
+            locale={locale}
+            hasOpenModal={
+              shortcutsOpen ||
+              projectSettingsOpen ||
+              appSettingsOpen ||
+              exportOpen ||
+              Boolean(stillFrameState) ||
+              Boolean(cropClipId) ||
+              Boolean(reverseState)
+            }
+            onOpenProjectSettings={() => setProjectSettingsOpen(true)}
+            onOpenCropModal={handleOpenCropModal}
+            onOpenReverseModal={() => void handleOpenReverseModal()}
+          />
+        )}
+      </section>
+
+      <KeyboardShortcutsModal
+        isOpen={shortcutsOpen}
+        locale={locale}
+        onClose={() => setShortcutsOpen(false)}
+      />
+
+      {projectSettingsOpen ? (
+        <ProjectSettingsModal
+          isOpen
+          locale={locale}
+          project={project}
+          timelines={state.timelines}
+          activeTimelineId={state.activeTimelineId}
+          api={api}
+          onApplySettings={handleApplyProjectSettings}
+          onClose={() => setProjectSettingsOpen(false)}
+        />
+      ) : null}
+
+      {appSettingsOpen ? (
+        <Suspense fallback={null}>
+          <LazySettingsModal
+            api={api}
+            locale={locale}
+            onClose={() => setAppSettingsOpen(false)}
+          />
+        </Suspense>
+      ) : null}
+
+      {stillFrameState ? (
+        <ExportStillFrameModal
+          isOpen
+          locale={locale}
+          projectId={project.id}
+          defaultFileName={`${project.name}_still`}
+          previewDataUrl={stillFrameState.dataUrl}
+          includeOverlays={stillFrameState.includeOverlays}
+          projectWidth={stillFrameState.width}
+          projectHeight={stillFrameState.height}
+          api={api}
+          onIncludeOverlaysChange={(include) => {
+            setStillFrameState((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    includeOverlays: include,
+                    dataUrl: prev.captureFn ? prev.captureFn(include) : prev.dataUrl,
+                  }
+                : null,
+            );
+          }}
+          onBeforeExport={() => editorStore.flushAutosave({ skipCoverCapture: true })}
+          onClose={() => setStillFrameState(null)}
+        />
+      ) : null}
+
+      {exportOpen ? (
+        <ExportModalShell
+          isOpen
+          locale={locale}
+          projectId={project.id}
+          defaultFileName={project.name}
+          hasMasks={state.overlayClips.some((c) => Boolean(c.maskEnabled))}
+          warnings={exportJob.warnings}
+          exportedFilePath={exportJob.exportedFilePath}
+          captions={projectCaptionCues}
+          isExporting={exportJob.isExporting}
+          progress={exportJob.progress}
+          stage={exportJob.stage}
+          api={api}
+          onBeforeExport={() => editorStore.flushAutosave({ skipCoverCapture: true })}
+          onStartExport={handleStartExport}
+          onCancelExport={handleCancelExport}
+          onRunBenchmark={handleRunBenchmark}
+          onClose={() => {
+            stopExportPolling();
+            setExportOpen(false);
+          }}
+        />
+      ) : null}
+
+      {cropTargetClip ? (
+        <CropModal
+          isOpen
+          locale={locale}
+          initialRect={cropTargetClip.cropRect ?? undefined}
+          initialRotation={cropTargetClip.cropRotation ?? 0}
+          previewUrl={cropTargetClip.url || cropTargetClip.localUrl || cropTargetClip.originalUrl || null}
+          onApply={handleApplyCrop}
+          onCancel={() => setCropClipId(null)}
+        />
+      ) : null}
+
+      {reverseState ? (
+        <ReverseModal
+          isOpen
+          locale={locale}
+          jobId={reverseState.jobId}
+          status={reverseState.status}
+          errorMessage={reverseState.errorMessage}
+          api={api}
+          onCancel={async () => {
+            reverseGenerationRef.current += 1;
+            const jid = reverseState.jobId;
+            setReverseState(null);
+            await api.cancelVideoReverse(jid ?? undefined);
+          }}
+          onComplete={() => {
+            applyReversedClipResult(
+              reverseState.clipId,
+              reverseState.pendingReversedUrl,
+              reverseState.pendingReversedDuration,
+            );
+            setReverseState((prev) => (prev ? { ...prev, status: "completed" } : null));
+          }}
+          onClose={() => setReverseState(null)}
+        />
+      ) : null}
+    </main>
+  );
+}

@@ -1,6 +1,6 @@
 # Bản đồ UI CatCut
 
-Màn hình Dashboard mặc định (`/`, `/index.html`) chạy trên **Dashboard v2** xây bằng React 19 + TypeScript tại `src/renderer/` (đóng gói vào `out/runtime/ui-next/` và `resources/app.asar/ui-next/`). Các route chưa tách (`/?legacy=1`, `/project/:projectId`, `/trdemo`) và cờ opt-out `CATCUT_UI_DASHBOARD_V2=0` phục vụ bản **Legacy SPA** tại `catcut-clone/dist/`.
+Màn hình Dashboard mặc định (`/`, `/index.html`) và màn hình Editor mặc định (`/project/:projectId`) chạy trên **React 19 + TypeScript** tại `src/renderer/` (đóng gói vào `out/runtime/ui-next/` và `resources/app.asar/ui-next/`). Các route escape hatch (`/?legacy=1`, `/project/:projectId?legacy=1`, `/trdemo`) và cờ opt-out `CATCUT_UI_DASHBOARD_V2=0` / `CATCUT_UI_EDITOR_V2=0` phục vụ bản **Legacy SPA** tại `catcut-clone/dist/`.
 
 ## 1. Dashboard v2 mặc định (`src/renderer/`)
 
@@ -10,7 +10,7 @@ Màn hình Dashboard mặc định (`/`, `/index.html`) chạy trên **Dashboard
 - Shared font và tài sản thương hiệu (`/fonts/inter-*.woff2`, `/catcut-logo.png`, `/catcut-white.svg`, `/favicon.*`) được phục vụ từ `activeDistDir` mà không nhân bản vào `ui-next/`.
 - Backend chèn `<script nonce="...">window.__CATCUT_BOOT_PREFS__=...</script>` trước `</head>` và áp header `Content-Security-Policy` strict nonce trên `ui-next/index.html`.
 - `src/renderer/src/platform/bridge.ts` điều hướng toàn trang khi rời Dashboard v2:
-  - `navigateToEditor(projectId)` → `/project/:projectId` (legacy Editor).
+  - `navigateToEditor(projectId)` → `/project/:projectId` (Editor v2 mặc định; thêm `?legacy=1` khi opt-out).
   - `navigateToLegacyDashboard()` → `/?legacy=1` (chỉ dùng cho liên kết thoát trên `ErrorBoundary` và luồng debug/rollback thủ công).
   - `/trdemo` tiếp tục đi thẳng tới legacy `TransitionDemoPage`.
 - Cả 4 tab sidebar (`video_home`, `tts`, `clone_voices`, `footage_finder`) và `SettingsModal` đều mở trực tiếp trên Dashboard v2 bằng `React.lazy(...)` với zero `.dash-legacy-pill` trên sidebar.
@@ -39,8 +39,9 @@ Màn hình Dashboard mặc định (`/`, `/index.html`) chạy trên **Dashboard
 | `src/renderer/src/features/settings/` | Chunk lazy `SettingsModal.tsx` (8 tab: `general`, `draft`, `ai` placeholder, `performance` kèm `diagnostic-info`, `cache`, `voice_draft`, `voice` → `VoiceModelsTab.tsx`, `footage_finder` gồm `footageDraftsDir`/`footageExportDir`) và module standalone `ProjectSettingsModal.tsx` cho Phase 5 Editor. |
 | `src/renderer/src/features/voice/` | Chunk lazy `VoiceStudioWorkspace.tsx` phục vụ hai tab `tts` (`TtsPanel.tsx`) và `clone_voices` (`VoiceClonePanel.tsx`), quản lý trạng thái tại `voiceStore.ts` (kèm guard `isSafeVoiceAudioUrl` và header `x-file-name` khi upload sample). |
 | `src/renderer/src/features/footage/` | Chunk lazy `FootageFinderWorkspace.tsx` (`FootageProjectList.tsx`, `FootageEditorView.tsx`, `footageStore.ts`) phục vụ tab `footage_finder` (guard `isSafeLocalImageUrl`, `isSafeStreamCutUrl`, `isSafeZipDownloadUrl`; language filter disabled; giữ `?t=<mtimeMs>`). |
-| `src/renderer/src/features/catalogs/` | 6 panel catalog standalone sẵn sàng gắn vào Phase 5 Editor (`AudioCatalogPanel`, `FiltersCatalogPanel`, `StickersCatalogPanel`, `TextPresetsPanel`, `TransitionsCatalogPanel`, `VideoEffectsCatalogPanel`) cùng `CatalogShell.tsx` và `r2AssetCache.ts`. |
-| `src/renderer/src/features/editor-modals/` | 6 modal/panel thao tác editor standalone sẵn sàng gắn vào Phase 5 Editor (`AutoCaptionsPanel`, `CropModal`, `ExportModalShell` gửi `bitrateKbps: 320` cho MP3, `ExportStillFrameModal`, `ReplaceMediaModal`, `ReverseModal`) cùng `cropMath.ts`, `helpers.ts`, `subtitleParser.ts`. |
+| `src/renderer/src/features/editor/` | Chunk lazy `EditorShell.tsx` phục vụ `/project/:projectId`: `EditorWorkspace.tsx`, `editorStore.ts`, `MediaBinPanel.tsx`, `KeyboardShortcutsModal.tsx`, `player/` (Dual-Video Player + WebGL2 compositor + `StageOverlay`), `timeline/` (`TimelinePanel`, `TimelineToolbar`, `TimelineTabBar`, `mediaCacheHooks`), `inspector/` (`EditorInspector`, `VideoInspectorPanel`, `TextInspectorPanel`, `ContextSubPanels`, `ProjectDetailsPanel`). |
+| `src/renderer/src/features/catalogs/` | 6 panel catalog gắn vào Editor (`AudioCatalogPanel`, `FiltersCatalogPanel`, `StickersCatalogPanel`, `TextPresetsPanel`, `TransitionsCatalogPanel`, `VideoEffectsCatalogPanel`) cùng `CatalogShell.tsx` và `r2AssetCache.ts`. |
+| `src/renderer/src/features/editor-modals/` | 6 modal/panel thao tác gắn vào Editor (`AutoCaptionsPanel`, `CropModal`, `ExportModalShell` gửi `bitrateKbps: 320` cho MP3, `ExportStillFrameModal`, `ReplaceMediaModal`, `ReverseModal`) cùng `cropMath.ts`, `helpers.ts`, `subtitleParser.ts`. |
 
 ### 1.3 State, API client, Design Tokens và `i18n`
 
@@ -56,7 +57,7 @@ Màn hình Dashboard mặc định (`/`, `/index.html`) chạy trên **Dashboard
 
 ## 2. Legacy SPA (`catcut-clone/dist/`)
 
-UI legacy là Vite SPA đã build, được format lại bằng Prettier (không có source map hay mã TS/TSX gốc, tên biến/component đã bị minify). Dùng cho `/project/:projectId`, `/trdemo`, `/?legacy=1`, và `CATCUT_UI_DASHBOARD_V2=0`. Số dòng tính theo file đã format hiện tại trong `catcut-clone/dist/assets/`.
+UI legacy là Vite SPA đã build, được format lại bằng Prettier (không có source map hay mã TS/TSX gốc, tên biến/component đã bị minify). Dùng cho `/project/:projectId?legacy=1`, `/trdemo`, `/?legacy=1`, `CATCUT_UI_DASHBOARD_V2=0`, và `CATCUT_UI_EDITOR_V2=0`. Số dòng tính theo file đã format hiện tại trong `catcut-clone/dist/assets/`.
 
 ### 2.1 File bundle
 

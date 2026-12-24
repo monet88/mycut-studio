@@ -320,12 +320,12 @@ test("CatCut TS main/preload E2E smoke: boot, preload, auth, project creation, o
     expect(diagnostics.consoleErrors).toEqual([]);
     expect(diagnostics.pageErrors).toEqual([]);
 
-    // Confirm CATCUT_FORBID_LEGACY_LOAD=1 reached the utilityProcess backend and blocks Phase 5 legacy routes.
-    const legacyBlockStatus = await mainWindow.evaluate(async () => {
-      const res = await fetch("/api/auto-captions/whisper-models");
+    // Confirm unknown /api/* returns 404 (177/177 TS routes active, legacy fallback off by default) and /api/export-video is TS-owned.
+    const unknownApiStatus = await mainWindow.evaluate(async () => {
+      const res = await fetch("/api/__nonexistent_legacy_probe__");
       return res.status;
     });
-    expect(legacyBlockStatus).toBe(503);
+    expect(unknownApiStatus).toBe(404);
 
     const mainLogPath = path.join(userDataDir, "logs", "catcut-main.log");
     if (existsSync(mainLogPath)) {

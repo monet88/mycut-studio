@@ -3,6 +3,7 @@ import path from "node:path";
 import express, { type Router } from "express";
 import { errorMessage, sendError } from "../core/errors";
 import {
+  isSymlink,
   resolveCanonicalPath,
   resolveContainedPath,
   type BackendPaths,
@@ -13,6 +14,7 @@ import type { ApprovedExportDirStore } from "../export/approved-dirs";
 import type { ShellAdapter } from "../platform/adapters";
 import type { DirectLinkRegistry } from "./direct-links";
 import { getProxyPreset, type ProxyJobQueue } from "./proxy";
+import { verifyProjectOrDirectLinkPath } from "../projects/media-path";
 import {
   buildMediaStreamUrl,
   parseMediaStreamPath,
@@ -71,9 +73,15 @@ export function authorizeMediaPath(
 ): string | null {
   if (!candidate || isUnsafeRawPath(candidate)) return null;
   const resolved = path.resolve(candidate);
-  if (isUnsafeRawPath(resolved)) return null;
-  const canonical = resolveCanonicalPath(resolved, fsImpl);
-  if (!canonical || isUnsafeRawPath(canonical)) return null;
+  if (isUnsafeRawPath(resolved) || isSymlink(resolved, fsImpl)) return null;
+  const realFn = fsImpl.realpathSync?.native ?? fsImpl.realpathSync;
+  let canonical: string | null = null;
+  try {
+    canonical = fsImpl.existsSync(resolved) ? realFn(resolved) : resolveCanonicalPath(resolved, fsImpl);
+  } catch {
+    canonical = null;
+  }
+  if (!canonical || isUnsafeRawPath(canonical) || isSymlink(canonical, fsImpl)) return null;
   const allowedRoots = [
     ...getMediaAllowedRoots(deps.paths),
     ...(deps.approvedExportDirs?.getAllowedRoots() ?? []),
@@ -339,6 +347,10 @@ export function createMediaRouter(deps: MediaRouterDeps): Router {
       const lookupProjectDir = (id: string) =>
         deps.resolveProjectDir?.(id) ?? resolveExistingProjectDir(deps.paths, id, fsImpl);
       const projectDir = projectId ? lookupProjectDir(projectId) : null;
+      if (projectId && !projectDir) {
+        sendError(res, 404, "Target project not found");
+        return;
+      }
       const configPath = projectDir ? path.join(projectDir, "project_config.json") : null;
       let mediaAssets: MediaAssetLike[] = [];
       if (configPath && fsImpl.existsSync(configPath)) {
@@ -367,7 +379,9 @@ export function createMediaRouter(deps: MediaRouterDeps): Router {
         sendError(res, 400, "Invalid media path");
         return;
       }
-      const canonicalSource = authorizeMediaPath(sourcePath, deps, fsImpl);
+      const canonicalSource = projectDir
+        ? verifyProjectOrDirectLinkPath(sourcePath, projectDir, deps, fsImpl)
+        : authorizeMediaPath(sourcePath, deps, fsImpl);
       if (!canonicalSource) {
         sendError(res, 403, "Forbidden: Access to requested path is not authorized");
         return;

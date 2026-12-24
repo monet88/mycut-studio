@@ -208,9 +208,13 @@ describe("synthetic FFmpeg/ffprobe integration", () => {
         body: JSON.stringify({ projectId: created.id, assetId: "asset_skip", filePath: clipPath }),
       });
       expect(skipRes.status).toBe(200);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      const afterSkip = instance.projectStore.readProjectConfig(created.id)?.mediaAssets ?? [];
-      expect(afterSkip.find((a) => a.id === "asset_skip")?.proxyStatus).toBe("none");
+      const skipDeadline = Date.now() + 5_000;
+      let skipAsset = instance.projectStore.readProjectConfig(created.id)?.mediaAssets?.find((a) => a.id === "asset_skip");
+      while (Date.now() < skipDeadline && skipAsset?.proxyStatus !== "none") {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        skipAsset = instance.projectStore.readProjectConfig(created.id)?.mediaAssets?.find((a) => a.id === "asset_skip");
+      }
+      expect(skipAsset?.proxyStatus).toBe("none");
 
       // onComplete("ready") persists proxyUrl and proxyStatus="ready".
       settings.write({ isProxyEnabled: true, proxyResolution: "360P" });

@@ -13,6 +13,20 @@ interface ErrorBoundaryState {
   error: unknown;
 }
 
+function buildLegacyEscapeUrl(): string {
+  if (typeof window === "undefined") return "/?legacy=1";
+  try {
+    if (/^\/project\/[^/]+\/?$/.test(window.location.pathname)) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("legacy", "1");
+      return `${url.pathname}${url.search}`;
+    }
+  } catch {
+    // Fall back to root legacy dashboard
+  }
+  return "/?legacy=1";
+}
+
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = { hasError: false, error: null };
 
@@ -95,7 +109,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             </button>
           ) : null}
           <a
-            href="/?legacy=1"
+            href={buildLegacyEscapeUrl()}
             style={{
               padding: "8px 16px",
               borderRadius: "6px",

@@ -26,6 +26,33 @@ const RESOLUTION_DIMENSIONS: Record<StillFrameResolution, { width: number; heigh
   "4K": { width: 3840, height: 2160 },
 };
 
+function resolveStillFrameDimensions(
+  resolution: StillFrameResolution,
+  projectWidth?: number,
+  projectHeight?: number,
+): { width: number; height: number } {
+  const base = RESOLUTION_DIMENSIONS[resolution];
+  if (
+    typeof projectWidth === "number" &&
+    typeof projectHeight === "number" &&
+    Number.isFinite(projectWidth) &&
+    Number.isFinite(projectHeight) &&
+    projectWidth > 0 &&
+    projectHeight > 0
+  ) {
+    const aspect = projectWidth / projectHeight;
+    if (aspect >= 1) {
+      const height = base.height;
+      const width = Math.max(2, Math.round((height * aspect) / 2) * 2);
+      return { width, height };
+    }
+    const width = base.height;
+    const height = Math.max(2, Math.round((width / aspect) / 2) * 2);
+    return { width, height };
+  }
+  return base;
+}
+
 const FILENAME_ERROR_KEYS: Record<FilenameValidationError, TranslationKey> = {
   empty: "editorModals.common.errorEmptyName",
   invalidChars: "editorModals.common.errorInvalidName",
@@ -108,9 +135,14 @@ export interface ExportStillFrameModalProps {
   defaultResolution?: StillFrameResolution;
   previewDataUrl?: string | null;
   frameBase64?: string | null;
+  includeOverlays?: boolean;
+  projectWidth?: number;
+  projectHeight?: number;
   isExporting?: boolean;
   api?: ApiClient;
+  onIncludeOverlaysChange?: (include: boolean) => void;
   onPickFolder?: () => Promise<string | null>;
+  onBeforeExport?: () => Promise<void>;
   onExport?: (payload: ExportStillFrameRequest) => Promise<ExportStillFrameResponse>;
   onSuccess?: (result: ExportStillFrameResponse) => void;
   onClose: () => void;
@@ -127,9 +159,14 @@ export function ExportStillFrameModal({
   defaultResolution = "1080P",
   previewDataUrl = null,
   frameBase64 = null,
+  includeOverlays,
+  projectWidth,
+  projectHeight,
   isExporting = false,
   api = apiClient,
+  onIncludeOverlaysChange,
   onPickFolder,
+  onBeforeExport,
   onExport,
   onSuccess,
   onClose,
@@ -227,13 +264,16 @@ export function ExportStillFrameModal({
       return;
     }
 
-    const dims = RESOLUTION_DIMENSIONS[resolution];
+    const dims = resolveStillFrameDimensions(resolution, projectWidth, projectHeight);
     const quality = clampJpegQuality(qualityDraft);
     setQualityDraft(String(quality));
 
     busyRef.current = true;
     setSubmitting(true);
     try {
+      if (onBeforeExport) {
+        await onBeforeExport();
+      }
       const encodedBase64 = await transcodeStillFrame(
         parsedSource.dataUrl,
         parsedSource.mime,
@@ -398,6 +438,17 @@ export function ExportStillFrameModal({
               />
               <span>{t("editorModals.stillFrame.importProject", undefined, locale)}</span>
             </label>
+            {includeOverlays !== undefined || onIncludeOverlaysChange ? (
+              <label className="em-checkbox-label">
+                <input
+                  type="checkbox"
+                  data-testid="still-include-overlays"
+                  checked={Boolean(includeOverlays)}
+                  onChange={(e) => onIncludeOverlaysChange?.(e.target.checked)}
+                />
+                <span>{t("editorModals.stillFrame.includeOverlays", undefined, locale)}</span>
+              </label>
+            ) : null}
           </fieldset>
         </div>
 

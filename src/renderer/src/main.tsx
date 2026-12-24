@@ -1,5 +1,5 @@
 import "./csp-init";
-import { lazy, StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles/tokens.css";
 import "./styles/base.css";
@@ -21,6 +21,7 @@ import type { DashboardTab, ModalDescriptor } from "./state/ui";
 const LazySettingsModal = lazy(() => import("./features/settings/SettingsModal"));
 const LazyVoiceStudioWorkspace = lazy(() => import("./features/voice/VoiceStudioWorkspace"));
 const LazyFootageFinderWorkspace = lazy(() => import("./features/footage/FootageFinderWorkspace"));
+const LazyEditorShell = lazy(() => import("./features/editor/EditorShell"));
 
 installAppSplashHelper();
 
@@ -114,12 +115,36 @@ function DashboardApp() {
   );
 }
 
+function parseEditorProjectId(): string | null {
+  if (typeof window === "undefined") return null;
+  const match = /^\/project\/([^/]+)\/?$/.exec(window.location.pathname);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]!);
+  } catch {
+    return match[1]!;
+  }
+}
+
+function RootApp() {
+  const locale = settingsAuthStore.useStore((s) => s.language);
+  const editorProjectId = parseEditorProjectId();
+  if (editorProjectId) {
+    return (
+      <Suspense fallback={null}>
+        <LazyEditorShell projectId={editorProjectId} api={apiClient} locale={locale} />
+      </Suspense>
+    );
+  }
+  return <DashboardApp />;
+}
+
 const rootEl = document.getElementById("root");
 if (rootEl) {
   createRoot(rootEl).render(
     <StrictMode>
       <ErrorBoundary>
-        <DashboardApp />
+        <RootApp />
       </ErrorBoundary>
     </StrictMode>,
   );

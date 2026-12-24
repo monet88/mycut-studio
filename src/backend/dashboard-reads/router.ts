@@ -1,54 +1,20 @@
 import nodeFs from "node:fs";
 import path from "node:path";
 import express, { type Router } from "express";
-import type { LegacyBridge } from "../app/legacy-bridge";
 import type { SealedCatalogLoader } from "../catalog/sealed";
 import { asyncHandler, errorMessage } from "../core/errors";
 import { isSymlink, resolveContainedPath, type BackendPaths } from "../core/paths";
 import type { SettingsService, StoredTtsProvider } from "../core/settings";
 import { normalizeFootageDir } from "../projects/static-routes";
+import { VOICE_STUDIO_MODELS, type ModelDownloadManager } from "../voice/download-manager";
 
 export interface DashboardReadsRouterDeps {
   paths: BackendPaths;
   settings: Pick<SettingsService, "read">;
   sealedCatalog: Pick<SealedCatalogLoader, "getVoices">;
-  legacyBridge?: Pick<LegacyBridge, "isLegacyLoaded" | "handleRequest">;
+  modelDownloadManager?: Pick<ModelDownloadManager, "getStatus">;
   fs?: typeof nodeFs;
 }
-
-interface VoiceStudioModelDef {
-  id: "vieneu" | "audio8";
-  name: string;
-  settingsKey: "vieneuTtsEnabled" | "audio8TtsEnabled";
-  languageSummary: string;
-  supportsClone: boolean;
-  dirs: readonly string[];
-  sizeLabel: string;
-  fallbackVoiceCount: number;
-}
-
-const VOICE_STUDIO_MODELS: readonly VoiceStudioModelDef[] = [
-  {
-    id: "vieneu",
-    name: "VieNeu TTS",
-    settingsKey: "vieneuTtsEnabled",
-    languageSummary: "Natural Vietnamese",
-    supportsClone: true,
-    dirs: ["vieneu-tts-v3-turbo", "moss-audio-tokenizer-nano-onnx"],
-    sizeLabel: "~525 MB",
-    fallbackVoiceCount: 730,
-  },
-  {
-    id: "audio8",
-    name: "Audio8 TTS",
-    settingsKey: "audio8TtsEnabled",
-    languageSummary: "English & 11 langs",
-    supportsClone: true,
-    dirs: ["audio8-tts-0.6b-int4"],
-    sizeLabel: "~895 MB",
-    fallbackVoiceCount: 2867,
-  },
-];
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -426,13 +392,13 @@ export function createDashboardReadsRouter(deps: DashboardReadsRouterDeps): Rout
     }),
   );
 
-  // 5. Voice Studio model download status (dual-lookup delegates to legacy when loaded to observe live Qs progress).
-  router.get("/api/voice-studio/models/status", (req, res, next) => {
-    if (deps.legacyBridge?.isLegacyLoaded()) {
-      deps.legacyBridge.handleRequest(req, res, next);
-      return;
-    }
+  // 5. Voice Studio model download status (zero network; backed by ModelDownloadManager).
+  router.get("/api/voice-studio/models/status", (_req, res) => {
     try {
+      if (deps.modelDownloadManager) {
+        res.json(deps.modelDownloadManager.getStatus());
+        return;
+      }
       const counts = countVoicesByEngine(deps.sealedCatalog);
       const modelRoots = getModelRoots();
       const models: Record<string, Record<string, unknown>> = {};

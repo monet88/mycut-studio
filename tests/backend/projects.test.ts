@@ -945,7 +945,7 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
       });
       expect(defRes.status).toBe(200);
       const defBody = (await defRes.json()) as { filePath: string };
-      expect(defBody.filePath.startsWith(ctx.downloadsDir)).toBe(true);
+      expect(defBody.filePath.startsWith(nodeFs.realpathSync.native(ctx.downloadsDir))).toBe(true);
       expect(existsSync(defBody.filePath)).toBe(true);
 
       // Unapproved root returns 403.

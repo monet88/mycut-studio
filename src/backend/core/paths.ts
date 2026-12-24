@@ -109,8 +109,9 @@ export function resolveCanonicalPath(
 
     if (exists) {
       try {
-        // realpathSync rejects dangling symlinks (lstat succeeded, target missing).
-        const realExisting = fsImpl.realpathSync(current);
+        // Prefer realpathSync.native so Windows 8.3 short paths (e.g. RUNNER~1) canonicalize consistently.
+        const realpathFn = fsImpl.realpathSync?.native ?? fsImpl.realpathSync;
+        const realExisting = realpathFn(current);
         return suffixParts.length > 0 ? path.join(realExisting, ...suffixParts.reverse()) : realExisting;
       } catch {
         return null;
@@ -213,8 +214,8 @@ export function createPathResolver(options: BackendPathsOptions = {}): BackendPa
     const env = getEnv();
     return (
       env.LOCALAPPDATA ||
-      (getPlatform() === "win32"
-        ? path.join(env.USERPROFILE || "", "AppData", "Local")
+      (getPlatform() === "win32" && env.USERPROFILE
+        ? path.join(env.USERPROFILE, "AppData", "Local")
         : fallback)
     );
   };
@@ -226,7 +227,7 @@ export function createPathResolver(options: BackendPathsOptions = {}): BackendPa
     if (env.ELECTRON_USER_DATA) return path.resolve(env.ELECTRON_USER_DATA);
     const localAppData =
       env.LOCALAPPDATA ||
-      (getPlatform() === "win32" ? path.join(env.USERPROFILE || "", "AppData", "Local") : "");
+      (getPlatform() === "win32" && env.USERPROFILE ? path.join(env.USERPROFILE, "AppData", "Local") : "");
     return localAppData ? path.join(localAppData, "CatCut", "User Data") : getCwd();
   };
 

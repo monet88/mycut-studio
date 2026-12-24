@@ -66,6 +66,17 @@ export function isDashboardV2Request(req: Pick<Request, "path" | "query">): bool
   return !(legacyParam === "1" || (Array.isArray(legacyParam) && legacyParam.includes("1")));
 }
 
+const EDITOR_V2_ROUTE_RE = /^\/project\/[^/]+\/?$/;
+
+export function isEditorV2Request(req: Pick<Request, "path" | "query">): boolean {
+  const normalizedPath = normalizeUiRequestPath(req.path);
+  if (!normalizedPath || !EDITOR_V2_ROUTE_RE.test(normalizedPath)) {
+    return false;
+  }
+  const legacyParam = req.query.legacy;
+  return !(legacyParam === "1" || (Array.isArray(legacyParam) && legacyParam.includes("1")));
+}
+
 export function buildStrictCspHeader(nonce: string): string {
   return [
     "default-src 'self'",

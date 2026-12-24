@@ -613,7 +613,7 @@ test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab h
     expect(createApiRes.status()).toBe(200);
     const createNavRes = await createNavPromise;
     expect(createNavRes.status()).toBe(200);
-    expect(createNavRes.headers()["content-security-policy"]).toBeUndefined();
+    assertStrictCspHeader(createNavRes.headers()["content-security-policy"]);
     const createdProjectId = decodeURIComponent(
       new URL(createNavRes.url()).pathname.replace(/^\/project\//, ""),
     );
@@ -674,7 +674,7 @@ test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab h
     expect(importApiRes.status()).toBe(200);
     const importNavRes = await importNavPromise;
     expect(importNavRes.status()).toBe(200);
-    expect(importNavRes.headers()["content-security-policy"]).toBeUndefined();
+    assertStrictCspHeader(importNavRes.headers()["content-security-policy"]);
     const importedProjectId = decodeURIComponent(
       new URL(importNavRes.url()).pathname.replace(/^\/project\//, ""),
     );

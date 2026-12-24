@@ -313,8 +313,8 @@ describe("media/direct-links", () => {
     expect(registry.isAllowed(externalB.toLowerCase())).toBe(true);
 
     // Refcount: removing projA leaves externalA allowed because projB still owns it.
-    const ownerA = realpathSync(projA).toLowerCase();
-    const ownerB = realpathSync(projB).toLowerCase();
+    const ownerA = realpathSync.native(projA).toLowerCase();
+    const ownerB = realpathSync.native(projB).toLowerCase();
     registry.remove(externalA, ownerA);
     expect(registry.isAllowed(externalA)).toBe(true);
     registry.remove(externalA.toUpperCase(), ownerB);
@@ -579,7 +579,7 @@ describe("media HTTP routes", () => {
         body: JSON.stringify({ url: buildMediaStreamUrl(mediaFile) }),
       });
       expect(existsRes.status).toBe(200);
-      expect(await existsRes.json()).toEqual({ exists: true, path: path.resolve(mediaFile) });
+      expect(await existsRes.json()).toEqual({ exists: true, path: realpathSync.native(mediaFile) });
 
       // reveal-in-folder delegates exclusively to ShellAdapter (including shell metacharacters).
       const trickyFile = path.join(uploadsDir, "clip & echo injected.mp4");
@@ -590,8 +590,8 @@ describe("media HTTP routes", () => {
         body: JSON.stringify({ filePath: trickyFile }),
       });
       expect(revealRes.status).toBe(200);
-      expect(await revealRes.json()).toEqual({ success: true, path: path.resolve(trickyFile) });
-      expect(revealedPaths).toEqual([path.resolve(trickyFile)]);
+      expect(await revealRes.json()).toEqual({ success: true, path: realpathSync.native(trickyFile) });
+      expect(revealedPaths).toEqual([realpathSync.native(trickyFile)]);
 
       const revealMissing = await fetch(`${srv.baseUrl}/api/media/reveal-in-folder`, {
         method: "POST",
@@ -1038,7 +1038,7 @@ describe("review regression fixes", () => {
     expect(registry.isAllowed(file1)).toBe(true);
     expect(registry.isAllowed(file2)).toBe(true);
 
-    registry.removeProject(realpathSync(proj1).toLowerCase());
+    registry.removeProject(realpathSync.native(proj1).toLowerCase());
     expect(registry.isAllowed(file1)).toBe(false);
     expect(registry.isAllowed(file2)).toBe(true);
 
@@ -1388,7 +1388,7 @@ describe("review regression fixes", () => {
           headers: jsonHeaders,
           body: JSON.stringify({ filePath: okPath }),
         });
-        expect(await chk.json()).toEqual({ exists: true, path: realpathSync(okPath) });
+        expect(await chk.json()).toEqual({ exists: true, path: realpathSync.native(okPath) });
       }
 
       for (const badStream of ["\\\\server\\share\\file.mp4", `${uploadFile}:stream`]) {

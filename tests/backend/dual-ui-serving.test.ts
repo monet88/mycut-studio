@@ -106,7 +106,7 @@ afterEach(() => {
 });
 
 describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3)", () => {
-  it("defaults to Dashboard v2 when CATCUT_UI_DASHBOARD_V2 is unset, opts out with 0, enables with 1, and bypasses cleanly for ?legacy=1, /project/:id, /trdemo, and other routes", async () => {
+  it("defaults to Dashboard v2 and Editor v2 when flags are unset, opts out with 0, enables with 1, and bypasses cleanly for ?legacy=1, /trdemo, and other routes", async () => {
     const root = makeTempDir("catcut-dual-ui-gate-");
     const distDir = path.join(root, "dist");
     const uiNextDir = path.join(root, "ui-next");
@@ -117,8 +117,8 @@ describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3)", () =
     const instance = createApp({ appDataDir: root, resourcesDir: root, env, sessionToken: "tok" });
     const srv = await listenEphemeral(instance.app);
     try {
-      // Flag unset -> default ui-next HTML on / and /index.html with strict nonce CSP
-      for (const route of ["/", "/index.html"]) {
+      // Flag unset -> default ui-next HTML on /, /index.html, and /project/:projectId with strict nonce CSP
+      for (const route of ["/", "/index.html", "/project/cc_12345"]) {
         const defaultRes = await fetch(`${srv.baseUrl}${route}`);
         expect(defaultRes.status, `default GET ${route}`).toBe(200);
         const csp = defaultRes.headers.get("content-security-policy");
@@ -131,16 +131,18 @@ describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3)", () =
 
       // Flag "0" -> legacy HTML, no CSP header
       env.CATCUT_UI_DASHBOARD_V2 = "0";
-      for (const route of ["/", "/index.html"]) {
+      env.CATCUT_UI_EDITOR_V2 = "0";
+      for (const route of ["/", "/index.html", "/project/cc_12345"]) {
         const zeroRes = await fetch(`${srv.baseUrl}${route}`);
         expect(zeroRes.status, `flag 0 GET ${route}`).toBe(200);
         expect(zeroRes.headers.get("content-security-policy")).toBeNull();
         expect(await zeroRes.text()).toContain("LEGACY_UI");
       }
 
-      // Flag "1" -> ui-next HTML on / and /index.html (not bypassed by express.static)
+      // Flag "1" -> ui-next HTML on /, /index.html, and /project/:projectId (not bypassed by express.static)
       env.CATCUT_UI_DASHBOARD_V2 = "1";
-      for (const route of ["/", "/index.html"]) {
+      env.CATCUT_UI_EDITOR_V2 = "1";
+      for (const route of ["/", "/index.html", "/project/cc_12345"]) {
         const v2Res = await fetch(`${srv.baseUrl}${route}`);
         expect(v2Res.status, `flag 1 GET ${route}`).toBe(200);
         const csp = v2Res.headers.get("content-security-policy");
@@ -152,13 +154,14 @@ describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3)", () =
       }
 
       delete env.CATCUT_UI_DASHBOARD_V2;
+      delete env.CATCUT_UI_EDITOR_V2;
 
       // Bypass routes -> legacy HTML, never strict CSP
       for (const route of [
         "/?legacy=1",
         "/index.html?legacy=1",
         "/?legacy=0&legacy=1",
-        "/project/cc_12345",
+        "/project/cc_12345?legacy=1",
         "/trdemo",
         "/trdemo/",
         "/editor",

@@ -1,0 +1,279 @@
+/* Bundled 18 local .ttf fonts under font-src 'self' (static CSS, no runtime <style> injection) */
+@font-face { font-family: "Anton"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/Anton.ttf") format("truetype"); }
+@font-face { font-family: "Bebas Neue"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/Bebas Neue.ttf") format("truetype"); }
+@font-face { font-family: "Caveat"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/Caveat.ttf") format("truetype"); }
+@font-face { font-family: "Caveat"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/Caveat-Bold.ttf") format("truetype"); }
+@font-face { font-family: "Montserrat"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/Montserrat.ttf") format("truetype"); }
+@font-face { font-family: "Montserrat"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/Montserrat-Bold.ttf") format("truetype"); }
+@font-face { font-family: "Montserrat"; font-style: normal; font-weight: 900; font-display: swap; src: url("/fonts/Montserrat-Black.ttf") format("truetype"); }
+@font-face { font-family: "Playfair Display"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/Playfair Display.ttf") format("truetype"); }
+@font-face { font-family: "Playfair Display"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/Playfair Display-Bold.ttf") format("truetype"); }
+@font-face { font-family: "Poppins"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/Poppins.ttf") format("truetype"); }
+@font-face { font-family: "Poppins"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/Poppins-Bold.ttf") format("truetype"); }
+@font-face { font-family: "ZY Elegant"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/ZY Elegant.ttf") format("truetype"); }
+@font-face { font-family: "ZY Elegant"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/ZY Elegant-Bold.ttf") format("truetype"); }
+@font-face { font-family: "ZY Fearless"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/ZY Fearless.ttf") format("truetype"); }
+@font-face { font-family: "ZY Modern"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/ZY Modern.ttf") format("truetype"); }
+@font-face { font-family: "ZY Modern"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/ZY Modern-Bold.ttf") format("truetype"); }
+@font-face { font-family: "ZY Starry"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/ZY Starry.ttf") format("truetype"); }
+@font-face { font-family: "ZY Starry"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/ZY Starry-Bold.ttf") format("truetype"); }
+
+.ep-root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: #0a0b0e;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  user-select: none;
+}
+
+.ep-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 6px var(--space-3);
+  border-bottom: var(--hairline) solid var(--glass-border);
+  background: rgba(16, 18, 24, 0.85);
+  font-size: 12px;
+}
+
+.ep-mode-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ep-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.ep-fallback-badge {
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  font-size: 11px;
+}
+
+.ep-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(circle at center, #141720 0%, #090a0d 100%);
+  cursor: default;
+}
+
+.ep-viewport.ep-panning {
+  cursor: grab;
+}
+
+.ep-stage {
+  position: relative;
+  background: #000;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+  transform-origin: center center;
+}
+
+.ep-bg-canvas,
+.ep-compositor-canvas,
+.ep-video-slot,
+.ep-media-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.ep-bg-canvas {
+  filter: blur(18px) brightness(0.45);
+  transform: scale(1.12);
+  pointer-events: none;
+}
+
+.ep-video-slot {
+  pointer-events: none;
+}
+
+.ep-video-slot-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ep-compositor-canvas {
+  pointer-events: none;
+}
+
+.ep-overlay-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+}
+
+.ep-clip-box {
+  position: absolute;
+  border: 1px dashed transparent;
+  cursor: move;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ep-clip-box.ep-clip-selected {
+  border-color: var(--ui-accent);
+}
+
+.ep-text-node {
+  padding: 4px 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.ep-inline-textarea {
+  width: 100%;
+  min-width: 120px;
+  min-height: 36px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  border: 1px solid var(--ui-accent);
+  border-radius: var(--radius-sm);
+  padding: 4px 8px;
+  font: inherit;
+  resize: none;
+  outline: none;
+}
+
+.ep-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: #fff;
+  border: 1.5px solid var(--ui-accent);
+  z-index: 4;
+}
+
+.ep-handle-se {
+  right: -5px;
+  bottom: -5px;
+  cursor: nwse-resize;
+}
+
+.ep-handle-rotate {
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  cursor: grab;
+}
+
+.ep-snap-guide {
+  position: absolute;
+  background: rgba(0, 200, 255, 0.8);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.ep-snap-guide-v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.ep-snap-guide-h {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+.ep-mask-overlay {
+  position: absolute;
+  border: 1.5px solid #fbbf24;
+  background: rgba(251, 191, 36, 0.08);
+  cursor: move;
+  z-index: 3;
+}
+
+.ep-mask-handle {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fbbf24;
+  border: 1px solid #000;
+  cursor: nwse-resize;
+}
+
+.ep-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 6px var(--space-3);
+  border-top: var(--hairline) solid var(--glass-border);
+  background: rgba(16, 18, 24, 0.92);
+  flex-wrap: wrap;
+}
+
+.ep-controls-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ep-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: var(--hairline) solid var(--glass-border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ep-ctrl-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.ep-select {
+  height: 26px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  border: var(--hairline) solid var(--glass-border);
+  background: var(--surface-input, #181b23);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.ep-timecode {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding: 0 4px;
+}

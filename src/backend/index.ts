@@ -50,10 +50,12 @@ export {
   type ApprovedExportDirStoreOptions,
   type ParentPortLike,
 } from "./export/approved-dirs";
+export { createExportCacheRouter, type ExportCacheRouterDeps } from "./export/cache-router";
 export { CLEANUP_EXPORT_EXTENSIONS, createExportCleanupRouter } from "./export/cleanup-router";
 export { createExportJobManager, type ExportJobManager, type ExportProgressState } from "./export/jobs";
 export { createExportProgressRouter } from "./export/progress-router";
 export { createExportStillFrameRouter, type ExportStillFrameRouterDeps } from "./export/still-frame-router";
+export { createExportTimelineZipRouter, type TimelineZipRouterDeps } from "./export/timeline-zip-router";
 export {
   createProjectHistoryRouter,
   type ProjectHistoryRouterDeps,

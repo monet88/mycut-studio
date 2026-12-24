@@ -66,5 +66,6 @@ export const SettingsSchema = z.looseObject({
   audioCount: z.number().optional(),
   footageProjectCount: z.number().optional(),
   resolvedAutoDevice: z.string().optional(),
+  favoriteFilters: z.array(z.string()).optional(),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
