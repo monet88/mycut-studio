@@ -503,7 +503,24 @@ export function MediaBinPanel({
             const isMissing = Boolean(asset.isMissing || asset.mediaLost);
             const assetUrl = asset.url || asset.localUrl || asset.originalUrl || "";
             return (
-              <div key={asset.id} className="mediabin-card" data-testid={`mediabin-card-${asset.id}`}>
+              <div
+                key={asset.id}
+                className="mediabin-card"
+                data-testid={`mediabin-card-${asset.id}`}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer?.setData(
+                    "application/json",
+                    JSON.stringify({
+                      id: asset.id,
+                      name,
+                      type: getAssetType(asset),
+                      url: assetUrl,
+                      duration: dur || 5,
+                    }),
+                  );
+                }}
+              >
                 <button
                   type="button"
                   className="mediabin-thumb-btn"

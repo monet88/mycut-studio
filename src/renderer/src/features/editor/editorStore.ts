@@ -348,10 +348,11 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}) {
       const nextSegments = patch.segments ?? curr.segments;
       const nextClips = patch.overlayClips ?? curr.overlayClips;
       const nextTimelineId = patch.activeTimelineId ?? curr.activeTimelineId;
+      const sameTimeline = nextTimelineId === curr.activeTimelineId;
       const hadClips = curr.overlayClips.length > 0 || curr.segments.length > 0;
       const nowEmpty = nextClips.length === 0 && nextSegments.length === 0;
       const allowEmptyByTimeline =
-        hadClips && nowEmpty
+        sameTimeline && hadClips && nowEmpty
           ? { ...curr.allowEmptyByTimeline, [nextTimelineId]: true }
           : nextClips.length > 0 || nextSegments.length > 0
             ? { ...curr.allowEmptyByTimeline, [nextTimelineId]: false }

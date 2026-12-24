@@ -36,6 +36,7 @@ import {
 import { editorStore } from "./editorStore";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { MediaBinPanel } from "./MediaBinPanel";
+import { TimelinePanel } from "./timeline/TimelinePanel";
 import "./editor.css";
 
 const LazySettingsModal = lazy(() => import("../settings/SettingsModal"));
@@ -828,18 +829,12 @@ export function EditorWorkspace({
         {renderTimeline ? (
           renderTimeline()
         ) : (
-          <>
-            <h2 className="editor-slot-heading">{tEditor("editor.timeline.title", undefined, locale)}</h2>
-            <p className="editor-slot-muted" data-testid="editor-timeline-summary">
-              {state.segments.length + state.overlayClips.length === 0
-                ? tEditor("editor.timeline.empty", undefined, locale)
-                : tEditor(
-                    "editor.timeline.clipCount",
-                    { count: state.segments.length + state.overlayClips.length },
-                    locale,
-                  )}
-            </p>
-          </>
+          <TimelinePanel
+            api={api}
+            locale={locale}
+            hasOpenModal={shortcutsOpen || projectSettingsOpen || appSettingsOpen}
+            onOpenProjectSettings={() => setProjectSettingsOpen(true)}
+          />
         )}
       </section>
 
