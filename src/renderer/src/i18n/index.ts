@@ -1,11 +1,16 @@
 import { authEn, authVi } from "./namespaces/auth";
+import { catalogEn, catalogVi } from "./namespaces/catalog";
 import { commonEn, commonVi } from "./namespaces/common";
+import { editorModalsEn, editorModalsVi } from "./namespaces/editorModals";
 import { errorsEn, errorsVi } from "./namespaces/errors";
+import { footageEn, footageVi } from "./namespaces/footage";
 import { headerEn, headerVi } from "./namespaces/header";
 import { heroEn, heroVi } from "./namespaces/hero";
 import { modalEn, modalVi } from "./namespaces/modal";
 import { projectsEn, projectsVi } from "./namespaces/projects";
+import { settingsEn, settingsVi } from "./namespaces/settings";
 import { sidebarEn, sidebarVi } from "./namespaces/sidebar";
+import { voiceEn, voiceVi } from "./namespaces/voice";
 
 export const I18N_NAMESPACES = [
   "auth",
@@ -16,6 +21,11 @@ export const I18N_NAMESPACES = [
   "modal",
   "common",
   "errors",
+  "settings",
+  "catalog",
+  "editorModals",
+  "voice",
+  "footage",
 ] as const;
 
 export type I18nNamespace = (typeof I18N_NAMESPACES)[number];
@@ -31,6 +41,11 @@ const enCatalog = {
   ...modalEn,
   ...commonEn,
   ...errorsEn,
+  ...settingsEn,
+  ...catalogEn,
+  ...editorModalsEn,
+  ...voiceEn,
+  ...footageEn,
 } as const;
 
 export type TranslationKey = keyof typeof enCatalog;
@@ -44,6 +59,11 @@ const viCatalog: Record<TranslationKey, string> = {
   ...modalVi,
   ...commonVi,
   ...errorsVi,
+  ...settingsVi,
+  ...catalogVi,
+  ...editorModalsVi,
+  ...voiceVi,
+  ...footageVi,
 };
 
 const LOCALE_CATALOGS: Record<Locale, Record<TranslationKey, string>> = {

@@ -20,6 +20,7 @@ import { createStore } from "../../src/renderer/src/state/store";
 import {
   createInitialUiState,
   modalStackReducer,
+  type DashboardTab,
   type ModalDescriptor,
 } from "../../src/renderer/src/state/ui";
 
@@ -220,6 +221,41 @@ describe("Modal stack reducer and settings/auth reducer", () => {
 
     ui = modalStackReducer(ui, { type: "clear" });
     expect(ui.modals).toEqual([]);
+  });
+
+  it("tracks activeTab without localStorage, preserves it across modal transitions, and supports settings section", () => {
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
+    const getItemSpy = vi.spyOn(Storage.prototype, "getItem");
+
+    let ui = createInitialUiState();
+    expect(ui.activeTab).toBe("video_home");
+
+    const nextTabs: DashboardTab[] = ["tts", "clone_voices", "footage_finder", "video_home"];
+    for (const tab of nextTabs) {
+      ui = modalStackReducer(ui, { type: "set_active_tab", tab });
+      expect(ui.activeTab).toBe(tab);
+    }
+
+    ui = modalStackReducer(ui, { type: "set_active_tab", tab: "tts" });
+    const voiceSettings: ModalDescriptor = { type: "settings", section: "voice" };
+    ui = modalStackReducer(ui, { type: "push", modal: voiceSettings });
+    expect(ui.modals).toEqual([voiceSettings]);
+    expect(ui.activeTab).toBe("tts");
+
+    ui = modalStackReducer(ui, { type: "replace", modal: { type: "feedback" } });
+    expect(ui.activeTab).toBe("tts");
+    ui = modalStackReducer(ui, { type: "close_by_type", modalType: "feedback" });
+    expect(ui.activeTab).toBe("tts");
+    ui = modalStackReducer(ui, { type: "push", modal: voiceSettings });
+    ui = modalStackReducer(ui, { type: "pop" });
+    expect(ui.activeTab).toBe("tts");
+    ui = modalStackReducer(ui, { type: "clear" });
+    expect(ui.activeTab).toBe("tts");
+
+    expect(setItemSpy).not.toHaveBeenCalled();
+    expect(getItemSpy).not.toHaveBeenCalled();
+    setItemSpy.mockRestore();
+    getItemSpy.mockRestore();
   });
 
   it("hydrates settings from __CATCUT_BOOT_PREFS__ and tracks auth transitions", () => {

@@ -2,7 +2,7 @@
 
 - **Trạng thái:** Accepted
 - **Ngày:** 2026-12-23
-- **Ticket quyết định:** [Chốt kiến trúc module đích cho main, preload và backend](https://github.com/monet88/catcut/issues/7)
+- **Ticket quyết định:** [Chốt kiến trúc module đích cho main, preload và backend](https://github.com/monet88/mycut-studio/issues/7)
 - **Tài liệu nghiên cứu:** nhánh `research/backend-module-map`, `docs/wayfinder/research/backend-module-map.md` (commit `582c2a6`)
 
 ## Bối cảnh

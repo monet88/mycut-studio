@@ -13,10 +13,13 @@ export type ModalDescriptor =
   | { type: "notifications" }
   | { type: "update" };
 
+export type DashboardTab = "video_home" | "tts" | "clone_voices" | "footage_finder";
+
 export type ModalType = ModalDescriptor["type"];
 
 export interface UiState {
   modals: ModalDescriptor[];
+  activeTab: DashboardTab;
 }
 
 export type UiAction =
@@ -24,10 +27,11 @@ export type UiAction =
   | { type: "pop" }
   | { type: "replace"; modal: ModalDescriptor }
   | { type: "close_by_type"; modalType: ModalType }
-  | { type: "clear" };
+  | { type: "clear" }
+  | { type: "set_active_tab"; tab: DashboardTab };
 
 export function createInitialUiState(): UiState {
-  return { modals: [] };
+  return { modals: [], activeTab: "video_home" };
 }
 
 export function modalStackReducer(state: UiState, action: UiAction): UiState {
@@ -35,23 +39,25 @@ export function modalStackReducer(state: UiState, action: UiAction): UiState {
     case "push": {
       const existingIdx = state.modals.findIndex((modal) => modal.type === action.modal.type);
       if (existingIdx === -1) {
-        return { modals: [...state.modals, action.modal] };
+        return { ...state, modals: [...state.modals, action.modal] };
       }
       const rest = state.modals.filter((_, idx) => idx !== existingIdx);
-      return { modals: [...rest, action.modal] };
+      return { ...state, modals: [...rest, action.modal] };
     }
     case "pop":
-      return state.modals.length === 0 ? state : { modals: state.modals.slice(0, -1) };
+      return state.modals.length === 0 ? state : { ...state, modals: state.modals.slice(0, -1) };
     case "replace":
       return state.modals.length === 0
-        ? { modals: [action.modal] }
-        : { modals: [...state.modals.slice(0, -1), action.modal] };
+        ? { ...state, modals: [action.modal] }
+        : { ...state, modals: [...state.modals.slice(0, -1), action.modal] };
     case "close_by_type": {
       const next = state.modals.filter((modal) => modal.type !== action.modalType);
-      return next.length === state.modals.length ? state : { modals: next };
+      return next.length === state.modals.length ? state : { ...state, modals: next };
     }
     case "clear":
-      return state.modals.length === 0 ? state : { modals: [] };
+      return state.modals.length === 0 ? state : { ...state, modals: [] };
+    case "set_active_tab":
+      return state.activeTab === action.tab ? state : { ...state, activeTab: action.tab };
   }
 }
 

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { type BrowserContext, type ElectronApplication, expect, type Page, type TestInfo } from "@playwright/test";
 import { buildStrictCspHeader } from "../../src/backend/app/ui-serving";
+import { isPortFree } from "./electron-test-utils";
 
 const EXTERNAL_NET_RE = /^(?:https?|wss?):\/\/(?!(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$))/i;
 
@@ -323,5 +324,84 @@ export async function attachDiagnostics(
     if (process.env.CI === "true") {
       console.error(`[${namePrefix}e2e-diag:main-log]\n${mainLog.split(/\r?\n/).slice(-40).join("\n")}`);
     }
+  }
+}
+
+export async function waitForAssetsSettled(page: Page): Promise<void> {
+  type ImgLike = {
+    complete: boolean;
+    naturalWidth: number;
+    decode?: () => Promise<void>;
+    addEventListener: (type: string, cb: () => void, opts?: { once?: boolean }) => void;
+    getAttribute: (name: string) => string | null;
+  };
+  await page.evaluate(async () => {
+    const g = globalThis as unknown as {
+      document: {
+        fonts: { ready: Promise<unknown> };
+        querySelectorAll: (sel: string) => ArrayLike<ImgLike>;
+      };
+    };
+    await g.document.fonts.ready;
+    const imgs = Array.from(g.document.querySelectorAll("img"));
+    await Promise.all(
+      imgs.map(async (img) => {
+        if (!img.complete) {
+          await new Promise<void>((resolve) => {
+            img.addEventListener("load", () => resolve(), { once: true });
+            img.addEventListener("error", () => resolve(), { once: true });
+          });
+        }
+        if (img.naturalWidth > 0 && typeof img.decode === "function") {
+          await img.decode().catch(() => {});
+        }
+      }),
+    );
+  });
+  const brokenImages = await page.evaluate(() => {
+    const g = globalThis as unknown as {
+      document: { querySelectorAll: (sel: string) => ArrayLike<ImgLike> };
+    };
+    return Array.from(g.document.querySelectorAll("img"))
+      .filter((img) => !img.complete || img.naturalWidth === 0)
+      .map((img) => img.getAttribute("src") ?? "");
+  });
+  expect(brokenImages).toEqual([]);
+}
+
+export async function waitForScreenshotReady(page: Page): Promise<void> {
+  await expect(page.getByTestId("app-version")).toBeVisible();
+  await expect(page.getByTestId("app-version")).toContainText(/\S/);
+  await expect(page.getByTestId("sidebar-auth-card")).not.toContainText("Checking account");
+  await expect(page.getByTestId("win-maximize")).toHaveAttribute("aria-label", /\S+/);
+  await page.waitForFunction(
+    () => {
+      const g = globalThis as unknown as {
+        document?: { getElementById: (id: string) => unknown };
+      };
+      return !g.document?.getElementById("app-splash");
+    },
+    undefined,
+    { timeout: 10_000, polling: 50 },
+  );
+  await waitForAssetsSettled(page);
+}
+
+export async function ensureBuiltAndPortFree(
+  rootDir = path.resolve(__dirname, "../.."),
+  remoteDebuggingPort = 9223,
+): Promise<void> {
+  const mainEntry = path.join(rootDir, "out", "main", "index.js");
+  if (!existsSync(mainEntry)) {
+    throw new Error(`Missing built entry at ${mainEntry}. Run "pnpm build" before "pnpm test:e2e".`);
+  }
+  const uiNextEntry = path.join(rootDir, "out", "runtime", "ui-next", "index.html");
+  if (!existsSync(uiNextEntry)) {
+    throw new Error(`Missing staged Dashboard v2 at ${uiNextEntry}. Run "pnpm build" before "pnpm test:e2e".`);
+  }
+  if (!(await isPortFree(remoteDebuggingPort))) {
+    throw new Error(
+      `Remote debugging port ${remoteDebuggingPort} is already in use on 127.0.0.1. Close any running CatCut/Electron dev instance before running E2E tests.`,
+    );
   }
 }

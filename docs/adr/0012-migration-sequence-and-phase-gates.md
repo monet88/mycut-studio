@@ -2,7 +2,7 @@
 
 - **Trạng thái:** Accepted
 - **Ngày:** 2026-12-23
-- **Ticket quyết định:** [Chốt trình tự migration theo phase và tiêu chí chuyển giao](https://github.com/monet88/catcut/issues/15)
+- **Ticket quyết định:** [Chốt trình tự migration theo phase và tiêu chí chuyển giao](https://github.com/monet88/mycut-studio/issues/15)
 - **Liên quan:** ADR 0004–0011, `research/parity-baseline`
 
 ## Bối cảnh

@@ -2,7 +2,7 @@
 
 - **Trạng thái:** Accepted
 - **Ngày:** 2026-12-23
-- **Ticket quyết định:** [Chốt hợp đồng dữ liệu typed và chính sách migration project cũ](https://github.com/monet88/catcut/issues/13)
+- **Ticket quyết định:** [Chốt hợp đồng dữ liệu typed và chính sách migration project cũ](https://github.com/monet88/mycut-studio/issues/13)
 - **Liên quan:** [ADR 0005](0005-module-architecture-main-preload-backend.md), [ADR 0007](0007-testing-fixtures-parity-ci.md), `docs/contracts/project-format.md`, `docs/contracts/ipc.md`
 
 ## Bối cảnh

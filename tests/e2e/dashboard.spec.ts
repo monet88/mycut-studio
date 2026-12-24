@@ -8,15 +8,16 @@ import {
   attachApi503Tracker,
   attachContextCspViolationListener,
   attachDiagnostics,
+  ensureBuiltAndPortFree,
   installExternalNetworkBlocker,
   trackInitialRootResponses,
   trackWindowDiagnostics,
   waitForDashboardReady,
+  waitForScreenshotReady,
 } from "../helpers/e2e-utils";
 import {
   cleanupTempDir,
   closeElectronBounded,
-  isPortFree,
   launchIsolatedElectron,
   waitForLoopbackWindow,
   waitForPortReleased,
@@ -240,88 +241,16 @@ function seedFixtureUserData(userDataDir: string): void {
   seedFixtureProjects(userDataDir);
 }
 
-async function waitForAssetsSettled(page: Page): Promise<void> {
-  type ImgLike = {
-    complete: boolean;
-    naturalWidth: number;
-    decode?: () => Promise<void>;
-    addEventListener: (type: string, cb: () => void, opts?: { once?: boolean }) => void;
-    getAttribute: (name: string) => string | null;
-  };
-  await page.evaluate(async () => {
-    const g = globalThis as unknown as {
-      document: {
-        fonts: { ready: Promise<unknown> };
-        querySelectorAll: (sel: string) => ArrayLike<ImgLike>;
-      };
-    };
-    await g.document.fonts.ready;
-    const imgs = Array.from(g.document.querySelectorAll("img"));
-    await Promise.all(
-      imgs.map(async (img) => {
-        if (!img.complete) {
-          await new Promise<void>((resolve) => {
-            img.addEventListener("load", () => resolve(), { once: true });
-            img.addEventListener("error", () => resolve(), { once: true });
-          });
-        }
-        if (img.naturalWidth > 0 && typeof img.decode === "function") {
-          await img.decode().catch(() => {});
-        }
-      }),
-    );
-  });
-  const brokenImages = await page.evaluate(() => {
-    const g = globalThis as unknown as {
-      document: { querySelectorAll: (sel: string) => ArrayLike<ImgLike> };
-    };
-    return Array.from(g.document.querySelectorAll("img"))
-      .filter((img) => !img.complete || img.naturalWidth === 0)
-      .map((img) => img.getAttribute("src") ?? "");
-  });
-  expect(brokenImages).toEqual([]);
-}
-
-async function waitForScreenshotReady(page: Page): Promise<void> {
-  await expect(page.getByTestId("app-version")).toBeVisible();
-  await expect(page.getByTestId("app-version")).toContainText(/\S/);
-  await expect(page.getByTestId("sidebar-auth-card")).not.toContainText("Checking account");
-  await expect(page.getByTestId("win-maximize")).toHaveAttribute("aria-label", /\S+/);
-  await page.waitForFunction(
-    () => {
-      const g = globalThis as unknown as {
-        document?: { getElementById: (id: string) => unknown };
-      };
-      return !g.document?.getElementById("app-splash");
-    },
-    undefined,
-    { timeout: 10_000, polling: 50 },
-  );
-  await waitForAssetsSettled(page);
-}
-
 async function getVisibleCardTitles(page: Page): Promise<string[]> {
   return page.locator('[data-testid^="project-card-title-"]').allTextContents();
 }
 
-async function ensureBuiltAndPortFree(): Promise<void> {
-  const mainEntry = path.join(ROOT, "out", "main", "index.js");
-  if (!existsSync(mainEntry)) {
-    throw new Error(`Missing built entry at ${mainEntry}. Run "pnpm build" before "pnpm test:e2e".`);
-  }
-  const uiNextEntry = path.join(ROOT, "out", "runtime", "ui-next", "index.html");
-  if (!existsSync(uiNextEntry)) {
-    throw new Error(`Missing staged Dashboard v2 at ${uiNextEntry}. Run "pnpm build" before "pnpm test:e2e".`);
-  }
-  if (!(await isPortFree(REMOTE_DEBUGGING_PORT))) {
-    throw new Error(
-      `Remote debugging port ${REMOTE_DEBUGGING_PORT} is already in use on 127.0.0.1. Close any running CatCut/Electron dev instance before running E2E tests.`,
-    );
-  }
+async function ensureDashboardBuiltAndPortFree(): Promise<void> {
+  return ensureBuiltAndPortFree(ROOT, REMOTE_DEBUGGING_PORT);
 }
 
 test("Dashboard v2 parity: strict CSP, zero external requests, screenshots, search/sort/view, selection, CRUD, i18n, auth, window controls", async ({ browserName: _browserName }, testInfo) => {
-  await ensureBuiltAndPortFree();
+  await ensureDashboardBuiltAndPortFree();
 
   const { electronApp, tempRoot, userDataDir, getStdioLogs } = await launchIsolatedElectron(ROOT, {
     prefix: "catcut-e2e-dashboard-",
@@ -617,7 +546,7 @@ test("Dashboard v2 parity: strict CSP, zero external requests, screenshots, sear
 });
 
 test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab handoff, and ErrorBoundary fallback", async ({ browserName: _browserName }, testInfo) => {
-  await ensureBuiltAndPortFree();
+  await ensureDashboardBuiltAndPortFree();
 
   const { electronApp, tempRoot, userDataDir, getStdioLogs } = await launchIsolatedElectron(ROOT, {
     prefix: "catcut-e2e-dashboard-handoff-",
@@ -767,17 +696,89 @@ test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab h
     expect(diagnostics.pageErrors).toEqual([]);
     expect(cspViolations).toEqual([]);
 
-    // 3. Deferred legacy tab handoff (no strict Dashboard v2 CSP header).
-    const legacyNavPromise = mainWindow.waitForResponse(
-      (res) => res.request().isNavigationRequest() && new URL(res.url()).searchParams.get("legacy") === "1",
+    // 3. In-place Dashboard v2 Voice Studio, Clone & Footage Finder tabs (zero 503, zero CSP/external requests).
+    await expect(mainWindow.getByTestId("nav-tts").locator(".dash-legacy-pill")).toHaveCount(0);
+    await expect(mainWindow.getByTestId("nav-clone-voices").locator(".dash-legacy-pill")).toHaveCount(0);
+    await expect(mainWindow.getByTestId("nav-footage-finder").locator(".dash-legacy-pill")).toHaveCount(0);
+
+    blockedExternalRequests.length = 0;
+    const ttsEnginesPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/voice-studio/engines",
+    );
+    const ttsHistoryPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/voice-studio/history",
+    );
+    const ttsClonedPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/cloned-voices",
+    );
+    const ttsVoicesPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/tts/voices",
+    );
+    const ttsDraftPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/voice-studio/draft-state",
     );
     await mainWindow.getByTestId("nav-tts").click();
-    const legacyNavRes = await legacyNavPromise;
-    expect(legacyNavRes.status()).toBe(200);
-    expect(legacyNavRes.headers()["content-security-policy"]).toBeUndefined();
-    await mainWindow.waitForURL((url) => url.searchParams.get("legacy") === "1", {
-      waitUntil: "domcontentloaded",
-    });
+    await expect(mainWindow.getByTestId("voice-studio-workspace")).toBeVisible();
+    await expect(mainWindow.getByTestId("tts-panel")).toBeVisible();
+    const ttsResponses = await Promise.all([
+      ttsEnginesPromise,
+      ttsHistoryPromise,
+      ttsClonedPromise,
+      ttsVoicesPromise,
+      ttsDraftPromise,
+    ]);
+    for (const res of ttsResponses) {
+      expect(res.status()).toBe(200);
+    }
+    expect(new URL(mainWindow.url()).searchParams.get("legacy")).toBeNull();
+
+    const cloneEnginesPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/voice-studio/engines",
+    );
+    const cloneVoicesPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/cloned-voices",
+    );
+    const clonePoolsPromise = mainWindow.waitForResponse(
+      (res) =>
+        res.request().method() === "GET" &&
+        new URL(res.url()).pathname === "/api/cloned-voices/preview-pools",
+    );
+    await mainWindow.getByTestId("nav-clone-voices").click();
+    await expect(mainWindow.getByTestId("clone-panel")).toBeVisible();
+    const cloneResponses = await Promise.all([
+      cloneEnginesPromise,
+      cloneVoicesPromise,
+      clonePoolsPromise,
+    ]);
+    for (const res of cloneResponses) {
+      expect(res.status()).toBe(200);
+    }
+    expect(new URL(mainWindow.url()).searchParams.get("legacy")).toBeNull();
+
+    expect(blockedExternalRequests).toEqual([]);
+    assertNoUnexpectedExternalRequests(blockedExternalRequests, { allowGoogleFonts: false });
+    expect(api503Responses).toEqual([]);
+    expect(cspViolations).toEqual([]);
+    expect(diagnostics.consoleErrors).toEqual([]);
+    expect(diagnostics.pageErrors).toEqual([]);
+
+    // In-place Footage Finder tab (#53): GET /api/footage/projects returns 200, zero /?legacy=1 redirect, zero 503.
+    const footageProjectsPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/footage/projects",
+    );
+    await mainWindow.getByTestId("nav-footage-finder").click();
+    await expect(mainWindow.getByTestId("footage-finder-workspace")).toBeVisible();
+    const footageProjectsRes = await footageProjectsPromise;
+    expect(footageProjectsRes.status()).toBe(200);
+    await expect(mainWindow.getByTestId("footage-project-list")).toBeVisible();
+    await expect(mainWindow.getByTestId("footage-loading")).toHaveCount(0);
+    expect(new URL(mainWindow.url()).searchParams.get("legacy")).toBeNull();
+    expect(blockedExternalRequests).toEqual([]);
+    assertNoUnexpectedExternalRequests(blockedExternalRequests, { allowGoogleFonts: false });
+    expect(api503Responses).toEqual([]);
+    expect(cspViolations).toEqual([]);
+    expect(diagnostics.consoleErrors).toEqual([]);
+    expect(diagnostics.pageErrors).toEqual([]);
 
     // 4. ErrorBoundary recovery: splash dismissed + /?legacy=1 escape link serves legacy HTML.
     assertNoUnexpectedExternalRequests(blockedExternalRequests);

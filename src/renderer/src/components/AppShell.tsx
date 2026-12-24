@@ -1,9 +1,10 @@
-import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { apiClient, type ApiClient } from "../api/client";
-import { navigateToLegacyDashboard } from "../platform/bridge";
+import { ErrorBoundary } from "../ErrorBoundary";
+import { t } from "../i18n";
 import { dismissAppSplash } from "../splash";
 import { settingsAuthStore } from "../state/settings";
-import { uiStore, type ModalDescriptor } from "../state/ui";
+import { uiStore, type DashboardTab, type ModalDescriptor } from "../state/ui";
 import { AuthModal } from "./AuthModal";
 import { FeedbackModal } from "./FeedbackModal";
 import { Header } from "./Header";
@@ -16,7 +17,12 @@ export interface AppShellProps {
   api?: ApiClient;
   onNavigateLegacy?: () => void;
   renderModal?: (modal: ModalDescriptor, close: () => void, isTopmost: boolean) => ReactNode;
+  renderTab?: (tab: Exclude<DashboardTab, "video_home">) => ReactNode;
   children?: ReactNode;
+}
+
+function RenderSlot({ render }: { render: () => ReactNode }) {
+  return <>{render()}</>;
 }
 
 function getModalEntityKey(modal: ModalDescriptor): string {
@@ -33,12 +39,13 @@ function getModalEntityKey(modal: ModalDescriptor): string {
 
 export function AppShell({
   api = apiClient,
-  onNavigateLegacy = navigateToLegacyDashboard,
   renderModal,
+  renderTab,
   children,
 }: AppShellProps) {
   const locale = settingsAuthStore.useStore((s) => s.language);
   const modals = uiStore.useStore((s) => s.modals);
+  const activeTab = uiStore.useStore((s) => s.activeTab);
   const [appVersion, setAppVersion] = useState<string>("");
 
   useEffect(() => {
@@ -103,9 +110,23 @@ export function AppShell({
             />
           );
         default:
-          // Project/settings modal slots are provided by Phase 3.4 (#43) via renderModal.
           return renderModal ? (
-            <Fragment key={key}>{renderModal(modal, onClose, isTopmost)}</Fragment>
+            <ErrorBoundary key={key} onDismiss={onClose}>
+              <Suspense
+                fallback={
+                  <div
+                    className="modal-backdrop"
+                    role="status"
+                    aria-live="polite"
+                    data-testid="modal-loading-fallback"
+                  >
+                    <p className="muted-text">{t("common.loading", undefined, locale)}</p>
+                  </div>
+                }
+              >
+                <RenderSlot render={() => renderModal(modal, onClose, isTopmost)} />
+              </Suspense>
+            </ErrorBoundary>
           ) : null;
       }
     });
@@ -115,15 +136,38 @@ export function AppShell({
       <Header
         api={api}
         locale={locale}
-        onNavigateLegacy={onNavigateLegacy}
         onVersionChange={setAppVersion}
       />
-      <Sidebar api={api} locale={locale} onNavigateLegacy={onNavigateLegacy} />
+      <Sidebar api={api} locale={locale} />
       <main className="dash-main">
-        <HeroSection locale={locale} onNavigateLegacy={onNavigateLegacy} />
-        <div className="dash-workspace-slot" data-testid="workspace-slot">
-          {children}
-        </div>
+        {activeTab === "video_home" ? (
+          <>
+            <HeroSection locale={locale} />
+            <div className="dash-workspace-slot" data-testid="workspace-slot" data-active-tab="video_home">
+              {children}
+            </div>
+          </>
+        ) : (
+          <div className="dash-workspace-slot" data-testid="workspace-slot" data-active-tab={activeTab}>
+            <ErrorBoundary key={activeTab} inline>
+              <Suspense
+                fallback={
+                  <div
+                    className="projects-state-box"
+                    role="status"
+                    aria-live="polite"
+                    data-testid="tab-loading-fallback"
+                  >
+                    <div className="projects-spinner" aria-hidden="true" />
+                    <p className="muted-text">{t("common.loading", undefined, locale)}</p>
+                  </div>
+                }
+              >
+                {renderTab ? <RenderSlot render={() => renderTab(activeTab)} /> : null}
+              </Suspense>
+            </ErrorBoundary>
+          </div>
+        )}
       </main>
       {renderModalStack()}
     </div>

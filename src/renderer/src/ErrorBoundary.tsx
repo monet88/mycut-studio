@@ -4,6 +4,8 @@ import { dismissAppSplash } from "./splash";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
+  inline?: boolean;
+  onDismiss?: () => void;
 }
 
 interface ErrorBoundaryState {
@@ -34,22 +36,38 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           ? this.state.error
           : t("errors.unexpectedUiError");
 
-    return (
+    const alertBox = (
       <div
         role="alert"
-        style={{
-          position: "fixed",
-          inset: 0,
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: "12px",
-          padding: "24px",
-          background: "var(--surface-base, #121214)",
-          color: "var(--text-primary, #e2e8f0)",
-          textAlign: "center",
-        }}
+        style={
+          this.props.inline || this.props.onDismiss
+            ? {
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "12px",
+                padding: "24px",
+                borderRadius: "12px",
+                background: "var(--surface-base, #121214)",
+                border: "var(--hairline, 1px) solid var(--glass-border, rgba(255, 255, 255, 0.12))",
+                color: "var(--text-primary, #e2e8f0)",
+                textAlign: "center",
+              }
+            : {
+                position: "fixed",
+                inset: 0,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "12px",
+                padding: "24px",
+                background: "var(--surface-base, #121214)",
+                color: "var(--text-primary, #e2e8f0)",
+                textAlign: "center",
+              }
+        }
       >
         <h1 style={{ margin: 0, fontSize: "20px", fontWeight: 600 }}>
           {t("errors.renderFailedTitle")}
@@ -57,22 +75,46 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         <p style={{ margin: 0, maxWidth: "480px", color: "var(--text-secondary, #94a3b8)", fontSize: "14px" }}>
           {message}
         </p>
-        <a
-          href="/?legacy=1"
-          style={{
-            marginTop: "4px",
-            padding: "8px 16px",
-            borderRadius: "6px",
-            background: "var(--ui-accent, #00c8ff)",
-            color: "#091316",
-            textDecoration: "none",
-            fontSize: "14px",
-            fontWeight: 500,
-          }}
-        >
-          {t("errors.openLegacyDashboard")}
-        </a>
+        <div style={{ display: "flex", gap: "8px", marginTop: "4px", alignItems: "center" }}>
+          {this.props.onDismiss ? (
+            <button
+              type="button"
+              onClick={this.props.onDismiss}
+              style={{
+                padding: "8px 16px",
+                borderRadius: "6px",
+                border: "var(--hairline, 1px) solid var(--glass-border, rgba(255, 255, 255, 0.16))",
+                background: "transparent",
+                color: "var(--text-primary, #e2e8f0)",
+                fontSize: "14px",
+                fontWeight: 500,
+                cursor: "pointer",
+              }}
+            >
+              {t("common.close")}
+            </button>
+          ) : null}
+          <a
+            href="/?legacy=1"
+            style={{
+              padding: "8px 16px",
+              borderRadius: "6px",
+              background: "var(--ui-accent, #00c8ff)",
+              color: "#091316",
+              textDecoration: "none",
+              fontSize: "14px",
+              fontWeight: 500,
+            }}
+          >
+            {t("errors.openLegacyDashboard")}
+          </a>
+        </div>
       </div>
     );
+
+    if (this.props.onDismiss) {
+      return <div className="modal-backdrop">{alertBox}</div>;
+    }
+    return alertBox;
   }
 }

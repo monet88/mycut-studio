@@ -2,7 +2,7 @@
 
 - **Trạng thái:** Accepted
 - **Ngày:** 2026-12-23
-- **Ticket quyết định:** [Chốt chính sách telemetry, feedback và hạ tầng dịch vụ ngoài](https://github.com/monet88/catcut/issues/12)
+- **Ticket quyết định:** [Chốt chính sách telemetry, feedback và hạ tầng dịch vụ ngoài](https://github.com/monet88/mycut-studio/issues/12)
 - **Bằng chứng:** `research/parity-baseline` (commit `43bdc4b`), `src/backend/server.cjs`
 
 ## Bối cảnh

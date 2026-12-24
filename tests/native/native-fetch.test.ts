@@ -441,16 +441,16 @@ describe("native-assets.manifest.json & scripts/native-fetch.mjs", () => {
         res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ message: "Bad credentials" }));
         return;
       }
-      if (req.url === "/repos/monet88/catcut/releases/tags/native-assets-v1") {
+      if (req.url === "/repos/monet88/mycut-studio/releases/tags/native-assets-v1") {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
-            assets: [{ name: "native-win64-v1.zip", url: `${ghApi.baseUrl}/repos/monet88/catcut/releases/assets/1` }],
+            assets: [{ name: "native-win64-v1.zip", url: `${ghApi.baseUrl}/repos/monet88/mycut-studio/releases/assets/1` }],
           }),
         );
         return;
       }
-      if (req.url === "/repos/monet88/catcut/releases/assets/1") {
+      if (req.url === "/repos/monet88/mycut-studio/releases/assets/1") {
         res.writeHead(302, { Location: `${cdn.baseUrl}/blob/native-win64-v1.zip` }).end();
         return;
       }
@@ -470,7 +470,7 @@ describe("native-assets.manifest.json & scripts/native-fetch.mjs", () => {
             filename: "native-win64-v1.zip",
             githubRelease: {
               owner: "monet88",
-              repo: "catcut",
+              repo: "mycut-studio",
               tag: "native-assets-v1",
               asset: "native-win64-v1.zip",
             },

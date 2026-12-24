@@ -2,7 +2,7 @@
 
 - **Trạng thái:** Accepted
 - **Ngày:** 2026-12-23
-- **Ticket quyết định:** [Chốt toolchain, cấu trúc workspace và pipeline build/installer](https://github.com/monet88/catcut/issues/6)
+- **Ticket quyết định:** [Chốt toolchain, cấu trúc workspace và pipeline build/installer](https://github.com/monet88/mycut-studio/issues/6)
 - **Tài liệu nghiên cứu:** nhánh `research/electron-toolchain`, `docs/wayfinder/research/electron-toolchain.md` (commit `59bd03e`)
 
 ## Bối cảnh

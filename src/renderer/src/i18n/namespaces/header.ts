@@ -66,7 +66,6 @@ export const headerEn = {
   "header.feedbackSentWebhook": "Feedback sent to the configured relay.",
   "header.feedbackPrivacyNote": "By default, feedback stays local on this device unless a relay endpoint is configured.",
   "header.feedbackFailed": "Failed to submit feedback.",
-  "header.legacySettingsTitle": "Open full Settings (legacy dashboard)",
 } as const;
 
 export const headerVi: Record<keyof typeof headerEn, string> = {
@@ -137,5 +136,4 @@ export const headerVi: Record<keyof typeof headerEn, string> = {
   "header.feedbackSentWebhook": "Phản hồi đã được gửi tới máy chủ đã cấu hình.",
   "header.feedbackPrivacyNote": "Mặc định, phản hồi chỉ lưu cục bộ trên thiết bị trừ khi bạn cấu hình điểm nhận.",
   "header.feedbackFailed": "Gửi phản hồi thất bại.",
-  "header.legacySettingsTitle": "Mở Cài đặt đầy đủ (dashboard cũ)",
 };

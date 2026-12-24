@@ -2,7 +2,7 @@
 
 - **Trạng thái:** Accepted
 - **Ngày:** 2026-12-23
-- **Ticket quyết định:** [Chốt chiến lược test, fixtures và ma trận parity trong CI Windows](https://github.com/monet88/catcut/issues/9)
+- **Ticket quyết định:** [Chốt chiến lược test, fixtures và ma trận parity trong CI Windows](https://github.com/monet88/mycut-studio/issues/9)
 - **Liên quan:** [ADR 0004](0004-build-toolchain-workspace-packaging.md), [ADR 0005](0005-module-architecture-main-preload-backend.md), `research/parity-baseline`
 
 ## Bối cảnh

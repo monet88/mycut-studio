@@ -1,5 +1,5 @@
 import "./csp-init";
-import { StrictMode } from "react";
+import { lazy, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles/tokens.css";
 import "./styles/base.css";
@@ -16,7 +16,11 @@ import { getInitialLocale } from "./i18n";
 import { navigateToEditor } from "./platform/bridge";
 import { installAppSplashHelper } from "./splash";
 import { settingsAuthStore } from "./state/settings";
-import type { ModalDescriptor } from "./state/ui";
+import type { DashboardTab, ModalDescriptor } from "./state/ui";
+
+const LazySettingsModal = lazy(() => import("./features/settings/SettingsModal"));
+const LazyVoiceStudioWorkspace = lazy(() => import("./features/voice/VoiceStudioWorkspace"));
+const LazyFootageFinderWorkspace = lazy(() => import("./features/footage/FootageFinderWorkspace"));
 
 installAppSplashHelper();
 
@@ -74,13 +78,33 @@ function DashboardApp() {
             onClose={close}
           />
         );
+      case "settings":
+        return (
+          <LazySettingsModal
+            api={apiClient}
+            locale={locale}
+            initialSection={modal.section}
+            isTopmost={isTopmost}
+            onClose={close}
+          />
+        );
       default:
         return null;
     }
   };
 
+  const renderTab = (tab: Exclude<DashboardTab, "video_home">) => {
+    if (tab === "tts" || tab === "clone_voices") {
+      return <LazyVoiceStudioWorkspace api={apiClient} locale={locale} />;
+    }
+    if (tab === "footage_finder") {
+      return <LazyFootageFinderWorkspace api={apiClient} locale={locale} />;
+    }
+    return null;
+  };
+
   return (
-    <AppShell api={apiClient} renderModal={renderProjectModal}>
+    <AppShell api={apiClient} renderModal={renderProjectModal} renderTab={renderTab}>
       <ProjectsSection
         api={apiClient}
         locale={locale}

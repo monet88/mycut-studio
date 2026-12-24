@@ -28,13 +28,13 @@ function resolveGreetingKey(hour: number) {
 export interface SidebarProps {
   api: ApiClient;
   locale: Locale;
-  onNavigateLegacy: () => void;
 }
 
-export function Sidebar({ api, locale, onNavigateLegacy }: SidebarProps) {
+export function Sidebar({ api, locale }: SidebarProps) {
   const authStatus = settingsAuthStore.useStore((s) => s.authStatus);
   const authUser = settingsAuthStore.useStore((s) => s.authUser);
   const authError = settingsAuthStore.useStore((s) => s.authError);
+  const activeTab = uiStore.useStore((s) => s.activeTab);
 
   const [hour, setHour] = useState(() => new Date().getHours());
   const [avatarFailed, setAvatarFailed] = useState(false);
@@ -206,9 +206,10 @@ export function Sidebar({ api, locale, onNavigateLegacy }: SidebarProps) {
         <p className="dash-nav-heading">{t("sidebar.videoEditing", undefined, locale)}</p>
         <button
           type="button"
-          className="dash-nav-item dash-nav-item-active"
-          aria-current="page"
+          className={activeTab === "video_home" ? "dash-nav-item dash-nav-item-active" : "dash-nav-item"}
+          aria-current={activeTab === "video_home" ? "page" : undefined}
           data-testid="nav-video-home"
+          onClick={() => uiStore.dispatch({ type: "set_active_tab", tab: "video_home" })}
         >
           <span className="dash-nav-item-main">
             <HomeIcon />
@@ -221,27 +222,27 @@ export function Sidebar({ api, locale, onNavigateLegacy }: SidebarProps) {
         <p className="dash-nav-heading">{t("sidebar.voiceStudio", undefined, locale)}</p>
         <button
           type="button"
-          className="dash-nav-item"
+          className={activeTab === "tts" ? "dash-nav-item dash-nav-item-active" : "dash-nav-item"}
+          aria-current={activeTab === "tts" ? "page" : undefined}
           data-testid="nav-tts"
-          onClick={onNavigateLegacy}
+          onClick={() => uiStore.dispatch({ type: "set_active_tab", tab: "tts" })}
         >
           <span className="dash-nav-item-main">
             <MicIcon />
             <span>{t("sidebar.textToSpeech", undefined, locale)}</span>
           </span>
-          <span className="dash-legacy-pill">{t("sidebar.legacyBadge", undefined, locale)}</span>
         </button>
         <button
           type="button"
-          className="dash-nav-item"
+          className={activeTab === "clone_voices" ? "dash-nav-item dash-nav-item-active" : "dash-nav-item"}
+          aria-current={activeTab === "clone_voices" ? "page" : undefined}
           data-testid="nav-clone-voices"
-          onClick={onNavigateLegacy}
+          onClick={() => uiStore.dispatch({ type: "set_active_tab", tab: "clone_voices" })}
         >
           <span className="dash-nav-item-main">
             <WaveformIcon />
             <span>{t("sidebar.voiceClone", undefined, locale)}</span>
           </span>
-          <span className="dash-legacy-pill">{t("sidebar.legacyBadge", undefined, locale)}</span>
         </button>
       </nav>
 
@@ -249,15 +250,15 @@ export function Sidebar({ api, locale, onNavigateLegacy }: SidebarProps) {
         <p className="dash-nav-heading">{t("sidebar.otherTools", undefined, locale)}</p>
         <button
           type="button"
-          className="dash-nav-item"
+          className={activeTab === "footage_finder" ? "dash-nav-item dash-nav-item-active" : "dash-nav-item"}
+          aria-current={activeTab === "footage_finder" ? "page" : undefined}
           data-testid="nav-footage-finder"
-          onClick={onNavigateLegacy}
+          onClick={() => uiStore.dispatch({ type: "set_active_tab", tab: "footage_finder" })}
         >
           <span className="dash-nav-item-main">
             <SearchFilmIcon />
             <span>{t("sidebar.footageFinder", undefined, locale)}</span>
           </span>
-          <span className="dash-legacy-pill">{t("sidebar.legacyBadge", undefined, locale)}</span>
         </button>
       </nav>
 

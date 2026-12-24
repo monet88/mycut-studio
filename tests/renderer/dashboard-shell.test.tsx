@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, StrictMode } from "react";
+import { act, lazy, StrictMode, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CatCutBridge } from "../../src/shared/contracts/ipc/bridge";
@@ -186,6 +186,7 @@ describe("Dashboard shell (Phase 3.3)", () => {
     settingsAuthStore.dispatch({ type: "set_language", language: "en" });
     settingsAuthStore.dispatch({ type: "set_auth_status", status: "loading" });
     uiStore.dispatch({ type: "clear" });
+    uiStore.dispatch({ type: "set_active_tab", tab: "video_home" });
   });
 
   afterEach(() => {
@@ -503,19 +504,46 @@ describe("Dashboard shell (Phase 3.3)", () => {
     );
     expect(container.querySelector('[data-testid="projects-slot"]')).not.toBeNull();
 
-    for (const testId of [
-      "nav-tts",
-      "nav-clone-voices",
-      "nav-footage-finder",
-      "hero-tool-tts",
-      "hero-tool-footage",
-      "legacy-settings-button",
-    ]) {
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="nav-tts"]')!.click();
+    });
+    expect(uiStore.getState().activeTab).toBe("tts");
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="nav-clone-voices"]')!.click();
+    });
+    expect(uiStore.getState().activeTab).toBe("clone_voices");
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="nav-video-home"]')!.click();
+    });
+    expect(uiStore.getState().activeTab).toBe("video_home");
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="hero-tool-tts"]')!.click();
+    });
+    expect(uiStore.getState().activeTab).toBe("tts");
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="nav-video-home"]')!.click();
+    });
+    expect(onNavigateLegacy).not.toHaveBeenCalled();
+
+    for (const testId of ["nav-footage-finder", "hero-tool-footage"]) {
       await act(async () => {
         container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!.click();
       });
+      expect(uiStore.getState().activeTab).toBe("footage_finder");
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[data-testid="nav-video-home"]')!.click();
+      });
     }
-    expect(onNavigateLegacy).toHaveBeenCalledTimes(6);
+    expect(onNavigateLegacy).not.toHaveBeenCalled();
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="settings-button"]')!.click();
+    });
+    expect(onNavigateLegacy).not.toHaveBeenCalled();
+    expect(uiStore.getState().modals).toEqual([{ type: "settings" }]);
+    await act(async () => {
+      uiStore.dispatch({ type: "pop" });
+    });
 
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="sidebar-promo-banner"]')!.click();
@@ -1286,5 +1314,127 @@ describe("Dashboard shell (Phase 3.3)", () => {
     });
     expect(container.querySelector('[data-testid="feedback-modal-dialog"]')).toBeNull();
     expect(document.activeElement).toBe(feedbackBtn);
+  });
+
+  it("renders HeroSection and children only on video_home, wires nav-video-home/aria-current, and wraps renderTab in Suspense + ErrorBoundary", async () => {
+    const { bridge } = createMockBridge();
+    Object.defineProperty(window, "catcut", { value: bridge, configurable: true, writable: true });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    let resolveLazyTab!: (mod: { default: () => ReactElement }) => void;
+    const LazyTts = lazy(
+      () =>
+        new Promise<{ default: () => ReactElement }>((resolve) => {
+          resolveLazyTab = resolve;
+        }),
+    );
+
+    const api = createMockApi();
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <AppShell
+          api={api}
+          onNavigateLegacy={vi.fn()}
+          renderTab={(tab) => {
+            if (tab === "tts") return <LazyTts />;
+            if (tab === "clone_voices") {
+              throw new Error("tab-boom");
+            }
+            return <div data-testid="tab-footage">footage workspace</div>;
+          }}
+        >
+          <div data-testid="projects-slot">home projects</div>
+        </AppShell>,
+      );
+    });
+
+    const homeBtn = container.querySelector<HTMLButtonElement>('[data-testid="nav-video-home"]')!;
+    const ttsBtn = container.querySelector<HTMLButtonElement>('[data-testid="nav-tts"]')!;
+    const cloneBtn = container.querySelector<HTMLButtonElement>('[data-testid="nav-clone-voices"]')!;
+    const footageBtn = container.querySelector<HTMLButtonElement>('[data-testid="nav-footage-finder"]')!;
+    expect(homeBtn.getAttribute("aria-current")).toBe("page");
+    expect(homeBtn.className).toContain("dash-nav-item-active");
+    expect(ttsBtn.getAttribute("aria-current")).toBeNull();
+    expect(ttsBtn.querySelector(".dash-legacy-pill")).toBeNull();
+    expect(cloneBtn.querySelector(".dash-legacy-pill")).toBeNull();
+    expect(footageBtn.querySelector(".dash-legacy-pill")).toBeNull();
+    expect(container.querySelector('[data-testid="hero-create-project"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="projects-slot"]')).not.toBeNull();
+
+    // Switch to tts -> HeroSection + children hidden, Suspense fallback shown with localized loading text
+    await act(async () => {
+      uiStore.dispatch({ type: "set_active_tab", tab: "tts" });
+    });
+    expect(homeBtn.getAttribute("aria-current")).toBeNull();
+    expect(homeBtn.className).not.toContain("dash-nav-item-active");
+    expect(ttsBtn.getAttribute("aria-current")).toBe("page");
+    expect(ttsBtn.className).toContain("dash-nav-item-active");
+    expect(container.querySelector('[data-testid="hero-create-project"]')).toBeNull();
+    expect(container.querySelector('[data-testid="projects-slot"]')).toBeNull();
+    expect(container.querySelector('[data-testid="tab-loading-fallback"]')?.textContent).toContain("Loading...");
+
+    // Resolve lazy tab
+    await act(async () => {
+      resolveLazyTab({ default: () => <div data-testid="tab-tts-ready">tts ready</div> });
+    });
+    expect(container.querySelector('[data-testid="tab-tts-ready"]')?.textContent).toBe("tts ready");
+
+    // Switch to crashing tab -> inline ErrorBoundary catches without hiding Sidebar
+    await act(async () => {
+      uiStore.dispatch({ type: "set_active_tab", tab: "clone_voices" });
+    });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("tab-boom");
+    expect(container.querySelector('[data-testid="nav-video-home"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/?legacy=1"]')).not.toBeNull();
+
+    // Clicking nav-video-home returns cleanly and resets the per-tab ErrorBoundary
+    await act(async () => {
+      homeBtn.click();
+    });
+    expect(uiStore.getState().activeTab).toBe("video_home");
+    expect(homeBtn.getAttribute("aria-current")).toBe("page");
+    expect(container.querySelector('[data-testid="hero-create-project"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="projects-slot"]')).not.toBeNull();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("renders crashing renderModal inside .modal-backdrop with dismiss button that clears uiStore.modals", async () => {
+    const { bridge } = createMockBridge();
+    Object.defineProperty(window, "catcut", { value: bridge, configurable: true, writable: true });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <AppShell
+          api={createMockApi()}
+          onNavigateLegacy={vi.fn()}
+          renderModal={() => {
+            throw new Error("modal-boom");
+          }}
+        />,
+      );
+    });
+
+    await act(async () => {
+      uiStore.dispatch({ type: "push", modal: { type: "create_project" } });
+    });
+
+    const backdrop = container.querySelector<HTMLElement>(".modal-backdrop");
+    expect(backdrop).not.toBeNull();
+    const alert = backdrop!.querySelector<HTMLElement>('[role="alert"]');
+    expect(alert?.textContent).toContain("modal-boom");
+    expect(container.querySelector('[data-testid="nav-video-home"]')).not.toBeNull();
+
+    const closeBtn = alert!.querySelector<HTMLButtonElement>("button");
+    expect(closeBtn?.textContent).toBe("Close");
+    await act(async () => {
+      closeBtn!.click();
+    });
+
+    expect(uiStore.getState().modals).toEqual([]);
+    expect(container.querySelector(".modal-backdrop")).toBeNull();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 });

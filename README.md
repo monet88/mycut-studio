@@ -7,7 +7,7 @@ Workspace dựng lại CatCut 1.0.3 trên nền tảng buildable Windows x64 the
 - **Hệ điều hành:** Windows 10/11 x64.
 - **Node.js:** 24.x.
 - **pnpm:** `12.30.1` (dùng `corepack pnpm` nếu phiên bản `pnpm` global khác `12.30.1`).
-- **Quyền tải native assets private:** đăng nhập `gh auth login` hoặc đặt `GH_TOKEN` / `GITHUB_TOKEN` (quyền `contents: read`) để tải release private `native-assets-v1` từ `monet88/catcut`.
+- **Quyền tải native assets:** đăng nhập `gh auth login` hoặc đặt `GH_TOKEN` / `GITHUB_TOKEN` (quyền `contents: read`) để tải release `native-assets-v1` từ `monet88/mycut-studio`.
 
 ## Lệnh chuẩn Phase 0 (Canonical Commands)
 
