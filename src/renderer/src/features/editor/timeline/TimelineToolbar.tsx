@@ -26,6 +26,11 @@ export interface TimelineToolbarProps {
   onFitZoom: () => void;
   onOpenCropModal?: () => void;
   onOpenReverseModal?: () => void;
+  onCreateTimeline?: () => void;
+  toolMode?: "select" | "split";
+  onToggleToolMode?: () => void;
+  onAddOverlay?: () => void;
+  onOpenAutoCaptions?: () => void;
 }
 
 function ToolIcon({
@@ -63,7 +68,19 @@ export function TimelineToolbar({
   onFitZoom,
   onOpenCropModal,
   onOpenReverseModal,
+  onCreateTimeline,
+  toolMode = "select",
+  onToggleToolMode,
+  onAddOverlay,
+  onOpenAutoCaptions,
 }: TimelineToolbarProps) {
+  const addTrackLabel = tEditor("editor.timeline.tool.addTrack", undefined, locale);
+  const isSplitMode = toolMode === "split";
+  const toolModeLabel = tEditor(
+    isSplitMode ? "editor.timeline.tool.modeSplit" : "editor.timeline.tool.modeSelect",
+    undefined,
+    locale,
+  );
   const undoLabel = tEditor("editor.undo", undefined, locale);
   const redoLabel = tEditor("editor.redo", undefined, locale);
   const splitLabel = tEditor("editor.timeline.tool.split", undefined, locale);
@@ -78,6 +95,8 @@ export function TimelineToolbar({
   const mirrorLabel = tEditor("editor.timeline.tool.mirror", undefined, locale);
   const rotate90Label = tEditor("editor.timeline.tool.rotate90", undefined, locale);
   const extractAudioLabel = tEditor("editor.timeline.tool.extractAudio", undefined, locale);
+  const addOverlayLabel = tEditor("editor.timeline.tool.addOverlay", undefined, locale);
+  const autoCaptionsLabel = tEditor("editor.timeline.tool.autoCaptions", undefined, locale);
   const magneticLabel = tEditor("editor.timelineMagnetic", undefined, locale);
   const snappingLabel = tEditor("editor.timelineSnapping", undefined, locale);
   const linkageLabel = tEditor("editor.timelineLinkage", undefined, locale);
@@ -88,6 +107,47 @@ export function TimelineToolbar({
   return (
     <div className="tl-toolbar" data-testid="timeline-toolbar">
       <div className="tl-toolbar-group">
+        <button
+          type="button"
+          className="tl-tool-btn"
+          data-testid="timeline-tool-add-track"
+          title={addTrackLabel}
+          aria-label={addTrackLabel}
+          onClick={() => onCreateTimeline?.()}
+        >
+          <ToolIcon>
+            <path d="M12 5v14" />
+            <path d="M5 12h14" />
+          </ToolIcon>
+          <span className="sr-only">{addTrackLabel}</span>
+        </button>
+        <button
+          type="button"
+          className={`tl-tool-btn${isSplitMode ? " tl-tool-btn-active" : ""}`}
+          data-testid="timeline-tool-mode"
+          aria-pressed={isSplitMode}
+          title={toolModeLabel}
+          aria-label={toolModeLabel}
+          onClick={() => onToggleToolMode?.()}
+        >
+          <ToolIcon>
+            {isSplitMode ? (
+              <>
+                <circle cx="6" cy="6" r="2.5" />
+                <circle cx="6" cy="18" r="2.5" />
+                <path d="M20 4 8.12 15.88" />
+                <path d="M14.47 14.48 20 20" />
+                <path d="M8.12 8.12 12 12" />
+              </>
+            ) : (
+              <path d="M4 4l7.07 17 2.51-7.39L21 11.07z" />
+            )}
+          </ToolIcon>
+          <span className="sr-only">{toolModeLabel}</span>
+        </button>
+
+        <span className="tl-tool-sep" aria-hidden="true" />
+
         <button
           type="button"
           className="tl-tool-btn"
@@ -302,6 +362,37 @@ export function TimelineToolbar({
             <circle cx="18" cy="16" r="3" />
           </ToolIcon>
           <span className="sr-only">{extractAudioLabel}</span>
+        </button>
+        <button
+          type="button"
+          className="tl-tool-btn"
+          data-testid="timeline-tool-add-overlay"
+          title={addOverlayLabel}
+          aria-label={addOverlayLabel}
+          onClick={() => onAddOverlay?.()}
+        >
+          <ToolIcon>
+            <polygon points="12 2 2 7 12 12 22 7 12 2" />
+            <polyline points="2 17 12 22 22 17" />
+            <polyline points="2 12 12 17 22 12" />
+          </ToolIcon>
+          <span className="sr-only">{addOverlayLabel}</span>
+        </button>
+        <button
+          type="button"
+          className="tl-tool-btn"
+          data-testid="timeline-tool-auto-captions"
+          title={autoCaptionsLabel}
+          aria-label={autoCaptionsLabel}
+          onClick={() => onOpenAutoCaptions?.()}
+        >
+          <ToolIcon>
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <path d="M7 12h4" />
+            <path d="M13 12h4" />
+            <path d="M7 15h6" />
+          </ToolIcon>
+          <span className="sr-only">{autoCaptionsLabel}</span>
         </button>
       </div>
 

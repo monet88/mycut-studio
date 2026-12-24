@@ -142,6 +142,9 @@ export const editorEn = {
   "editor.timeline.tabs.settings": "Timeline settings",
 
   // Timeline Toolbar
+  "editor.timeline.tool.addTrack": "New timeline",
+  "editor.timeline.tool.modeSelect": "Select tool",
+  "editor.timeline.tool.modeSplit": "Split tool",
   "editor.timeline.tool.split": "Split",
   "editor.timeline.tool.splitAll": "Split all",
   "editor.timeline.tool.deleteLeft": "Delete left",
@@ -155,6 +158,8 @@ export const editorEn = {
   "editor.timeline.tool.mirror": "Mirror",
   "editor.timeline.tool.rotate90": "Rotate 90°",
   "editor.timeline.tool.extractAudio": "Extract audio",
+  "editor.timeline.tool.addOverlay": "Add overlay",
+  "editor.timeline.tool.autoCaptions": "Auto captions",
   "editor.timeline.tool.zoomOut": "Zoom out",
   "editor.timeline.tool.zoomIn": "Zoom in",
   "editor.timeline.tool.zoomFit": "Fit timeline",
@@ -542,6 +547,9 @@ export const editorVi: Record<EditorTranslationKey, string> = {
   "editor.timeline.tabs.settings": "Cài đặt timeline",
 
   // Timeline Toolbar
+  "editor.timeline.tool.addTrack": "Timeline mới",
+  "editor.timeline.tool.modeSelect": "Công cụ chọn",
+  "editor.timeline.tool.modeSplit": "Công cụ tách",
   "editor.timeline.tool.split": "Tách",
   "editor.timeline.tool.splitAll": "Tách tất cả",
   "editor.timeline.tool.deleteLeft": "Xóa bên trái",
@@ -555,6 +563,8 @@ export const editorVi: Record<EditorTranslationKey, string> = {
   "editor.timeline.tool.mirror": "Lật gương",
   "editor.timeline.tool.rotate90": "Xoay 90°",
   "editor.timeline.tool.extractAudio": "Tách âm thanh",
+  "editor.timeline.tool.addOverlay": "Thêm lớp phủ",
+  "editor.timeline.tool.autoCaptions": "Phụ đề tự động",
   "editor.timeline.tool.zoomOut": "Thu nhỏ",
   "editor.timeline.tool.zoomIn": "Phóng to",
   "editor.timeline.tool.zoomFit": "Vừa khung",

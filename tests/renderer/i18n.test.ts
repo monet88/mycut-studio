@@ -113,4 +113,9 @@ describe("Renderer i18n registry (vi/en)", () => {
       );
     }
   });
+
+  it("uses MyCut_Export for export file name placeholder in en and vi", () => {
+    expect(t("editorModals.export.namePlaceholder", undefined, "en")).toBe("MyCut_Export");
+    expect(t("editorModals.export.namePlaceholder", undefined, "vi")).toBe("MyCut_Export");
+  });
 });

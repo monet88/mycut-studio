@@ -1556,6 +1556,8 @@ export function EditorWorkspace({
               onOpenProjectSettings={() => setProjectSettingsOpen(true)}
               onOpenCropModal={handleOpenCropModal}
               onOpenReverseModal={() => void handleOpenReverseModal()}
+              onAddOverlay={() => handleAddTextOverlay()}
+              onOpenAutoCaptions={() => setActiveTab("captions")}
             />
           )}
         </section>

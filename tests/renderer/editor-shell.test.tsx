@@ -574,4 +574,21 @@ describe("Phase 5.7 EditorWorkspace & MediaBinPanel", () => {
       vi.useRealTimers();
     }
   });
+
+  it("wires timeline-tool-add-overlay and timeline-tool-auto-captions in EditorWorkspace", async () => {
+    const api = makeMockApi();
+    await act(async () => {
+      root.render(<EditorWorkspace api={api} locale="en" />);
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="timeline-tool-add-overlay"]')!.click();
+    });
+    expect(editorStore.getState().overlayClips.some((c) => c.type === "text")).toBe(true);
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="timeline-tool-auto-captions"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="auto-captions-panel"]')).not.toBeNull();
+  });
 });

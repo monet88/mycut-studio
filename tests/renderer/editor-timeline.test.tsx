@@ -649,4 +649,109 @@ describe("Phase 5.8 Multi-Track Timeline", () => {
     ).items[0]!.safeKey;
     expect(secondKey).not.toBe(firstKey);
   });
+
+  it("creates a second timeline and reveals timeline-tabbar from timeline-tool-add-track", async () => {
+    editorStore.loadProject(
+      makeProject({
+        timelines: [
+          {
+            id: "tl_only",
+            name: "Main",
+            pinned: false,
+            segments: [],
+            overlayClips: [],
+            duration: 0,
+          },
+        ],
+        activeTimelineId: "tl_only",
+        overlayClips: [],
+      }),
+    );
+    const api = makeMockApi();
+    await act(async () => {
+      root.render(<TimelinePanel api={api} locale="en" />);
+    });
+
+    expect(container.querySelector('[data-testid="timeline-tabbar"]')).toBeNull();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="timeline-tool-add-track"]')!.click();
+    });
+
+    expect(editorStore.getState().timelines).toHaveLength(2);
+    expect(container.querySelector('[data-testid="timeline-tabbar"]')).not.toBeNull();
+  });
+
+  it("toggles timeline-tool-mode between select and split and splits the clicked clip in split mode", async () => {
+    const api = makeMockApi();
+    await act(async () => {
+      root.render(<TimelinePanel api={api} locale="en" />);
+    });
+
+    const modeBtn = container.querySelector<HTMLButtonElement>('[data-testid="timeline-tool-mode"]')!;
+    expect(modeBtn.getAttribute("aria-pressed")).toBe("false");
+
+    const clipEl = container.querySelector<HTMLElement>('[data-testid="timeline-clip-clip_main_1"]')!;
+    vi.spyOn(clipEl, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 600,
+      bottom: 40,
+      width: 600,
+      height: 40,
+      toJSON: () => ({}),
+    });
+
+    // Normal select mode click does not split
+    await act(async () => {
+      clipEl.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 240, pointerId: 10 }));
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 240, pointerId: 10 }));
+    });
+    expect(editorStore.getState().overlayClips).toHaveLength(3);
+
+    // Toggle into split mode
+    await act(async () => {
+      modeBtn.click();
+    });
+    expect(modeBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Clicking inside clip_main_1 at 240px (4s at zoom=1) splits it into two clips
+    await act(async () => {
+      clipEl.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 240, pointerId: 11 }));
+    });
+    expect(editorStore.getState().playheadSec).toBe(4);
+    expect(editorStore.getState().overlayClips).toHaveLength(4);
+    expect(editorStore.getState().overlayClips.find((c) => c.id === "clip_main_1")?.duration).toBe(4);
+
+    // Toggle back to select mode
+    await act(async () => {
+      modeBtn.click();
+    });
+    expect(modeBtn.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("calls onAddOverlay and onOpenAutoCaptions from toolbar buttons", async () => {
+    const api = makeMockApi();
+    const onAddOverlay = vi.fn();
+    const onOpenAutoCaptions = vi.fn();
+    await act(async () => {
+      root.render(
+        <TimelinePanel
+          api={api}
+          locale="en"
+          onAddOverlay={onAddOverlay}
+          onOpenAutoCaptions={onOpenAutoCaptions}
+        />,
+      );
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="timeline-tool-add-overlay"]')!.click();
+      container.querySelector<HTMLButtonElement>('[data-testid="timeline-tool-auto-captions"]')!.click();
+    });
+
+    expect(onAddOverlay).toHaveBeenCalledTimes(1);
+    expect(onOpenAutoCaptions).toHaveBeenCalledTimes(1);
+  });
 });

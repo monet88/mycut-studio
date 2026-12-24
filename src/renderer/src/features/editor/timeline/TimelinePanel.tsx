@@ -13,6 +13,7 @@ import {
   compoundSelectedClips,
   copySelectedAttributes,
   copySelectedClips,
+  createTimeline,
   cutSelectedClips,
   deleteSelectedClips,
   extractAudioFromSelected,
@@ -52,6 +53,8 @@ export interface TimelinePanelProps {
   onOpenProjectSettings?: () => void;
   onOpenCropModal?: () => void;
   onOpenReverseModal?: () => void;
+  onAddOverlay?: () => void;
+  onOpenAutoCaptions?: () => void;
 }
 
 interface ClipItemViewProps {
@@ -250,6 +253,8 @@ export function TimelinePanel({
   onOpenProjectSettings,
   onOpenCropModal,
   onOpenReverseModal,
+  onAddOverlay,
+  onOpenAutoCaptions,
 }: TimelinePanelProps) {
   const state = editorStore.useStore();
   const project = state.project;
@@ -282,6 +287,7 @@ export function TimelinePanel({
   const zoomSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [toolMode, setToolMode] = useState<"select" | "split">("select");
 
   useEffect(() => {
     return () => {
@@ -367,6 +373,17 @@ export function TimelinePanel({
     const startX = e.clientX;
     const origStart = getClipStart(clip);
     const origDur = getClipDuration(clip);
+    if (toolMode === "split" && mode === "move") {
+      const rect = clipEl.getBoundingClientRect();
+      const clickedSec = origStart + Math.min(origDur, pxToTime(e.clientX - rect.left, zoom));
+      editorStore.setState((prev) => ({
+        ...prev,
+        selectedClipIds: [clipId],
+        playheadSec: clickedSec,
+      }));
+      splitClipsAtPlayhead(false);
+      return;
+    }
     const origOffset =
       typeof clip.mediaOffset === "number" && Number.isFinite(clip.mediaOffset)
         ? clip.mediaOffset
@@ -774,6 +791,15 @@ export function TimelinePanel({
         onFitZoom={handleFitZoom}
         onOpenCropModal={onOpenCropModal}
         onOpenReverseModal={onOpenReverseModal}
+        onCreateTimeline={() =>
+          createTimeline(
+            tEditor("editor.timeline.tabs.defaultName", { index: state.timelines.length + 1 }, locale),
+          )
+        }
+        toolMode={toolMode}
+        onToggleToolMode={() => setToolMode((m) => (m === "select" ? "split" : "select"))}
+        onAddOverlay={onAddOverlay}
+        onOpenAutoCaptions={onOpenAutoCaptions}
       />
 
       <div className="tl-body">
