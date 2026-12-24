@@ -271,6 +271,8 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}) {
     }
   };
 
+  let pendingSkipCoverCapture = false;
+
   const runSaveLoop = async (): Promise<void> => {
     if (inFlightSave) return inFlightSave;
     inFlightSave = (async () => {
@@ -287,6 +289,9 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}) {
         const saveProjectId = current.project.id;
         const targetRevision = current.revision;
         const patch = serializeProjectFromEditor(current);
+        if (pendingSkipCoverCapture) {
+          patch.skipCoverCapture = true;
+        }
         store.setState((prev) => ({ ...prev, saving: true, saveError: null }));
         try {
           await api.saveProject(saveProjectId, patch);
@@ -512,9 +517,190 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}) {
       return true;
     },
 
-    async flushAutosave(): Promise<void> {
+    async flushAutosave(flushOptions?: { skipCoverCapture?: boolean }): Promise<void> {
       clearDebounce();
-      await runSaveLoop();
+      if (flushOptions?.skipCoverCapture) {
+        pendingSkipCoverCapture = true;
+      }
+      try {
+        await runSaveLoop();
+      } finally {
+        pendingSkipCoverCapture = false;
+      }
+    },
+
+    replaceMediaAsset(
+      assetId: string,
+      replacement: {
+        url: string;
+        filePath?: string;
+        name?: string;
+        duration?: number;
+        width?: number;
+        height?: number;
+        proxyUrl?: string;
+        proxyStatus?: string;
+      },
+    ) {
+      applyMutation((curr) => {
+        if (!curr.project) return {};
+        const oldAsset = (curr.project.mediaAssets ?? []).find((a) => a.id === assetId);
+        const oldUrls = new Set(
+          [oldAsset?.url, oldAsset?.originalUrl, oldAsset?.localUrl].filter(
+            (u): u is string => typeof u === "string" && u.length > 0,
+          ),
+        );
+        const matchesItem = (item: { assetId?: string; url?: string; originalUrl?: string; localUrl?: string }) =>
+          item.assetId === assetId ||
+          (typeof item.url === "string" && item.url.length > 0 && oldUrls.has(item.url)) ||
+          (typeof item.originalUrl === "string" && item.originalUrl.length > 0 && oldUrls.has(item.originalUrl)) ||
+          (typeof item.localUrl === "string" && item.localUrl.length > 0 && oldUrls.has(item.localUrl));
+
+        const newDur =
+          typeof replacement.duration === "number" && Number.isFinite(replacement.duration) && replacement.duration > 0
+            ? replacement.duration
+            : null;
+
+        const clampDurationAndKeyframes = <
+          T extends {
+            mediaOffset?: number;
+            speed?: number;
+            duration?: number;
+            startTime?: number;
+            timelineStart?: number;
+            endTime?: number;
+            proxyUrl?: string | null;
+            proxyStatus?: string | null;
+            isMissing?: boolean;
+            mediaLost?: boolean;
+            keyframes?: Array<{ time?: number } & Record<string, unknown>>;
+          },
+        >(
+          item: T,
+        ): T => {
+          const updated: T = {
+            ...item,
+            url: replacement.url,
+            originalUrl: replacement.url,
+            localUrl: replacement.url,
+            proxyUrl: replacement.proxyUrl ?? undefined,
+            proxyStatus: replacement.proxyStatus ?? "none",
+            isMissing: false,
+            mediaLost: false,
+          };
+          if (newDur === null) return updated;
+          const speed =
+            typeof item.speed === "number" && Number.isFinite(item.speed) && item.speed > 0
+              ? item.speed
+              : 1;
+          const rawIn =
+            typeof item.mediaOffset === "number" && Number.isFinite(item.mediaOffset)
+              ? Math.max(0, item.mediaOffset)
+              : 0;
+          const clampedIn = Math.min(rawIn, Math.max(0, newDur - 0.1 * speed));
+          const maxSpan = Math.max(0.1, (newDur - clampedIn) / speed);
+          const rawDur =
+            typeof item.duration === "number" && Number.isFinite(item.duration) && item.duration > 0
+              ? item.duration
+              : maxSpan;
+          const clampedDur = Math.min(rawDur, maxSpan);
+          const start =
+            typeof item.timelineStart === "number" && Number.isFinite(item.timelineStart)
+              ? item.timelineStart
+              : typeof item.startTime === "number" && Number.isFinite(item.startTime)
+                ? item.startTime
+                : 0;
+          updated.mediaOffset = clampedIn;
+          updated.duration = clampedDur;
+          if (typeof item.endTime === "number") {
+            updated.endTime = start + clampedDur;
+          }
+          if (Array.isArray(item.keyframes)) {
+            updated.keyframes = item.keyframes.map((kf) =>
+              typeof kf.time === "number" && Number.isFinite(kf.time)
+                ? { ...kf, time: Math.min(Math.max(0, kf.time), clampedDur) }
+                : kf,
+            );
+          }
+          return updated;
+        };
+
+        const computeDuration = (segs: Segment[], clips: OverlayClip[]) => {
+          let end = 0;
+          for (const seg of segs) {
+            const sEnd = (seg.startTime ?? 0) + (seg.duration ?? 0);
+            if (sEnd > end) end = sEnd;
+          }
+          for (const clip of clips) {
+            const cStart = clip.timelineStart ?? clip.startTime ?? 0;
+            const cEnd = cStart + (clip.duration ?? 0);
+            if (cEnd > end) end = cEnd;
+          }
+          return end;
+        };
+
+        const nextMediaAssets = (curr.project.mediaAssets ?? []).map((asset) =>
+          asset.id === assetId
+            ? {
+                ...asset,
+                url: replacement.url,
+                originalUrl: replacement.url,
+                localUrl: replacement.url,
+                ...(replacement.filePath !== undefined ? { filePath: replacement.filePath } : {}),
+                ...(replacement.name !== undefined ? { name: replacement.name } : {}),
+                ...(newDur !== null ? { duration: newDur } : {}),
+                ...(replacement.width !== undefined ? { width: replacement.width } : {}),
+                ...(replacement.height !== undefined ? { height: replacement.height } : {}),
+                proxyUrl: replacement.proxyUrl ?? undefined,
+                proxyStatus: replacement.proxyStatus ?? "none",
+                isMissing: false,
+                mediaLost: false,
+              }
+            : asset,
+        );
+
+        const nextSegments = curr.segments.map((seg) =>
+          matchesItem(seg) ? clampDurationAndKeyframes(seg) : seg,
+        );
+        const nextOverlayClips = curr.overlayClips.map((clip) =>
+          matchesItem(clip) ? clampDurationAndKeyframes(clip) : clip,
+        );
+        const nextTimelines = curr.timelines.map((tl) => {
+          if (tl.id === curr.activeTimelineId) {
+            return {
+              ...tl,
+              segments: nextSegments,
+              overlayClips: nextOverlayClips,
+              duration: computeDuration(nextSegments, nextOverlayClips),
+            };
+          }
+          const tlSegs = (tl.segments ?? []).map((seg) =>
+            matchesItem(seg) ? clampDurationAndKeyframes(seg) : seg,
+          );
+          const tlClips = (tl.overlayClips ?? []).map((clip) =>
+            matchesItem(clip) ? clampDurationAndKeyframes(clip) : clip,
+          );
+          return {
+            ...tl,
+            segments: tlSegs,
+            overlayClips: tlClips,
+            duration: computeDuration(tlSegs, tlClips),
+          };
+        });
+
+        const maxEnd = computeDuration(nextSegments, nextOverlayClips);
+
+        return {
+          project: {
+            ...curr.project,
+            mediaAssets: nextMediaAssets,
+          },
+          timelines: nextTimelines,
+          segments: nextSegments,
+          overlayClips: nextOverlayClips,
+          duration: maxEnd,
+        };
+      });
     },
 
     async mergeAddToEditor<T>(

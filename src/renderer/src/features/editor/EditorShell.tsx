@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { ApiClient } from "../../api/client";
 import type { Locale } from "../../i18n";
 import { tEditor } from "../../i18n/namespaces/editor";
-import { navigateToLegacyEditor } from "../../platform/bridge";
+import { EditorWorkspace } from "./EditorWorkspace";
 import { editorStore } from "./editorStore";
 
 export interface EditorShellProps {
@@ -11,7 +11,7 @@ export interface EditorShellProps {
   locale: Locale;
 }
 
-export default function EditorShell({ projectId, locale }: EditorShellProps) {
+export default function EditorShell({ projectId, api, locale }: EditorShellProps) {
   const state = editorStore.useStore();
 
   useEffect(() => {
@@ -25,29 +25,21 @@ export default function EditorShell({ projectId, locale }: EditorShellProps) {
     };
   }, [projectId]);
 
-  return (
-    <main className="editor-shell" data-testid="editor-v2-shell">
-      <header className="editor-shell-header">
-        <h1>{state.project?.name || tEditor("editor.title", undefined, locale)}</h1>
-        <div className="editor-shell-actions">
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => navigateToLegacyEditor(projectId)}
-          >
-            {tEditor("editor.openLegacyEditor", undefined, locale)}
-          </button>
-        </div>
-      </header>
-      <section className="editor-shell-body">
-        {state.loading ? (
-          <p>{tEditor("editor.loadingProject", undefined, locale)}</p>
-        ) : state.loadError ? (
-          <p role="alert">{state.loadError}</p>
-        ) : (
-          <p>{tEditor("editor.shellPlaceholder", { projectId }, locale)}</p>
-        )}
-      </section>
-    </main>
-  );
+  if (state.loading) {
+    return (
+      <main className="editor-shell-state" data-testid="editor-v2-shell">
+        <p>{tEditor("editor.loadingProject", undefined, locale)}</p>
+      </main>
+    );
+  }
+
+  if (state.loadError || !state.project) {
+    return (
+      <main className="editor-shell-state" data-testid="editor-v2-shell">
+        <p role="alert">{state.loadError || tEditor("editor.loadError", undefined, locale)}</p>
+      </main>
+    );
+  }
+
+  return <EditorWorkspace api={api} locale={locale} />;
 }
