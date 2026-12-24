@@ -251,6 +251,10 @@ export function streamRequestToFile(
       if (err) {
         req.unpipe(limiter);
         limiter.unpipe(out);
+        // Absorb late ERR_STREAM_DESTROYED events emitted while an aborted Windows fs write finishes.
+        const swallow = () => {};
+        limiter.on("error", swallow);
+        out.on("error", swallow);
         if (!limiter.destroyed) limiter.destroy();
         if (!out.destroyed) out.destroy();
         const finalizeReject = () => {

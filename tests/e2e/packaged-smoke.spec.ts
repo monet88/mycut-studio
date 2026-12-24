@@ -261,6 +261,7 @@ test("Packaged MyCut.exe smoke: ASAR boot, preload, catalogs, auth, project crea
 
     const legacyExportsDir = path.join(legacyProjectDir, "exports");
     mkdirSync(legacyExportsDir, { recursive: true });
+    await mainWindow.getByTestId("player-overflow-menu-btn").click();
     await mainWindow.getByTestId("player-capture-still-btn").click();
     await expect(mainWindow.getByTestId("still-name-input")).toBeVisible();
     await mainWindow.getByTestId("still-folder-input").fill(legacyExportsDir);
