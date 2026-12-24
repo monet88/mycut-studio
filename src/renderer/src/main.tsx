@@ -1,5 +1,5 @@
 import "./csp-init";
-import { StrictMode } from "react";
+import { lazy, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles/tokens.css";
 import "./styles/base.css";
@@ -17,6 +17,8 @@ import { navigateToEditor } from "./platform/bridge";
 import { installAppSplashHelper } from "./splash";
 import { settingsAuthStore } from "./state/settings";
 import type { ModalDescriptor } from "./state/ui";
+
+const LazySettingsModal = lazy(() => import("./features/settings/SettingsModal"));
 
 installAppSplashHelper();
 
@@ -70,6 +72,16 @@ function DashboardApp() {
             api={apiClient}
             locale={locale}
             projectIds={modal.projectIds}
+            isTopmost={isTopmost}
+            onClose={close}
+          />
+        );
+      case "settings":
+        return (
+          <LazySettingsModal
+            api={apiClient}
+            locale={locale}
+            initialSection={modal.section}
             isTopmost={isTopmost}
             onClose={close}
           />

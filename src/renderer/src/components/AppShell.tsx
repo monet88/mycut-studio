@@ -138,7 +138,6 @@ export function AppShell({
       <Header
         api={api}
         locale={locale}
-        onNavigateLegacy={onNavigateLegacy}
         onVersionChange={setAppVersion}
       />
       <Sidebar api={api} locale={locale} onNavigateLegacy={onNavigateLegacy} />

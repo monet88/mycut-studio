@@ -510,13 +510,21 @@ describe("Dashboard shell (Phase 3.3)", () => {
       "nav-footage-finder",
       "hero-tool-tts",
       "hero-tool-footage",
-      "legacy-settings-button",
     ]) {
       await act(async () => {
         container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!.click();
       });
     }
-    expect(onNavigateLegacy).toHaveBeenCalledTimes(6);
+    expect(onNavigateLegacy).toHaveBeenCalledTimes(5);
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="settings-button"]')!.click();
+    });
+    expect(onNavigateLegacy).toHaveBeenCalledTimes(5);
+    expect(uiStore.getState().modals).toEqual([{ type: "settings" }]);
+    await act(async () => {
+      uiStore.dispatch({ type: "pop" });
+    });
 
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="sidebar-promo-banner"]')!.click();

@@ -18,8 +18,8 @@ describe("Renderer i18n registry (vi/en)", () => {
     delete window.__CATCUT_BOOT_PREFS__;
   });
 
-  it("includes all 13 namespaces (8 populated + 5 Phase 4 stubs) with exact en/vi key parity, non-empty strings, and matching placeholders", () => {
-    const stubNamespaces = new Set(["settings", "catalog", "editorModals", "voice", "footage"]);
+  it("includes all 13 namespaces (9 populated + 4 Phase 4 stubs) with exact en/vi key parity, non-empty strings, and matching placeholders", () => {
+    const stubNamespaces = new Set(["catalog", "editorModals", "voice", "footage"]);
     expect([...I18N_NAMESPACES].sort()).toEqual([
       "auth",
       "catalog",

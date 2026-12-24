@@ -111,11 +111,10 @@ function compareSemver(a: string, b: string): number | null {
 export interface HeaderProps {
   api: ApiClient;
   locale: Locale;
-  onNavigateLegacy: () => void;
   onVersionChange?: (version: string) => void;
 }
 
-export function Header({ api, locale, onNavigateLegacy, onVersionChange }: HeaderProps) {
+export function Header({ api, locale, onVersionChange }: HeaderProps) {
   const [appVersion, setAppVersion] = useState<string>("");
   const [isMaximized, setIsMaximized] = useState<boolean>(false);
   const [activePopover, setActivePopover] = useState<"notifications" | "community" | null>(null);
@@ -669,9 +668,12 @@ export function Header({ api, locale, onNavigateLegacy, onVersionChange }: Heade
           <button
             type="button"
             className="dash-chip-btn"
-            title={t("header.legacySettingsTitle", undefined, locale)}
-            data-testid="legacy-settings-button"
-            onClick={onNavigateLegacy}
+            title={t("header.settings", undefined, locale)}
+            data-testid="settings-button"
+            onClick={() => {
+              setActivePopover(null);
+              uiStore.dispatch({ type: "push", modal: { type: "settings" } });
+            }}
           >
             <SettingsIcon />
             <span>{t("header.settings", undefined, locale)}</span>
