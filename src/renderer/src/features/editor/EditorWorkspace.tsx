@@ -26,8 +26,10 @@ import { t, type Locale } from "../../i18n";
 import { tEditor, type EditorTranslationKey } from "../../i18n/namespaces/editor";
 import {
   getCatCutBridge,
+  isSafeLocalImageUrl,
   navigateToEditor,
 } from "../../platform/bridge";
+import { isSafeStickerThumbnailUrl } from "../catalogs/r2AssetCache";
 import type { CatalogItem } from "../catalogs/types";
 import { AutoCaptionsPanel } from "../editor-modals/AutoCaptionsPanel";
 import { CropModal, type CropApplyResult } from "../editor-modals/CropModal";
@@ -78,11 +80,13 @@ const LazyFiltersCatalogPanel = lazy(() =>
 
 async function renderStickerUrlToPngBlob(url: string, size = 256): Promise<Blob | null> {
   if (typeof document === "undefined" || typeof Image === "undefined") return null;
+  const trimmed = url.trim();
+  if (!isSafeStickerThumbnailUrl(trimmed) && !isSafeLocalImageUrl(trimmed)) return null;
   const img = await new Promise<HTMLImageElement | null>((resolve) => {
     const el = new Image();
     el.onload = () => resolve(el);
     el.onerror = () => resolve(null);
-    el.src = url;
+    el.src = trimmed;
   });
   if (!img) return null;
   const canvas = document.createElement("canvas");
@@ -554,18 +558,21 @@ export function EditorWorkspace({
                 builtMap[clip.id] = { path: checkRes.path, isVideo: Boolean(checkRes.isVideo) };
                 continue;
               }
-              if (typeof stickerSrc === "string" && stickerSrc.trim()) {
-                const pngBlob = await renderStickerUrlToPngBlob(stickerSrc.trim(), 256);
-                if (pngBlob) {
-                  const uploaded = await api.stickerUpload(checkRes.cacheKey, pngBlob, {
-                    animated: false,
-                    fps: req.fps || 30,
-                  });
-                  if (uploaded.path) {
-                    builtMap[clip.id] = {
-                      path: uploaded.path,
-                      isVideo: Boolean(uploaded.isVideo),
-                    };
+              if (typeof stickerSrc === "string") {
+                const trimmed = stickerSrc.trim();
+                if (trimmed && (isSafeStickerThumbnailUrl(trimmed) || isSafeLocalImageUrl(trimmed))) {
+                  const pngBlob = await renderStickerUrlToPngBlob(trimmed, 256);
+                  if (pngBlob) {
+                    const uploaded = await api.stickerUpload(checkRes.cacheKey, pngBlob, {
+                      animated: false,
+                      fps: req.fps || 30,
+                    });
+                    if (uploaded.path) {
+                      builtMap[clip.id] = {
+                        path: uploaded.path,
+                        isVideo: Boolean(uploaded.isVideo),
+                      };
+                    }
                   }
                 }
               }

@@ -392,6 +392,15 @@ export function EditorPlayer({
   };
 
   const cssFilter = primaryEval ? buildCssFilterString(primaryEval) : "none";
+  const primaryClip = videoSlots.primary;
+  const primaryVideoStyle =
+    primaryEval && primaryClip
+      ? {
+          filter: cssFilter,
+          transform: `translate(${primaryEval.positionX}%, ${primaryEval.positionY}%) scale(${(primaryClip.uniformScale !== false ? primaryEval.scale : primaryEval.scaleX) / 100}, ${(primaryClip.uniformScale !== false ? primaryEval.scale : primaryEval.scaleY) / 100}) rotate(${primaryEval.rotate}deg)`,
+          opacity: Math.max(0, Math.min(1, primaryEval.opacity / 100)),
+        }
+      : { filter: cssFilter };
   const headerTitle = previewAsset
     ? tEditor(
         "editor.player.previewing",
@@ -501,7 +510,7 @@ export function EditorPlayer({
             data-testid="player-video-slot-a"
             src={primarySrc ?? undefined}
             playsInline
-            style={{ filter: cssFilter }}
+            style={primaryVideoStyle}
           />
           <video
             ref={videoPlayerRefB}

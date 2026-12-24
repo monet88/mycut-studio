@@ -422,6 +422,35 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
     }
   };
 
+  const probeMediaMetadata = async (
+    filePath: string,
+    kind: { isAudio: boolean; isImage: boolean; isVideo: boolean },
+    hints?: { duration?: number; width?: number; height?: number },
+  ): Promise<{ duration: number; width: number; height: number; fps: number }> => {
+    let duration = hints?.duration && hints.duration > 0 ? hints.duration : 0;
+    let width = hints?.width && hints.width > 0 ? hints.width : 0;
+    let height = hints?.height && hints.height > 0 ? hints.height : 0;
+    let fps = 0;
+    if (!deps.mediaProbe) return { duration, width, height, fps };
+    if (kind.isAudio) {
+      if (duration <= 0) {
+        const probed = await deps.mediaProbe.probeDuration(filePath).catch(() => null);
+        if (probed && probed > 0) duration = probed;
+      }
+      return { duration, width, height, fps };
+    }
+    if (duration <= 0 || width <= 0 || height <= 0 || (kind.isVideo && fps <= 0)) {
+      const meta = await deps.mediaProbe.probeVideo(filePath).catch(() => null);
+      if (meta) {
+        if (!kind.isImage && duration <= 0 && meta.duration > 0) duration = meta.duration;
+        if (width <= 0 && meta.displayW > 0) width = meta.displayW;
+        if (height <= 0 && meta.displayH > 0) height = meta.displayH;
+        if (kind.isVideo && fps <= 0 && meta.fps > 0) fps = meta.fps;
+      }
+    }
+    return { duration, width, height, fps };
+  };
+
   const registerUploadedAsset = async (opts: {
     projectId: string;
     projectDir: string;
@@ -445,23 +474,16 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
     const preset = getProxyPreset(proxyRes);
     const proxyEnabled = opts.isProxyEnabled !== undefined ? opts.isProxyEnabled : settings.isProxyEnabled;
     const isLegacy = isVideo && isLegacyContainerFormat(opts.storedPath);
-    const probedVideo =
-      (isVideo || isImage) && deps.mediaProbe
-        ? await deps.mediaProbe.probeVideo(opts.storedPath).catch(() => null)
-        : null;
-    const probedAudioDuration =
-      isAudio && deps.mediaProbe
-        ? await deps.mediaProbe.probeDuration(opts.storedPath).catch(() => null)
-        : null;
-    const probedWidth = probedVideo && probedVideo.displayW > 0 ? probedVideo.displayW : 0;
-    const probedHeight = probedVideo && probedVideo.displayH > 0 ? probedVideo.displayH : 0;
-    const probedFps = isVideo && probedVideo && probedVideo.fps > 0 ? probedVideo.fps : 0;
-    const probedDuration = isVideo
-      ? (probedVideo && probedVideo.duration > 0 ? probedVideo.duration : 0)
-      : isAudio
-        ? (probedAudioDuration && probedAudioDuration > 0 ? probedAudioDuration : 0)
-        : 0;
-    const effectiveDuration = opts.duration && opts.duration > 0 ? opts.duration : probedDuration;
+    const {
+      duration: effectiveDuration,
+      width: probedWidth,
+      height: probedHeight,
+      fps: probedFps,
+    } = await probeMediaMetadata(
+      opts.storedPath,
+      { isAudio, isImage, isVideo },
+      { duration: opts.duration },
+    );
     const sourceHeight = isVideo ? probedHeight : 0;
     const shouldQueue = isVideo && (isLegacy || (proxyEnabled && (!sourceHeight || sourceHeight >= preset.height)));
     const proxyFileName = `${opts.storedName.replace(/\.[^/.]+$/, "")}_${preset.tag}.mp4`;
@@ -1721,26 +1743,15 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
       const isVideo = !isAudio && !isImage;
       const mediaType = isAudio ? "audio" : isImage ? "image" : "video";
 
-      let duration = Number(data.duration) || 0;
-      let width = Number(data.width) || 0;
-      let height = Number(data.height) || 0;
-      let fps = 0;
-      if (deps.mediaProbe) {
-        if (isAudio) {
-          if (duration <= 0) {
-            const probed = await deps.mediaProbe.probeDuration(canonicalFile).catch(() => null);
-            if (probed && probed > 0) duration = probed;
-          }
-        } else if (duration <= 0 || width <= 0 || height <= 0 || (isVideo && fps <= 0)) {
-          const meta = await deps.mediaProbe.probeVideo(canonicalFile).catch(() => null);
-          if (meta) {
-            if (!isImage && duration <= 0 && meta.duration > 0) duration = meta.duration;
-            if (width <= 0 && meta.displayW > 0) width = meta.displayW;
-            if (height <= 0 && meta.displayH > 0) height = meta.displayH;
-            if (isVideo && fps <= 0 && meta.fps > 0) fps = meta.fps;
-          }
-        }
-      }
+      const { duration, width, height, fps } = await probeMediaMetadata(
+        canonicalFile,
+        { isAudio, isImage, isVideo },
+        {
+          duration: Number(data.duration) || 0,
+          width: Number(data.width) || 0,
+          height: Number(data.height) || 0,
+        },
+      );
 
       const assetId =
         data.relinkAssetId || `proj_media_${now()}_${Math.random().toString(36).slice(2, 6)}`;

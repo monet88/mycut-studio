@@ -1346,4 +1346,56 @@ describe("ExportModalShell", () => {
     expect(audioBtn?.getAttribute("aria-expanded")).toBe("true");
     expect(leftPane?.querySelector('[data-testid="export-audio-preview-card"]')).not.toBeNull();
   });
+
+  it("rejects unsafe coverPreviewUrl values, allows safe local/raster data URLs, and defaults fileName to MyCut_Export", () => {
+    const unsafeUrls = [
+      "//evil.com/cover.png",
+      "/\\evil.com/cover.png",
+      "http://localhost.evil.com/cover.png",
+      "data:image/svg+xml;base64,PHN2Zy8+",
+    ];
+    for (const unsafeUrl of unsafeUrls) {
+      const el = mount(
+        <ExportModalShell
+          locale="en"
+          coverPreviewUrl={unsafeUrl}
+          durationSeconds={10}
+          onClose={vi.fn()}
+        />,
+      );
+      expect(el.querySelector('[data-testid="export-cover-preview"] img')).toBeNull();
+      expect(el.querySelector('[data-testid="export-cover-preview"] video')).toBeNull();
+      act(() => {
+        el.remove();
+      });
+    }
+
+    const localEl = mount(
+      <ExportModalShell
+        locale="en"
+        coverPreviewUrl="/projects/p1/cover.jpg"
+        durationSeconds={10}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(
+      localEl.querySelector('[data-testid="export-cover-preview"] img')?.getAttribute("src"),
+    ).toBe("/projects/p1/cover.jpg");
+    expect(
+      localEl.querySelector<HTMLInputElement>('[data-testid="export-name-input"]')?.value,
+    ).toBe("MyCut_Export");
+
+    const jpegDataUrl = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/";
+    const dataEl = mount(
+      <ExportModalShell
+        locale="en"
+        coverPreviewUrl={jpegDataUrl}
+        durationSeconds={10}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(
+      dataEl.querySelector('[data-testid="export-cover-preview"] img')?.getAttribute("src"),
+    ).toBe(jpegDataUrl);
+  });
 });

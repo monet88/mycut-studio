@@ -596,4 +596,164 @@ describe("Phase 5.9: EditorPlayer, WebGL2 Compositor, Interactive Stage & Functi
     const scaled = editorStore.getState().overlayClips.find((c) => c.id === "t_1");
     expect(scaled?.scale).toBeGreaterThan(150);
   });
+
+  it("skips unsafe external sticker URLs before assigning Image.src during video export", async () => {
+    const assignedSrcs: string[] = [];
+    vi.stubGlobal(
+      "Image",
+      class MockImage {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(value: string) {
+          assignedSrcs.push(value);
+          queueMicrotask(() => this.onload?.());
+        }
+      },
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      clearRect: vi.fn(),
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((cb) => {
+      cb(new Blob(["png"], { type: "image/png" }));
+    });
+
+    const stickerCacheCheck = vi.fn().mockResolvedValue({
+      hit: false,
+      cacheKey: "abcdef012345",
+      isVideo: false,
+    });
+    const stickerUpload = vi.fn().mockResolvedValue({
+      path: "C:\\cache\\stickers\\abcdef012345.png",
+      isVideo: false,
+    });
+    const api = makeMockApi({ stickerCacheCheck, stickerUpload });
+
+    editorStore.loadProject(
+      makeProject({
+        overlayClips: [
+          {
+            id: "stk_evil_https",
+            stickerId: "evil1",
+            type: "sticker",
+            url: "https://evil.example/x.png",
+            timelineStart: 0,
+            startTime: 0,
+            duration: 4,
+            endTime: 4,
+            trackIndex: 2,
+          },
+          {
+            id: "stk_evil_proto",
+            stickerId: "evil2",
+            type: "sticker",
+            url: "//evil.example/x.png",
+            timelineStart: 0,
+            startTime: 0,
+            duration: 4,
+            endTime: 4,
+            trackIndex: 2,
+          },
+          {
+            id: "stk_safe",
+            stickerId: "safe1",
+            type: "sticker",
+            url: "/public/stickers/emoji/cat.png",
+            timelineStart: 0,
+            startTime: 0,
+            duration: 4,
+            endTime: 4,
+            trackIndex: 2,
+          },
+        ],
+        timelines: [],
+      }),
+    );
+
+    await act(async () => {
+      root.render(<EditorWorkspace api={api} locale="en" />);
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="editor-export-btn"]')!.click();
+      await vi.dynamicImportSettled();
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-testid="export-start-btn"]')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(assignedSrcs).toEqual(["/public/stickers/emoji/cat.png"]);
+    expect(stickerUpload).toHaveBeenCalledTimes(1);
+    expect(api.startVideoExport).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies canonical 100-based transform and opacity to the active timeline video element, not previewAsset", () => {
+    editorStore.loadProject(
+      makeProject({
+        id: "proj_vid_xf",
+        name: "Video Transform",
+        timelines: [],
+        mediaAssets: [
+          {
+            id: "asset_v1",
+            type: "video",
+            url: "/projects/proj_vid_xf/videos/clip1.mp4",
+            name: "clip1.mp4",
+            duration: 10,
+          },
+        ],
+        overlayClips: [
+          {
+            id: "clip_v1",
+            type: "video",
+            assetId: "asset_v1",
+            url: "/projects/proj_vid_xf/videos/clip1.mp4",
+            timelineStart: 0,
+            duration: 10,
+            positionX: 12,
+            positionY: -8,
+            scale: 150,
+            scaleX: 200,
+            scaleY: 50,
+            uniformScale: true,
+            rotate: 15,
+            opacity: 80,
+          },
+        ],
+      }),
+    );
+
+    act(() => {
+      root.render(<EditorPlayer locale="en" previewAsset={null} />);
+    });
+    const slotA = container.querySelector<HTMLVideoElement>('[data-testid="player-video-slot-a"]')!;
+    expect(slotA.style.transform).toMatch(/^translate\(12%, -8%\) scale\(1\.5(?:,\s*1\.5)?\) rotate\(15deg\)$/);
+    expect(Number(slotA.style.opacity)).toBeCloseTo(0.8, 2);
+
+    act(() => {
+      editorStore.applyCommand((curr) => ({
+        overlayClips: curr.overlayClips.map((c) =>
+          c.id === "clip_v1" ? { ...c, uniformScale: false } : c,
+        ),
+      }));
+    });
+    expect(slotA.style.transform).toBe("translate(12%, -8%) scale(2, 0.5) rotate(15deg)");
+
+    act(() => {
+      root.render(
+        <EditorPlayer
+          locale="en"
+          previewAsset={{
+            id: "asset_v1",
+            type: "video",
+            url: "/projects/proj_vid_xf/videos/clip1.mp4",
+            name: "clip1.mp4",
+          }}
+        />,
+      );
+    });
+    expect(slotA.style.transform).toBe("");
+    expect(slotA.style.opacity).toBe("");
+  });
 });

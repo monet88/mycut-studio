@@ -589,4 +589,64 @@ describe("Phase 5.8 Multi-Track Timeline", () => {
       "Kéo tài nguyên vào đây để bắt đầu sáng tạo",
     );
   });
+
+  it("changes filmstrip safeKey when videoUrl changes while assetId stays the same", async () => {
+    const extractFilmstrip = vi.fn().mockImplementation(async (_pid, payload: { items: Array<{ safeKey?: string; timestamp: number }> }) => ({
+      success: true,
+      results: payload.items.map((it) => ({
+        safeKey: it.safeKey ?? "",
+        publicUrl: `/projects/proj_tl_1/cache/filmstrips/${it.safeKey}.jpg`,
+      })),
+    }));
+    const clip = {
+      id: "clip_replace",
+      assetId: "asset_same",
+      type: "video",
+      name: "clip.mp4",
+      url: "/projects/proj_tl_1/videos/original.mp4",
+      trackIndex: 1,
+      timelineStart: 0,
+      startTime: 0,
+      duration: 5,
+      endTime: 5,
+      mediaOffset: 0,
+      speed: 1,
+    };
+    editorStore.loadProject(
+      makeProject({
+        overlayClips: [clip],
+        timelines: [
+          { id: "tl_1", name: "Main", pinned: true, overlayClips: [clip], segments: [], duration: 5 },
+        ],
+      }),
+    );
+
+    const api = makeMockApi({ extractFilmstrip });
+    await act(async () => {
+      root.render(<TimelinePanel api={api} locale="en" />);
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    const firstKey = (
+      extractFilmstrip.mock.calls[0]![1] as { items: Array<{ safeKey?: string }> }
+    ).items[0]!.safeKey;
+
+    await act(async () => {
+      editorStore.applyCommand((curr) => ({
+        overlayClips: curr.overlayClips.map((c) =>
+          c.id === "clip_replace"
+            ? { ...c, url: "/projects/proj_tl_1/videos/replacement.mp4" }
+            : c,
+        ),
+      }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    expect(extractFilmstrip.mock.calls.length).toBeGreaterThanOrEqual(2);
+    const secondKey = (
+      extractFilmstrip.mock.calls[extractFilmstrip.mock.calls.length - 1]![1] as {
+        items: Array<{ safeKey?: string }>;
+      }
+    ).items[0]!.safeKey;
+    expect(secondKey).not.toBe(firstKey);
+  });
 });

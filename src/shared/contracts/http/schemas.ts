@@ -1335,3 +1335,17 @@ export const ExportCancelResponseSchema = z.looseObject({
   cancelled: z.boolean().optional(),
 });
 export type ExportCancelResponse = z.infer<typeof ExportCancelResponseSchema>;
+
+export const StickerCacheCheckResponseSchema = z.looseObject({
+  hit: z.boolean(),
+  cacheKey: z.string(),
+  path: z.string().optional(),
+  isVideo: z.boolean().optional(),
+});
+export type StickerCacheCheckResponse = z.infer<typeof StickerCacheCheckResponseSchema>;
+
+export const StickerUploadResponseSchema = z.looseObject({
+  path: z.string(),
+  isVideo: z.boolean().optional(),
+});
+export type StickerUploadResponse = z.infer<typeof StickerUploadResponseSchema>;

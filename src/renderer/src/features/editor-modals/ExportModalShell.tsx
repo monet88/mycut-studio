@@ -2,12 +2,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient, type ApiClient } from "../../api/client";
 import { ModalDialog } from "../../components/ModalDialog";
 import { t, type Locale, type TranslationKey } from "../../i18n";
-import { getCatCutBridge } from "../../platform/bridge";
+import { getCatCutBridge, isSafeLocalImageUrl } from "../../platform/bridge";
 import {
   clampProgress,
   clampVideoBitrateKbps,
   formatErrorText,
+  hasControlChars,
+  isSafeBlobUrl,
   pickExportFolder,
+  SAFE_DATA_IMAGE_RE,
   validateExportFilename,
   VIDEO_BITRATE_DEFAULT_KBPS,
   VIDEO_BITRATE_MAX_KBPS,
@@ -154,15 +157,24 @@ function estimateExportBytes(params: {
 }
 
 function isSafePreviewUrl(url: string | null | undefined): url is string {
-  if (!url) return false;
+  if (!url || typeof url !== "string" || hasControlChars(url)) return false;
   const trimmed = url.trim();
-  return (
-    trimmed.startsWith("data:image/") ||
-    trimmed.startsWith("blob:") ||
-    trimmed.startsWith("/") ||
-    trimmed.startsWith("http://127.0.0.1") ||
-    trimmed.startsWith("http://localhost")
-  );
+  if (!trimmed) return false;
+  if (isSafeLocalImageUrl(trimmed) || SAFE_DATA_IMAGE_RE.test(trimmed) || isSafeBlobUrl(trimmed)) {
+    return true;
+  }
+  if (/^http:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.username || parsed.password) return false;
+      const host = parsed.hostname.toLowerCase();
+      if (host !== "127.0.0.1" && host !== "localhost" && host !== "[::1]") return false;
+      return parsed.pathname !== "/api" && !parsed.pathname.startsWith("/api/");
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 const FILENAME_ERROR_KEYS: Record<FilenameValidationError, TranslationKey> = {
@@ -183,7 +195,7 @@ export function ExportModalShell({
   isTopmost = true,
   locale,
   defaultTab = "video",
-  defaultFileName = "CatCut_Export",
+  defaultFileName = "MyCut_Export",
   defaultExportDir = "",
   defaultResolution = "1080p",
   coverPreviewUrl = null,

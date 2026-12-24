@@ -80,6 +80,8 @@ import {
   ReverseProgressResponseSchema,
   SettingsResetResponseSchema,
   SettingsSaveResponseSchema,
+  StickerCacheCheckResponseSchema,
+  StickerUploadResponseSchema,
   SystemCacheInfoResponseSchema,
   SystemClearCacheResponseSchema,
   SystemPathsResponseSchema,
@@ -601,12 +603,7 @@ export function createApiClient(fetchImpl?: typeof globalThis.fetch) {
     ) =>
       request(
         "/api/export/sticker-cache-check",
-        z.looseObject({
-          hit: z.boolean(),
-          cacheKey: z.string(),
-          path: z.string().optional(),
-          isVideo: z.boolean().optional(),
-        }),
+        StickerCacheCheckResponseSchema,
         jsonPostInit(payload, signal),
       ),
     stickerUpload: (
@@ -616,10 +613,7 @@ export function createApiClient(fetchImpl?: typeof globalThis.fetch) {
     ) =>
       request(
         "/api/export/sticker-upload",
-        z.looseObject({
-          path: z.string(),
-          isVideo: z.boolean().optional(),
-        }),
+        StickerUploadResponseSchema,
         {
           method: "POST",
           headers: {

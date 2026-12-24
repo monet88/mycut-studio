@@ -9,9 +9,9 @@ const FORBIDDEN_FILENAME_CHARS_RE = /[<>:"/\\|?*]/;
 const WINDOWS_RESERVED_NAME_RE =
   /^(?:con|prn|aux|nul|(?:com|lpt)[1-9\u00b9\u00b2\u00b3])[ .]*(?:\.|$)/i;
 const WINDOWS_DRIVE_PREFIX_RE = /^[a-zA-Z]:(?:[\\/]|$)/;
-const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|webp);base64,[a-z0-9+/=]+$/i;
+export const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|webp);base64,[a-z0-9+/=]+$/i;
 
-function hasControlChars(value: string): boolean {
+export function hasControlChars(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
     if (code <= 0x1f || code === 0x7f) return true;
@@ -73,7 +73,7 @@ export function isSafeLocalFilePath(raw: string): boolean {
   return !rest.includes(":");
 }
 
-function isSafeBlobUrl(trimmed: string): boolean {
+export function isSafeBlobUrl(trimmed: string): boolean {
   if (!/^blob:/i.test(trimmed)) return false;
   if (typeof window === "undefined" || !window.location?.origin) return false;
   try {

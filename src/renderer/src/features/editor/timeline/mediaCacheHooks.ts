@@ -216,7 +216,7 @@ export function useFilmstripFrames(
     }
 
     const controller = new AbortController();
-    const sourceHash = hashString(assetId || videoUrl);
+    const sourceHash = hashString(`${assetId ?? ""}|${videoUrl}`);
     const items = Array.from({ length: count }, (_, idx) => {
       const sourceTime = Math.max(0, safeOffset + ((safeDuration * idx) / count) * safeSpeed);
       const quantizedMs = Math.round(sourceTime * 1000);
