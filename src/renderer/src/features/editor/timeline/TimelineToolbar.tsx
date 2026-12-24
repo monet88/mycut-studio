@@ -24,6 +24,8 @@ export interface TimelineToolbarProps {
   zoom: number;
   onZoomChange: (nextZoom: number) => void;
   onFitZoom: () => void;
+  onOpenCropModal?: () => void;
+  onOpenReverseModal?: () => void;
 }
 
 export function TimelineToolbar({
@@ -37,6 +39,8 @@ export function TimelineToolbar({
   zoom,
   onZoomChange,
   onFitZoom,
+  onOpenCropModal,
+  onOpenReverseModal,
 }: TimelineToolbarProps) {
   return (
     <div className="tl-toolbar" data-testid="timeline-toolbar">
@@ -124,7 +128,7 @@ export function TimelineToolbar({
           className="tl-tool-btn"
           data-testid="timeline-tool-crop"
           disabled={!hasSelection}
-          onClick={() => applyClipTransform("crop")}
+          onClick={() => (onOpenCropModal ? onOpenCropModal() : applyClipTransform("crop"))}
         >
           {tEditor("editor.timeline.tool.crop", undefined, locale)}
         </button>
@@ -133,7 +137,7 @@ export function TimelineToolbar({
           className="tl-tool-btn"
           data-testid="timeline-tool-reverse"
           disabled={!hasSelection}
-          onClick={() => applyClipTransform("reverse")}
+          onClick={() => (onOpenReverseModal ? onOpenReverseModal() : applyClipTransform("reverse"))}
         >
           {tEditor("editor.timeline.tool.reverse", undefined, locale)}
         </button>

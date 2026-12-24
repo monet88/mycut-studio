@@ -50,6 +50,8 @@ export interface TimelinePanelProps {
   locale: Locale;
   hasOpenModal?: boolean;
   onOpenProjectSettings?: () => void;
+  onOpenCropModal?: () => void;
+  onOpenReverseModal?: () => void;
 }
 
 interface ClipItemViewProps {
@@ -181,6 +183,8 @@ export function TimelinePanel({
   locale,
   hasOpenModal = false,
   onOpenProjectSettings,
+  onOpenCropModal,
+  onOpenReverseModal,
 }: TimelinePanelProps) {
   const state = editorStore.useStore();
   const project = state.project;
@@ -703,6 +707,8 @@ export function TimelinePanel({
         zoom={zoom}
         onZoomChange={handleZoomChange}
         onFitZoom={handleFitZoom}
+        onOpenCropModal={onOpenCropModal}
+        onOpenReverseModal={onOpenReverseModal}
       />
 
       <div className="tl-body">

@@ -779,9 +779,11 @@ export function ExportModalShell({
           </div>
         ) : null}
 
-        {successMessage ? (
+        {successMessage || exportedFilePath ? (
           <div className="notice-box notice-success" role="status" data-testid="export-success">
-            <span>{successMessage}</span>
+            <span>
+              {successMessage || t("editorModals.common.savedTo", { path: exportedFilePath! }, locale)}
+            </span>
             {exportedFilePath ? (
               <button
                 type="button"

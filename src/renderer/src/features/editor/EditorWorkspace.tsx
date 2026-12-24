@@ -16,8 +16,6 @@ import type { Locale } from "../../i18n";
 import { tEditor, type EditorTranslationKey } from "../../i18n/namespaces/editor";
 import {
   getCatCutBridge,
-  isSafeLocalImageUrl,
-  isSafeProjectThumbnailUrl,
   navigateToEditor,
 } from "../../platform/bridge";
 import { AudioCatalogPanel } from "../catalogs/AudioCatalogPanel";
@@ -28,7 +26,16 @@ import { TransitionsCatalogPanel } from "../catalogs/TransitionsCatalogPanel";
 import { VideoEffectsCatalogPanel } from "../catalogs/VideoEffectsCatalogPanel";
 import type { CatalogItem } from "../catalogs/types";
 import { AutoCaptionsPanel } from "../editor-modals/AutoCaptionsPanel";
+import { CropModal, type CropApplyResult } from "../editor-modals/CropModal";
+import {
+  ExportModalShell,
+  type ExportShellStartRequest,
+  type ExportWarningItem,
+} from "../editor-modals/ExportModalShell";
+import { ExportStillFrameModal } from "../editor-modals/ExportStillFrameModal";
+import { ReverseModal, type ReverseStatus } from "../editor-modals/ReverseModal";
 import type { SubtitleCue, SubtitleFormat } from "../editor-modals/subtitleParser";
+import { EditorPlayer } from "./player/EditorPlayer";
 import {
   ProjectSettingsModal,
   type UpdateProjectSettingsCommand,
@@ -119,9 +126,58 @@ export function EditorWorkspace({
   const [headerNotice, setHeaderNotice] = useState<string | null>(null);
   const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(null);
   const [importTrigger, setImportTrigger] = useState(0);
+  const [stillFrameState, setStillFrameState] = useState<{
+    dataUrl: string;
+    width: number;
+    height: number;
+    includeOverlays: boolean;
+    captureFn?: (includeOverlays: boolean) => string;
+  } | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportJob, setExportJob] = useState<{
+    jobId: string | null;
+    isExporting: boolean;
+    progress: number;
+    stage: string;
+    exportedFilePath: string | null;
+    warnings: ExportWarningItem[];
+  }>({
+    jobId: null,
+    isExporting: false,
+    progress: 0,
+    stage: "",
+    exportedFilePath: null,
+    warnings: [],
+  });
+  const [cropClipId, setCropClipId] = useState<string | null>(null);
+  const [reverseState, setReverseState] = useState<{
+    clipId: string;
+    jobId: string | null;
+    status: ReverseStatus;
+    errorMessage: string | null;
+    pendingReversedUrl?: string;
+    pendingReversedDuration?: number;
+  } | null>(null);
 
+  const exportPollTimerRef = useRef<number | null>(null);
+  const exportGenerationRef = useRef(0);
+  const reverseGenerationRef = useRef(0);
+  const mountedRef = useRef(true);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      exportGenerationRef.current += 1;
+      reverseGenerationRef.current += 1;
+      if (exportPollTimerRef.current !== null) {
+        window.clearTimeout(exportPollTimerRef.current);
+        exportPollTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -199,13 +255,342 @@ export function EditorWorkspace({
       onExportRequest();
       return;
     }
-    setHeaderNotice(tEditor("editor.exportReadyNotice", undefined, locale));
+    setExportJob({
+      jobId: null,
+      isExporting: false,
+      progress: 0,
+      stage: "",
+      exportedFilePath: null,
+      warnings: [],
+    });
+    setExportOpen(true);
   }, [locale, onExportRequest]);
+
+  const stopExportPolling = useCallback(() => {
+    exportGenerationRef.current += 1;
+    if (exportPollTimerRef.current !== null) {
+      window.clearTimeout(exportPollTimerRef.current);
+      exportPollTimerRef.current = null;
+    }
+  }, []);
+
+  const handleStartExport = useCallback(
+    async (req: ExportShellStartRequest) => {
+      const curr = editorStore.getState();
+      if (!curr.project) return;
+      stopExportPolling();
+      const gen = exportGenerationRef.current;
+
+      if (req.tab === "zip") {
+        setExportJob((prev) => ({ ...prev, isExporting: true, stage: "starting", progress: 0 }));
+        try {
+          const res = await api.exportTimelineZip({
+            projectId: curr.project.id,
+            projectName: req.fileName,
+            includeMedia: req.includeMedia,
+            options: req.dir ? { exportTo: req.dir } : undefined,
+          });
+          if (!mountedRef.current || exportGenerationRef.current !== gen) return;
+          setExportJob((prev) => ({
+            ...prev,
+            isExporting: false,
+            progress: 100,
+            stage: "completed",
+            exportedFilePath:
+              typeof res.zipPath === "string"
+                ? res.zipPath
+                : typeof res.zipName === "string"
+                  ? res.zipName
+                  : null,
+          }));
+        } catch (err) {
+          if (mountedRef.current && exportGenerationRef.current === gen) {
+            setExportJob((prev) => ({ ...prev, isExporting: false, stage: "error" }));
+          }
+          throw err;
+        }
+        return;
+      }
+
+      const activeTl = curr.timelines.find((t) => t.id === curr.activeTimelineId);
+      const jobId = `exp_${Date.now()}`;
+      setExportJob({
+        jobId,
+        isExporting: true,
+        progress: 0,
+        stage: "starting",
+        exportedFilePath: null,
+        warnings: [],
+      });
+
+      let res: Awaited<ReturnType<typeof api.startVideoExport>>;
+      try {
+        res = await api.startVideoExport({
+          projectId: curr.project.id,
+          jobId,
+          overlayClips: curr.overlayClips,
+          segments: curr.segments,
+          projectMediaAssets: curr.project.mediaAssets,
+          options: {
+            ...curr.exportOptions,
+            format: req.format,
+            ...(req.tab === "video"
+              ? { resolution: req.resolution, fps: req.fps, bitrateKbps: req.bitrateKbps }
+              : req.tab === "audio" && req.bitrateKbps
+                ? { bitrateKbps: req.bitrateKbps }
+                : {}),
+            ...(req.dir ? { exportTo: req.dir } : {}),
+            fileName: req.fileName,
+          },
+          mutedTracks: Array.isArray(activeTl?.mutedTracks) ? activeTl.mutedTracks : undefined,
+          hiddenTracks: Array.isArray(activeTl?.hiddenTracks) ? activeTl.hiddenTracks : undefined,
+        });
+      } catch (err) {
+        if (mountedRef.current && exportGenerationRef.current === gen) {
+          setExportJob((prev) => ({ ...prev, jobId: null, isExporting: false, stage: "error" }));
+        }
+        throw err;
+      }
+
+      if (!mountedRef.current || exportGenerationRef.current !== gen) return;
+
+      const rawDetails = res.details as Record<string, unknown> | undefined;
+      const rawWarnings = Array.isArray((res as Record<string, unknown>).warnings)
+        ? ((res as Record<string, unknown>).warnings as ExportWarningItem[])
+        : Array.isArray(rawDetails?.warnings)
+          ? (rawDetails.warnings as ExportWarningItem[])
+          : [];
+
+      const resolvedJobId =
+        typeof (res as Record<string, unknown>).jobId === "string"
+          ? String((res as Record<string, unknown>).jobId)
+          : typeof rawDetails?.jobId === "string"
+            ? String(rawDetails.jobId)
+            : jobId;
+
+      if (res.savedPath && res.status !== "started") {
+        setExportJob({
+          jobId: resolvedJobId,
+          isExporting: false,
+          progress: 100,
+          stage: "completed",
+          exportedFilePath: res.savedPath,
+          warnings: rawWarnings,
+        });
+        return;
+      }
+
+      setExportJob((prev) => ({
+        ...prev,
+        jobId: resolvedJobId,
+        warnings: rawWarnings,
+      }));
+
+      const scheduleNextPoll = () => {
+        if (!mountedRef.current || exportGenerationRef.current !== gen) return;
+        exportPollTimerRef.current = window.setTimeout(() => {
+          void api
+            .getExportProgress(resolvedJobId)
+            .then((prog) => {
+              if (!mountedRef.current || exportGenerationRef.current !== gen) return;
+              const st = (prog.stage || "").trim().toLowerCase();
+              if (prog.progress >= 100 || st === "completed" || st === "done") {
+                stopExportPolling();
+                const progRecord = prog as Record<string, unknown>;
+                const outPath =
+                  typeof progRecord.savedPath === "string"
+                    ? progRecord.savedPath
+                    : res.savedPath ?? null;
+                const progWarnings = Array.isArray(progRecord.warnings)
+                  ? (progRecord.warnings as ExportWarningItem[])
+                  : rawWarnings;
+                setExportJob({
+                  jobId: resolvedJobId,
+                  isExporting: false,
+                  progress: 100,
+                  stage: prog.stage || "completed",
+                  exportedFilePath: outPath,
+                  warnings: progWarnings,
+                });
+              } else if (st === "error" || st === "failed") {
+                stopExportPolling();
+                setExportJob((prev) => ({
+                  ...prev,
+                  isExporting: false,
+                  stage: prog.stage || "error",
+                }));
+              } else {
+                setExportJob((prev) => ({
+                  ...prev,
+                  progress: prog.progress,
+                  stage: prog.stage || prev.stage,
+                }));
+                scheduleNextPoll();
+              }
+            })
+            .catch(() => {
+              if (!mountedRef.current || exportGenerationRef.current !== gen) return;
+              stopExportPolling();
+              setExportJob((prev) => ({ ...prev, isExporting: false }));
+            });
+        }, 250);
+      };
+      scheduleNextPoll();
+    },
+    [api, stopExportPolling],
+  );
+
+  const handleCancelExport = useCallback(async () => {
+    stopExportPolling();
+    const curr = editorStore.getState();
+    await api.cancelExport({
+      ...(curr.project?.id ? { projectId: curr.project.id } : {}),
+      ...(exportJob.jobId ? { jobId: exportJob.jobId } : {}),
+    });
+    setExportJob((prev) => ({ ...prev, isExporting: false }));
+  }, [api, exportJob.jobId, stopExportPolling]);
+
+  const handleRunBenchmark = useCallback(async () => {
+    const res = await api.exportBenchmark10s({});
+    setExportJob((prev) => ({
+      ...prev,
+      exportedFilePath: typeof res.outputPath === "string" ? res.outputPath : null,
+      stage: typeof res.message === "string" ? res.message : "benchmark",
+    }));
+  }, [api]);
+
+  const handleOpenCropModal = useCallback(() => {
+    const curr = editorStore.getState();
+    const firstId = curr.selectedClipIds[0];
+    if (firstId) setCropClipId(firstId);
+  }, []);
+
+  const handleApplyCrop = useCallback(
+    (result: CropApplyResult) => {
+      if (!cropClipId) return;
+      editorStore.applyCommand((curr) => ({
+        overlayClips: curr.overlayClips.map((c) =>
+          c.id === cropClipId
+            ? {
+                ...c,
+                cropEnabled: true,
+                cropRect: { ...result.rect },
+                cropRotation: result.rotation,
+                cropX: result.rect.x,
+                cropY: result.rect.y,
+                cropWidth: result.rect.width,
+                cropHeight: result.rect.height,
+              }
+            : c,
+        ),
+      }));
+      setCropClipId(null);
+    },
+    [cropClipId],
+  );
+
+  const applyReversedClipResult = useCallback(
+    (clipId: string, reversedUrl?: string, reversedDuration?: number) => {
+      editorStore.applyCommand((curr) => {
+        const updateItem = <T extends { id?: string; url?: string; originalUrl?: string; duration?: number; mediaOffset?: number; timelineStart?: number; startTime?: number; endTime?: number; isReversed?: boolean; keyframes?: Array<{ time?: number } & Record<string, unknown>> }>(
+          c: T,
+        ): T => {
+          if (c.id !== clipId) return c;
+          const nextDur =
+            typeof reversedDuration === "number" && reversedDuration > 0
+              ? Math.min(c.duration ?? reversedDuration, reversedDuration)
+              : c.duration;
+          const curOffset = c.mediaOffset ?? 0;
+          const span = nextDur ?? 0;
+          const nextOffset =
+            typeof reversedDuration === "number" && reversedDuration > 0
+              ? Math.max(0, reversedDuration - (curOffset + span))
+              : curOffset;
+          const nextKeyframes = Array.isArray(c.keyframes)
+            ? c.keyframes
+                .map((kf) => ({
+                  ...kf,
+                  time:
+                    typeof nextDur === "number" && typeof kf.time === "number"
+                      ? Math.max(0, Math.min(nextDur, nextDur - kf.time))
+                      : kf.time,
+                }))
+                .sort((a, b) => Number(a.time ?? 0) - Number(b.time ?? 0))
+            : c.keyframes;
+          const preservedOriginal = c.originalUrl || c.url;
+          return {
+            ...c,
+            isReversed: !c.isReversed,
+            ...(preservedOriginal ? { originalUrl: preservedOriginal } : {}),
+            ...(reversedUrl ? { url: reversedUrl, reversedUrl } : {}),
+            ...(typeof nextDur === "number"
+              ? { duration: nextDur, endTime: (c.timelineStart ?? c.startTime ?? 0) + nextDur }
+              : {}),
+            mediaOffset: nextOffset,
+            keyframes: nextKeyframes,
+          };
+        };
+        return {
+          overlayClips: curr.overlayClips.map(updateItem),
+          segments: curr.segments.map(updateItem),
+        };
+      });
+    },
+    [],
+  );
+
+  const handleOpenReverseModal = useCallback(async () => {
+    const curr = editorStore.getState();
+    const firstId = curr.selectedClipIds[0];
+    const clip = curr.overlayClips.find((c) => c.id === firstId);
+    if (!clip || !clip.id) return;
+    const videoUrl = clip.url || clip.originalUrl || clip.localUrl;
+    if (!videoUrl) return;
+    const reqId = ++reverseGenerationRef.current;
+    const jobId = `rev_${Date.now()}`;
+    setReverseState({ clipId: clip.id, jobId, status: "running", errorMessage: null });
+    try {
+      const res = await api.startVideoReverse({
+        videoUrl,
+        jobId,
+        ...(curr.project?.id ? { projectId: curr.project.id } : {}),
+        clipStart: clip.mediaOffset ?? 0,
+        clipDuration: clip.duration,
+      });
+      if (!mountedRef.current || reverseGenerationRef.current !== reqId) return;
+      const resRec = res as Record<string, unknown>;
+      const revDur = typeof resRec.duration === "number" ? resRec.duration : undefined;
+      if (res.reversedUrl && !res.jobId) {
+        applyReversedClipResult(clip.id, res.reversedUrl, revDur);
+        setReverseState({ clipId: clip.id, jobId, status: "completed", errorMessage: null });
+        return;
+      }
+      setReverseState({
+        clipId: clip.id,
+        jobId: res.jobId ?? jobId,
+        status: "running",
+        errorMessage: null,
+        pendingReversedUrl: res.reversedUrl,
+        pendingReversedDuration: revDur,
+      });
+    } catch (err) {
+      if (!mountedRef.current || reverseGenerationRef.current !== reqId) return;
+      setReverseState({
+        clipId: clip.id,
+        jobId: null,
+        status: "error",
+        errorMessage:
+          err instanceof Error && err.message
+            ? err.message
+            : tEditor("editor.player.reverseFailed", undefined, locale),
+      });
+    }
+  }, [api, applyReversedClipResult, locale]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.altKey || event.isComposing) return;
-      if (shortcutsOpen || projectSettingsOpen || appSettingsOpen) return;
+      if (shortcutsOpen || projectSettingsOpen || appSettingsOpen || exportOpen || Boolean(stillFrameState) || Boolean(cropClipId) || Boolean(reverseState)) return;
       const target = event.target as HTMLElement | null;
       const isInput =
         target?.tagName === "INPUT" ||
@@ -240,7 +625,7 @@ export function EditorWorkspace({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [appSettingsOpen, handleBackHome, handleExportClick, handleNewProject, projectSettingsOpen, shortcutsOpen]);
+  }, [appSettingsOpen, cropClipId, exportOpen, handleBackHome, handleExportClick, handleNewProject, projectSettingsOpen, reverseState, shortcutsOpen, stillFrameState]);
 
   if (!project) return null;
 
@@ -472,11 +857,17 @@ export function EditorWorkspace({
           ? tEditor("editor.autosaveUnsaved", undefined, locale)
           : tEditor("editor.autosaveSaved", undefined, locale);
 
-  const previewUrl = previewAsset
-    ? [previewAsset.canonicalPoster, previewAsset.thumbnailUrl, previewAsset.url].find(
-        (u) => isSafeProjectThumbnailUrl(u) || isSafeLocalImageUrl(u),
-      ) ?? null
+  const cropTargetClip = cropClipId
+    ? state.overlayClips.find((c) => c.id === cropClipId) ?? null
     : null;
+
+  const projectCaptionCues: SubtitleCue[] = state.overlayClips
+    .filter((c) => c.type === "text" && c.isCaption && c.textContent)
+    .map((c, idx) => {
+      const startMs = Math.round((c.timelineStart ?? c.startTime ?? 0) * 1000);
+      const endMs = Math.round(((c.timelineStart ?? c.startTime ?? 0) + (c.duration ?? 1)) * 1000);
+      return { index: idx + 1, startMs, endMs, text: c.textContent ?? "" };
+    });
 
   return (
     <main className="editor-shell" data-testid="editor-v2-shell">
@@ -790,26 +1181,20 @@ export function EditorWorkspace({
           {renderPlayer ? (
             renderPlayer({ previewAsset })
           ) : (
-            <>
-              <h2 className="editor-slot-heading">{tEditor("editor.player.title", undefined, locale)}</h2>
-              {previewUrl ? (
-                <img src={previewUrl} alt="" className="editor-player-preview-img" />
-              ) : null}
-              <p className="editor-slot-muted" data-testid="editor-player-status">
-                {previewAsset
-                  ? tEditor(
-                      "editor.player.previewing",
-                      {
-                        name:
-                          typeof (previewAsset as Record<string, unknown>).name === "string"
-                            ? String((previewAsset as Record<string, unknown>).name)
-                            : previewAsset.id,
-                      },
-                      locale,
-                    )
-                  : tEditor("editor.player.empty", undefined, locale)}
-              </p>
-            </>
+            <EditorPlayer
+              locale={locale}
+              previewAsset={previewAsset}
+              onClearPreviewAsset={() => setPreviewAsset(null)}
+              onOpenStillFrame={(dataUrl, dims, captureFn) =>
+                setStillFrameState({
+                  dataUrl,
+                  width: dims.width,
+                  height: dims.height,
+                  includeOverlays: true,
+                  captureFn,
+                })
+              }
+            />
           )}
         </section>
 
@@ -832,8 +1217,18 @@ export function EditorWorkspace({
           <TimelinePanel
             api={api}
             locale={locale}
-            hasOpenModal={shortcutsOpen || projectSettingsOpen || appSettingsOpen}
+            hasOpenModal={
+              shortcutsOpen ||
+              projectSettingsOpen ||
+              appSettingsOpen ||
+              exportOpen ||
+              Boolean(stillFrameState) ||
+              Boolean(cropClipId) ||
+              Boolean(reverseState)
+            }
             onOpenProjectSettings={() => setProjectSettingsOpen(true)}
+            onOpenCropModal={handleOpenCropModal}
+            onOpenReverseModal={() => void handleOpenReverseModal()}
           />
         )}
       </section>
@@ -865,6 +1260,96 @@ export function EditorWorkspace({
             onClose={() => setAppSettingsOpen(false)}
           />
         </Suspense>
+      ) : null}
+
+      {stillFrameState ? (
+        <ExportStillFrameModal
+          isOpen
+          locale={locale}
+          projectId={project.id}
+          defaultFileName={`${project.name}_still`}
+          previewDataUrl={stillFrameState.dataUrl}
+          includeOverlays={stillFrameState.includeOverlays}
+          projectWidth={stillFrameState.width}
+          projectHeight={stillFrameState.height}
+          api={api}
+          onIncludeOverlaysChange={(include) => {
+            setStillFrameState((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    includeOverlays: include,
+                    dataUrl: prev.captureFn ? prev.captureFn(include) : prev.dataUrl,
+                  }
+                : null,
+            );
+          }}
+          onBeforeExport={() => editorStore.flushAutosave({ skipCoverCapture: true })}
+          onClose={() => setStillFrameState(null)}
+        />
+      ) : null}
+
+      {exportOpen ? (
+        <ExportModalShell
+          isOpen
+          locale={locale}
+          projectId={project.id}
+          defaultFileName={project.name}
+          hasMasks={state.overlayClips.some((c) => Boolean(c.maskEnabled))}
+          warnings={exportJob.warnings}
+          exportedFilePath={exportJob.exportedFilePath}
+          captions={projectCaptionCues}
+          isExporting={exportJob.isExporting}
+          progress={exportJob.progress}
+          stage={exportJob.stage}
+          api={api}
+          onBeforeExport={() => editorStore.flushAutosave({ skipCoverCapture: true })}
+          onStartExport={handleStartExport}
+          onCancelExport={handleCancelExport}
+          onRunBenchmark={handleRunBenchmark}
+          onClose={() => {
+            stopExportPolling();
+            setExportOpen(false);
+          }}
+        />
+      ) : null}
+
+      {cropTargetClip ? (
+        <CropModal
+          isOpen
+          locale={locale}
+          initialRect={cropTargetClip.cropRect ?? undefined}
+          initialRotation={cropTargetClip.cropRotation ?? 0}
+          previewUrl={cropTargetClip.url || cropTargetClip.localUrl || cropTargetClip.originalUrl || null}
+          onApply={handleApplyCrop}
+          onCancel={() => setCropClipId(null)}
+        />
+      ) : null}
+
+      {reverseState ? (
+        <ReverseModal
+          isOpen
+          locale={locale}
+          jobId={reverseState.jobId}
+          status={reverseState.status}
+          errorMessage={reverseState.errorMessage}
+          api={api}
+          onCancel={async () => {
+            reverseGenerationRef.current += 1;
+            const jid = reverseState.jobId;
+            setReverseState(null);
+            await api.cancelVideoReverse(jid ?? undefined);
+          }}
+          onComplete={() => {
+            applyReversedClipResult(
+              reverseState.clipId,
+              reverseState.pendingReversedUrl,
+              reverseState.pendingReversedDuration,
+            );
+            setReverseState((prev) => (prev ? { ...prev, status: "completed" } : null));
+          }}
+          onClose={() => setReverseState(null)}
+        />
       ) : null}
     </main>
   );

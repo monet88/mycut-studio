@@ -185,6 +185,25 @@ export const editorEn = {
   "editor.timeline.ctx.uncompound": "Uncompound clip",
   "editor.timeline.ctx.revealFile": "Reveal in folder",
   "editor.timeline.ctx.delete": "Delete",
+
+  // Player & Stage
+  "editor.player.stepBack": "Previous frame",
+  "editor.player.stepForward": "Next frame",
+  "editor.player.aspectRatio": "Aspect ratio",
+  "editor.player.zoom": "Preview zoom",
+  "editor.player.zoomReset": "Reset view",
+  "editor.player.fullscreen": "Fullscreen (Ctrl+Shift+F)",
+  "editor.player.captureFrame": "Capture still frame",
+  "editor.player.modeTimeline": "Timeline mode",
+  "editor.player.modeMedia": "Media preview",
+  "editor.player.backToTimeline": "Back to timeline",
+  "editor.player.rotateHandle": "Rotate clip",
+  "editor.player.scaleHandle": "Scale clip",
+  "editor.player.maskHandle": "Adjust mask",
+  "editor.player.inlineTextLabel": "Edit text overlay",
+  "editor.player.webglFallbackNotice": "2D Canvas fallback active",
+  "editor.player.reverseFailed": "Failed to reverse clip.",
+  "editor.player.exportFailed": "Export failed.",
 } as const;
 
 export type EditorTranslationKey = keyof typeof editorEn;
@@ -373,6 +392,25 @@ export const editorVi: Record<EditorTranslationKey, string> = {
   "editor.timeline.ctx.uncompound": "Tách nhóm clip",
   "editor.timeline.ctx.revealFile": "Mở thư mục chứa",
   "editor.timeline.ctx.delete": "Xóa",
+
+  // Player & Stage
+  "editor.player.stepBack": "Khung hình trước",
+  "editor.player.stepForward": "Khung hình sau",
+  "editor.player.aspectRatio": "Tỷ lệ khung hình",
+  "editor.player.zoom": "Thu phóng xem trước",
+  "editor.player.zoomReset": "Đặt lại góc nhìn",
+  "editor.player.fullscreen": "Toàn màn hình (Ctrl+Shift+F)",
+  "editor.player.captureFrame": "Chụp ảnh tĩnh",
+  "editor.player.modeTimeline": "Chế độ timeline",
+  "editor.player.modeMedia": "Xem trước media",
+  "editor.player.backToTimeline": "Quay lại timeline",
+  "editor.player.rotateHandle": "Xoay clip",
+  "editor.player.scaleHandle": "Thu phóng clip",
+  "editor.player.maskHandle": "Chỉnh mặt nạ",
+  "editor.player.inlineTextLabel": "Sửa chữ trên khung hình",
+  "editor.player.webglFallbackNotice": "Đang dùng chế độ dự phòng 2D Canvas",
+  "editor.player.reverseFailed": "Đảo ngược clip thất bại.",
+  "editor.player.exportFailed": "Xuất video thất bại.",
 };
 
 const EDITOR_CATALOGS: Record<Locale, Record<EditorTranslationKey, string>> = {
