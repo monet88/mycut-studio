@@ -35,6 +35,8 @@ export function TimelineTabBar({
     renameTimeline(timelineId, draftName);
   };
 
+  if (timelines.length <= 1) return null;
+
   return (
     <div
       className="tl-tabbar"

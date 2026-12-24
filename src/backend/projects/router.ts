@@ -1185,7 +1185,7 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
         return;
       }
       const waveformPublicUrl = `/projects/${encodeURIComponent(projectId)}/cache/waveforms/${encodeURIComponent(`${safeKey}.json`)}`;
-      if (fsImpl.existsSync(targetPath) && fsImpl.statSync(targetPath).size > 100) {
+      if (fsImpl.existsSync(targetPath) && fsImpl.statSync(targetPath).size > 20) {
         res.json({ success: true, key: safeKey, url: waveformPublicUrl });
         return;
       }
@@ -1235,17 +1235,19 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
       };
       res.once("close", onClose);
       try {
-        await new Promise<void>((resolve, reject) => {
+        const isSilent = await new Promise<boolean>((resolve, reject) => {
           if (aborted) {
             reject(new Error("Client aborted waveform extraction"));
             return;
           }
+          const stderrChunks: Buffer[] = [];
           child = spawnFn(
             ffmpegBin,
             ["-hide_banner", "-loglevel", "error", "-y", "-threads", "1", "-i", inputPath, "-vn", "-ac", "1", "-filter:a", "aresample=1000", "-f", "s16le", tmpRaw],
             { windowsHide: true, env: deps.runtime?.getSpawnEnv() ?? process.env },
           );
           activeChildren.add(child);
+          child.stderr?.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
           const timer = setTimeout(() => {
             try {
               child?.kill("SIGTERM");
@@ -1258,8 +1260,16 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
           child.once("close", (code) => {
             clearTimeout(timer);
             if (child) activeChildren.delete(child);
-            if (code === 0 && fsImpl.existsSync(tmpRaw)) resolve();
-            else reject(new Error("FFmpeg audio extraction failed"));
+            if (code === 0 && fsImpl.existsSync(tmpRaw)) {
+              resolve(false);
+              return;
+            }
+            const stderrText = Buffer.concat(stderrChunks).toString("utf8");
+            if (/does not contain any stream|matches no streams|no audio/i.test(stderrText)) {
+              resolve(true);
+              return;
+            }
+            reject(new Error("FFmpeg audio extraction failed"));
           });
           child.once("error", (err) => {
             clearTimeout(timer);
@@ -1267,6 +1277,21 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
             reject(err);
           });
         });
+        if (isSilent) {
+          fsImpl.writeFileSync(
+            targetPath,
+            JSON.stringify({ key: safeKey, peaks: [], duration: 0, isReal: true, hasAudio: false }),
+            "utf8",
+          );
+          res.json({
+            success: true,
+            key: safeKey,
+            peaks: [],
+            duration: 0,
+            url: waveformPublicUrl,
+          });
+          return;
+        }
         const raw = fsImpl.readFileSync(tmpRaw);
         const samples = Math.floor(raw.length / 2);
         const duration = samples / 1_000;

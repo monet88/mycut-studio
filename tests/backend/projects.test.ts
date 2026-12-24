@@ -1611,4 +1611,54 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
       h.store.dispose();
     }
   });
+
+  it("returns HTTP 200 with empty peaks for silent/video-only MP4s on generate-waveform", async () => {
+    const h = makeHarness();
+    const proj = h.store.createProject("SilentWaveformProj");
+    const clip = path.join(proj.projectDir!, "videos", "silent.mp4");
+    writeFileSync(clip, "mp4");
+    const handle = createProjectsRouter({
+      paths: h.paths,
+      settings: h.settings,
+      projectStore: h.store,
+      directLinks: h.directLinks,
+      runtime: { getFFmpegBin: () => "ffmpeg", getFFprobeBin: () => "ffprobe", getSpawnEnv: () => ({}) },
+      spawn: (() => {
+        const proc = Object.assign(new EventEmitter(), {
+          stdout: new EventEmitter(),
+          stderr: new EventEmitter(),
+          kill: () => true,
+        });
+        setImmediate(() => {
+          proc.stderr.emit("data", Buffer.from("Output file #0 does not contain any stream\n"));
+          proc.emit("close", 1);
+        });
+        return proc as never;
+      }) as never,
+    });
+    const srv = http.createServer(express().use(handle.router));
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      const wfRes = await fetch(`http://127.0.0.1:${port}/api/projects/${proj.id}/cache/generate-waveform`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mediaUrl: `/projects/${proj.id}/videos/silent.mp4` }),
+      });
+      expect(wfRes.status).toBe(200);
+      const body = (await wfRes.json()) as { success: boolean; peaks?: number[]; duration?: number; url: string };
+      expect(body.success).toBe(true);
+      expect(body.peaks).toEqual([]);
+      expect(body.duration).toBe(0);
+      const wfDir = path.join(proj.projectDir!, "cache", "waveforms");
+      expect(readdirSync(wfDir).filter((n) => n.endsWith(".raw"))).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => {
+        srv.closeAllConnections?.();
+        srv.close(() => resolve());
+      });
+      handle.dispose();
+      h.store.dispose();
+    }
+  });
 });

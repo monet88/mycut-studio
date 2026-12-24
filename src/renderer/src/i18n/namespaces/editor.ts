@@ -118,6 +118,7 @@ export const editorEn = {
   "editor.player.previewing": "Previewing: {name}",
   "editor.timeline.title": "Timeline",
   "editor.timeline.empty": "Drag or add media to build your timeline.",
+  "editor.timeline.emptyDropzone": "Drag material here and start to create",
   "editor.timeline.clipCount": "{count} clips on timeline",
 
   // Multi-Timeline Tab Bar
@@ -475,6 +476,7 @@ export const editorVi: Record<EditorTranslationKey, string> = {
   "editor.player.previewing": "Đang xem trước: {name}",
   "editor.timeline.title": "Timeline",
   "editor.timeline.empty": "Kéo hoặc thêm phương tiện để tạo timeline.",
+  "editor.timeline.emptyDropzone": "Kéo tài nguyên vào đây để bắt đầu sáng tạo",
   "editor.timeline.clipCount": "{count} clip trên timeline",
 
   // Multi-Timeline Tab Bar

@@ -200,6 +200,10 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
     await mainWindow.waitForURL(new RegExp(`/project/${projectId}$`), { waitUntil: "load" });
     await waitForEditorReady(mainWindow);
 
+    // Phase 7.2: Empty timeline shows dropzone and hides tabbar when only 1 timeline exists.
+    await expect(mainWindow.getByTestId("timeline-tabbar")).toHaveCount(0);
+    await expect(mainWindow.getByTestId("timeline-empty-dropzone")).toBeVisible();
+
     // 2. Generate synthetic MP4 in tempRoot, import into MediaBin, and add to timeline.
     const mediaPath = path.join(tempRoot, "synthetic_clip.mp4");
     const exportDir = path.join(userDataDir, "Projects", "Editor E2E Project", "exports");
@@ -220,6 +224,22 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
 
     const timelineClips = mainWindow.locator("[data-clip-id]");
     await expect(timelineClips).toHaveCount(1);
+    await expect(mainWindow.getByTestId("timeline-empty-dropzone")).toHaveCount(0);
+
+    // Phase 7.2: Verify real loaded filmstrip frames (> 0) and drawn waveform canvas on the clip.
+    await expect
+      .poll(
+        () =>
+          mainWindow!.locator(".tl-clip-frame").evaluateAll((els) =>
+            els.filter((el) => {
+              const img = el as unknown as { complete?: boolean; naturalWidth?: number };
+              return Boolean(img.complete) && Number(img.naturalWidth ?? 0) > 0;
+            }).length,
+          ),
+        { timeout: 15_000, intervals: [250] },
+      )
+      .toBeGreaterThan(0);
+    await expect(mainWindow.locator('[data-testid^="timeline-clip-waveform-"]').first()).toBeVisible({ timeout: 15_000 });
 
     // 3. Step forward 15 frames (0.5s, well past MIN_CLIP_DURATION=0.1s) and split the video clip, then verify Undo / Redo.
     const stepForwardBtn = mainWindow.getByTestId("player-step-forward-btn");

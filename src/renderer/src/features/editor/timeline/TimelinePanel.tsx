@@ -4,7 +4,7 @@ import type { ApiClient } from "../../../api/client";
 import type { Locale } from "../../../i18n";
 import { tEditor } from "../../../i18n/namespaces/editor";
 import { editorStore } from "../editorStore";
-import { useFilmstripFrames, useWaveformUrl } from "./mediaCacheHooks";
+import { useFilmstripFrames, useWaveformData } from "./mediaCacheHooks";
 import { TimelineTabBar } from "./TimelineTabBar";
 import { TimelineToolbar } from "./TimelineToolbar";
 import {
@@ -58,6 +58,7 @@ interface ClipItemViewProps {
   clip: OverlayClip;
   projectId: string | undefined;
   zoom: number;
+  fps: number;
   selected: boolean;
   isLocked: boolean;
   api: ApiClient;
@@ -66,10 +67,29 @@ interface ClipItemViewProps {
   onClipContextMenu: (e: React.MouseEvent<HTMLDivElement>, clip: OverlayClip) => void;
 }
 
+function TrackHeaderIcon({ children }: { children: React.ReactNode }) {
+  return (
+    <svg
+      width={12}
+      height={12}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.85}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  );
+}
+
 function ClipItemView({
   clip,
   projectId,
   zoom,
+  fps,
   selected,
   isLocked,
   api,
@@ -84,6 +104,10 @@ function ClipItemView({
   const mediaUrl = clip.url || clip.originalUrl || clip.localUrl;
   const isVideo = clip.type === "video" || (!clip.type && Boolean(mediaUrl));
   const isAudio = clip.type === "audio" || isVideo;
+  const mediaOffset =
+    typeof clip.mediaOffset === "number" && Number.isFinite(clip.mediaOffset) ? clip.mediaOffset : 0;
+  const speed =
+    typeof clip.speed === "number" && Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
 
   const frames = useFilmstripFrames(
     projectId,
@@ -92,13 +116,39 @@ function ClipItemView({
     duration,
     zoom,
     api,
+    mediaOffset,
+    speed,
   );
-  const waveformUrl = useWaveformUrl(
+  const waveform = useWaveformData(
     projectId,
     isAudio ? mediaUrl : undefined,
     clip.assetId,
+    mediaOffset,
+    duration,
+    speed,
     api,
   );
+  const waveformCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = waveformCanvasRef.current;
+    if (!canvas || waveform.peaks.length === 0) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#00c8ff";
+    const barCount = Math.max(1, Math.min(waveform.peaks.length, Math.floor(w / 3)));
+    const step = waveform.peaks.length / barCount;
+    const barW = Math.max(1.5, w / barCount - 1);
+    for (let i = 0; i < barCount; i += 1) {
+      const idx = Math.min(waveform.peaks.length - 1, Math.floor(i * step));
+      const amp = Math.max(0.08, Math.min(1, waveform.peaks[idx] ?? 0));
+      const barH = Math.max(2, Math.round(amp * h));
+      ctx.fillRect(Math.round(i * (w / barCount)), h - barH, barW, barH);
+    }
+  }, [waveform.peaks, widthPx]);
 
   const clipId = clip.id || "clip";
   const label = clip.name || clip.textContent || clip.type || clipId;
@@ -124,12 +174,27 @@ function ClipItemView({
         </div>
       ) : null}
 
-      {waveformUrl ? (
-        <div className="tl-clip-waveform" data-waveform-url={waveformUrl} aria-hidden="true" />
+      {waveform.peaks.length > 0 ? (
+        <div
+          className="tl-clip-waveform"
+          data-waveform-url={waveform.url ?? undefined}
+          aria-hidden="true"
+        >
+          <canvas
+            ref={waveformCanvasRef}
+            className="tl-clip-waveform-canvas"
+            data-testid={`timeline-clip-waveform-${clipId}`}
+            width={Math.max(16, Math.round(widthPx))}
+            height={12}
+          />
+        </div>
       ) : null}
 
       <div className="tl-clip-label">
-        <span>{label}</span>
+        <span className="tl-clip-name">{label}</span>
+        <span className="tl-clip-duration" data-testid={`timeline-clip-duration-${clipId}`}>
+          {formatTimecode(duration, fps)}
+        </span>
         {clip.isCompound ? (
           <span className="tl-clip-badge">{tEditor("editor.timeline.clip.compound", undefined, locale)}</span>
         ) : null}
@@ -731,7 +796,29 @@ export function TimelinePanel({
                 className="tl-track-header"
                 data-testid={`timeline-track-header-${track.trackIndex}`}
               >
-                <span className="tl-track-name">{trackLabel}</span>
+                <span className="tl-track-label">
+                  <span className="tl-track-icon" aria-hidden="true">
+                    {track.kind === "video" ? (
+                      <TrackHeaderIcon>
+                        <rect x="2" y="4" width="20" height="16" rx="2" />
+                        <path d="M7 4v16" />
+                        <path d="M17 4v16" />
+                      </TrackHeaderIcon>
+                    ) : track.kind === "audio" ? (
+                      <TrackHeaderIcon>
+                        <path d="M9 18V5l12-2v13" />
+                        <circle cx="6" cy="18" r="3" />
+                        <circle cx="18" cy="16" r="3" />
+                      </TrackHeaderIcon>
+                    ) : (
+                      <TrackHeaderIcon>
+                        <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                        <polyline points="2 17 12 22 22 17" />
+                      </TrackHeaderIcon>
+                    )}
+                  </span>
+                  <span className="tl-track-name">{trackLabel}</span>
+                </span>
                 <div className="tl-track-controls">
                   <button
                     type="button"
@@ -743,9 +830,24 @@ export function TimelinePanel({
                         ? tEditor("editor.timeline.track.unmute", undefined, locale)
                         : tEditor("editor.timeline.track.mute", undefined, locale)
                     }
+                    title={
+                      muted
+                        ? tEditor("editor.timeline.track.unmute", undefined, locale)
+                        : tEditor("editor.timeline.track.mute", undefined, locale)
+                    }
                     onClick={() => toggleTrackFlag("mutedTracks", track.trackIndex)}
                   >
-                    {tEditor("editor.timeline.track.muteCode", undefined, locale)}
+                    <TrackHeaderIcon>
+                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                      {muted ? (
+                        <>
+                          <line x1="23" y1="9" x2="17" y2="15" />
+                          <line x1="17" y1="9" x2="23" y2="15" />
+                        </>
+                      ) : (
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                      )}
+                    </TrackHeaderIcon>
                   </button>
                   <button
                     type="button"
@@ -757,9 +859,21 @@ export function TimelinePanel({
                         ? tEditor("editor.timeline.track.show", undefined, locale)
                         : tEditor("editor.timeline.track.hide", undefined, locale)
                     }
+                    title={
+                      hidden
+                        ? tEditor("editor.timeline.track.show", undefined, locale)
+                        : tEditor("editor.timeline.track.hide", undefined, locale)
+                    }
                     onClick={() => toggleTrackFlag("hiddenTracks", track.trackIndex)}
                   >
-                    {tEditor("editor.timeline.track.hideCode", undefined, locale)}
+                    <TrackHeaderIcon>
+                      <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                      {hidden ? (
+                        <line x1="3" y1="3" x2="21" y2="21" />
+                      ) : (
+                        <circle cx="12" cy="12" r="3" />
+                      )}
+                    </TrackHeaderIcon>
                   </button>
                   <button
                     type="button"
@@ -771,9 +885,21 @@ export function TimelinePanel({
                         ? tEditor("editor.timeline.track.unlock", undefined, locale)
                         : tEditor("editor.timeline.track.lock", undefined, locale)
                     }
+                    title={
+                      locked
+                        ? tEditor("editor.timeline.track.unlock", undefined, locale)
+                        : tEditor("editor.timeline.track.lock", undefined, locale)
+                    }
                     onClick={() => toggleTrackFlag("lockedTracks", track.trackIndex)}
                   >
-                    {tEditor("editor.timeline.track.lockCode", undefined, locale)}
+                    <TrackHeaderIcon>
+                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                      {locked ? (
+                        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                      ) : (
+                        <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+                      )}
+                    </TrackHeaderIcon>
                   </button>
                 </div>
               </div>
@@ -825,6 +951,7 @@ export function TimelinePanel({
                         clip={clip}
                         projectId={project?.id}
                         zoom={zoom}
+                        fps={fps}
                         selected={Boolean(clip.id && selectedSet.has(clip.id))}
                         isLocked={isLocked}
                         api={api}
@@ -889,6 +1016,22 @@ export function TimelinePanel({
               style={{ transform: `translate3d(${timeToPx(state.playheadSec, zoom)}px, 0, 0)` }}
             />
           </div>
+          {state.overlayClips.length === 0 ? (
+            <div
+              className="tl-empty-dropzone"
+              data-testid="timeline-empty-dropzone"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => handleLaneDrop(e, 1)}
+            >
+              <TrackHeaderIcon>
+                <rect x="2" y="4" width="20" height="16" rx="2" />
+                <line x1="2" y1="12" x2="22" y2="12" />
+                <line x1="7" y1="4" x2="7" y2="20" />
+                <line x1="17" y1="4" x2="17" y2="20" />
+              </TrackHeaderIcon>
+              <span>{tEditor("editor.timeline.emptyDropzone", undefined, locale)}</span>
+            </div>
+          ) : null}
         </div>
       </div>
 

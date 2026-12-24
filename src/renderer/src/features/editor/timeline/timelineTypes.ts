@@ -60,10 +60,14 @@ export function pxToTime(px: number, zoom: number): number {
 
 export function formatTimecode(sec: number, fps = 30): string {
   const safe = Math.max(0, Number.isFinite(sec) ? sec : 0);
-  const mins = Math.floor(safe / 60);
-  const secs = Math.floor(safe % 60);
-  const frames = Math.floor((safe - Math.floor(safe)) * fps);
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${String(frames).padStart(2, "0")}`;
+  const safeFps = Number.isFinite(fps) && fps > 0 ? Math.round(fps) : 30;
+  const totalFrames = Math.floor(safe * safeFps + 1e-6);
+  const frames = totalFrames % safeFps;
+  const totalSec = Math.floor(totalFrames / safeFps);
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}:${String(frames).padStart(2, "0")}`;
 }
 
 export function getClipStart(clip: Pick<OverlayClip, "timelineStart" | "startTime">): number {
