@@ -22,7 +22,7 @@ corepack pnpm run verify:packaged
 ```
 
 - `pnpm native:fetch` tải và xác minh SHA-256 cho nhóm asset bắt buộc (`ffmpeg` từ public GitHub Release `monet88/mycut-studio@native-assets-v1` vào `native/bin/`) **không cần đăng nhập hay token**; tuỳ chọn đặt `GH_TOKEN` / `gh auth login` để tránh giới hạn rate-limit API của GitHub.
-- Khi cần build nhanh bản unpacked (`release/win-unpacked/CatCut.exe`) để kiểm tra nội bộ mà không tạo NSIS/ZIP/manifest:
+- Khi cần build nhanh bản unpacked (`release/win-unpacked/MyCut.exe`) để kiểm tra nội bộ mà không tạo NSIS/ZIP/manifest:
 
 ```powershell
 corepack pnpm build
@@ -35,10 +35,10 @@ Lệnh `pnpm run package` (`scripts/package-win.mjs` + `electron-builder.yml` + 
 
 | Artifact | Kích thước đo đạc | Mô tả |
 | --- | ---: | --- |
-| `release/CatCut-Setup-1.0.3.exe` | `153,745,241` B (`146.6 MiB`) | NSIS installer per-user (`oneClick: false`, `perMachine: false`, `allowToChangeInstallationDirectory: true`). |
-| `release/CatCut-1.0.3-win.zip` | `194,302,648` B (`185.3 MiB`) | Bản portable / OTA bundle Windows x64. |
+| `release/MyCut-Setup-1.0.3.exe` | `153,745,241` B (`146.6 MiB`) | NSIS installer per-user (`oneClick: false`, `perMachine: false`, `allowToChangeInstallationDirectory: true`). |
+| `release/MyCut-1.0.3-win.zip` | `194,302,648` B (`185.3 MiB`) | Bản portable / OTA bundle Windows x64. |
 | `release/win-unpacked/resources/app.asar` | `9,096,817` B (`8.68 MiB`) | Gói ứng dụng tinh gọn (`<= 10 MiB`, 116 entry, zero `node_modules`, zero `legacy-server.cjs`, zero legacy JS/CSS/HTML, zero `.map`). |
-| `release/SHA256SUMS.txt` | — | Checksum SHA-256 theo thứ tự cố định: `CatCut-1.0.3-win.zip`, tiếp theo là `CatCut-Setup-1.0.3.exe`. |
+| `release/SHA256SUMS.txt` | — | Checksum SHA-256 theo thứ tự cố định: `MyCut-1.0.3-win.zip`, tiếp theo là `MyCut-Setup-1.0.3.exe`. |
 | `release/version.json` | — | Update manifest chuẩn `UpdateManifestSchema` (`version`, `minAppVersion`, `type: "full"`, `channel`, `releaseDate`, `bundleUrl`/`bundleSize`/`sha256`, `fullInstallerUrl`/`installerSize`/`installerSha256`). |
 
 ### Tuỳ chọn sinh manifest (`scripts/generate-release-manifest.mjs`)
@@ -61,7 +61,7 @@ Lệnh `pnpm run package` (`scripts/package-win.mjs` + `electron-builder.yml` + 
 
 ### Lưu trữ R2 OTA & Cơ chế HotUpdater
 
-1. Upload đồng bộ 4 file (`CatCut-<ver>-win.zip`, `CatCut-Setup-<ver>.exe`, `SHA256SUMS.txt`, và `version.json` / `version-beta.json`) lên bucket R2 công khai hoặc GitHub Release.
+1. Upload đồng bộ 4 file (`MyCut-<ver>-win.zip`, `MyCut-Setup-<ver>.exe`, `SHA256SUMS.txt`, và `version.json` / `version-beta.json`) lên bucket R2 công khai hoặc GitHub Release.
 2. Trỏ URL manifest bằng biến môi trường `CATCUT_UPDATE_URL` hoặc field `updateUrl` trong `<User Data>/server_config.json` (bản packaged bắt buộc `https:`; bỏ trống giữ updater ở chế độ offline theo ADR 0009). Có thể chuyển kênh qua `<User Data>/ota-channel.txt` (`beta` → đọc `version-beta.json`).
 3. **Bảo đảm an toàn trong `src/main/updater/` (`hot-updater.ts`, `network.ts`):**
    - Từ chối URL chứa userinfo/credentials (`username:password@`) ở cả `resolveUpdateUrl` và `createDownloadUrlValidator`.
@@ -100,7 +100,7 @@ Khi thay đổi URL, `size` hoặc `sha256` trong `native-assets.manifest.json`:
 
 Các luồng phụ thuộc phần cứng GPU, mạng ngoài hoặc tài khoản thật giữ trạng thái `A-U` trong [PARITY-MATRIX.md](PARITY-MATRIX.md) cần kiểm tra thủ công trước khi phát hành rộng rãi:
 
-- [ ] **NSIS Install / Uninstall / Upgrade:** Cài `CatCut-Setup-1.0.3.exe` vào thư mục mặc định và thư mục tuỳ chọn; kiểm tra shortcut, gỡ cài đặt giữ/xoá dữ liệu sạch, và cài đè bản NSIS mới trên máy từng chạy OTA (`baseFactoryVersion` reset `state.json`).
+- [ ] **NSIS Install / Uninstall / Upgrade:** Cài `MyCut-Setup-1.0.3.exe` vào thư mục mặc định và thư mục tuỳ chọn; kiểm tra shortcut, gỡ cài đặt giữ/xoá dữ liệu sạch, và cài đè bản NSIS mới trên máy từng chạy OTA (`baseFactoryVersion` reset `state.json`).
 - [ ] **R2 Catalog & OTA Live:** Cấu hình `CATCUT_UPDATE_URL` / `updateUrl` HTTPS thật; kiểm tra tải catalog R2, kiểm tra tải + xác minh SHA-256 + khởi động lại bản cập nhật mới và kịch bản rollback 2 lần boot lỗi.
 - [ ] **Google OAuth (Supabase):** Chạy với `SUPABASE_URL` + `SUPABASE_ANON_KEY`; kiểm tra mở trình duyệt, callback `/api/auth/callback`, lưu DPAPI `auth_session.json` qua restart và signout.
 - [ ] **Native Voice & Auto Captions:** Tải model VieNeu (~525 MB), Audio8 (~895 MB), Whisper `ggml-small-q5_1.bin` (~190 MB) và speech/Python runtime qua UI; kiểm tra xác minh checksum sau tải, tổng hợp TTS, ghi âm/khử nhiễu Voice Clone, và tạo phụ đề tự động Auto Captions.

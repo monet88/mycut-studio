@@ -1,5 +1,6 @@
 # Installer, runtime and packaged outputs (too large for git; stay local)
 /CatCut-Setup-*.exe
+/MyCut-Setup-*.exe
 /build/
 /catcut-portable/
 /catcut-clone/runtime/

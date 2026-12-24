@@ -2,7 +2,7 @@
 
 - **Nguồn gốc:** Kế thừa từ baseline `research/parity-baseline` (monet88/mycut-studio#2) và hoàn thiện qua Phase 0–6 (`monet88/mycut-studio` v`1.0.3`).
 - **Ngày cập nhật:** 2026-12-24.
-- **Phạm vi:** bản build Windows x64 `CatCut 1.0.3` (`release/CatCut-Setup-1.0.3.exe`, `release/CatCut-1.0.3-win.zip`, `release/win-unpacked/CatCut.exe`). Không đọc/ghi dữ liệu người dùng thật trong `%LOCALAPPDATA%\CatCut\User Data`.
+- **Phạm vi:** bản build Windows x64 `MyCut 1.0.3` (`release/MyCut-Setup-1.0.3.exe`, `release/MyCut-1.0.3-win.zip`, `release/win-unpacked/MyCut.exe`). Không đọc/ghi dữ liệu người dùng thật trong `%LOCALAPPDATA%\MyCut\User Data` hoặc `%LOCALAPPDATA%\CatCut\User Data`.
 
 ## 1. Kết luận điều hành
 
@@ -99,8 +99,8 @@ Số liệu đo trực tiếp trên build Windows x64 (`out/` và `release/`, ki
 
 | Thành phần / Artifact | Đường dẫn | Kích thước đo đạc (Raw / Gzip hoặc Tổng) | Ghi chú / Ngân sách |
 |---|---|---|---|
-| NSIS Installer (per-user) | `release/CatCut-Setup-1.0.3.exe` | `153,745,241` B (`146.6 MiB`) | `oneClick: false`, `perMachine: false`, đổi thư mục cài |
-| Portable / OTA Bundle | `release/CatCut-1.0.3-win.zip` | `194,302,648` B (`185.3 MiB`) | Manifest trong `SHA256SUMS.txt` & `version.json` |
+| NSIS Installer (per-user) | `release/MyCut-Setup-1.0.3.exe` | `153,745,241` B (`146.6 MiB`) | `oneClick: false`, `perMachine: false`, đổi thư mục cài |
+| Portable / OTA Bundle | `release/MyCut-1.0.3-win.zip` | `194,302,648` B (`185.3 MiB`) | Manifest trong `SHA256SUMS.txt` & `version.json` |
 | Packaged `app.asar` | `release/win-unpacked/resources/app.asar` | `9,096,817` B (`8.68 MiB`) | Budget `<= 10 MiB`; 116 entry, zero `node_modules` / `legacy-server.cjs` / `.map` |
 | Backend TypeScript | `out/backend/server.cjs` | `3,027,525` B (`2.89 MiB`) | 100% TypeScript cho toàn bộ 177 routes |
 | Main & Preload | `out/main/index.js`, `out/preload/index.js` | `316,806` B (`309.4 KiB`), `5,695` B (`5.6 KiB`) | 7 Electron fuses + Zod/origin guard |
