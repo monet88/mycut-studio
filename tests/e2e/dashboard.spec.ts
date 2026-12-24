@@ -8,15 +8,16 @@ import {
   attachApi503Tracker,
   attachContextCspViolationListener,
   attachDiagnostics,
+  ensureBuiltAndPortFree,
   installExternalNetworkBlocker,
   trackInitialRootResponses,
   trackWindowDiagnostics,
   waitForDashboardReady,
+  waitForScreenshotReady,
 } from "../helpers/e2e-utils";
 import {
   cleanupTempDir,
   closeElectronBounded,
-  isPortFree,
   launchIsolatedElectron,
   waitForLoopbackWindow,
   waitForPortReleased,
@@ -240,88 +241,16 @@ function seedFixtureUserData(userDataDir: string): void {
   seedFixtureProjects(userDataDir);
 }
 
-async function waitForAssetsSettled(page: Page): Promise<void> {
-  type ImgLike = {
-    complete: boolean;
-    naturalWidth: number;
-    decode?: () => Promise<void>;
-    addEventListener: (type: string, cb: () => void, opts?: { once?: boolean }) => void;
-    getAttribute: (name: string) => string | null;
-  };
-  await page.evaluate(async () => {
-    const g = globalThis as unknown as {
-      document: {
-        fonts: { ready: Promise<unknown> };
-        querySelectorAll: (sel: string) => ArrayLike<ImgLike>;
-      };
-    };
-    await g.document.fonts.ready;
-    const imgs = Array.from(g.document.querySelectorAll("img"));
-    await Promise.all(
-      imgs.map(async (img) => {
-        if (!img.complete) {
-          await new Promise<void>((resolve) => {
-            img.addEventListener("load", () => resolve(), { once: true });
-            img.addEventListener("error", () => resolve(), { once: true });
-          });
-        }
-        if (img.naturalWidth > 0 && typeof img.decode === "function") {
-          await img.decode().catch(() => {});
-        }
-      }),
-    );
-  });
-  const brokenImages = await page.evaluate(() => {
-    const g = globalThis as unknown as {
-      document: { querySelectorAll: (sel: string) => ArrayLike<ImgLike> };
-    };
-    return Array.from(g.document.querySelectorAll("img"))
-      .filter((img) => !img.complete || img.naturalWidth === 0)
-      .map((img) => img.getAttribute("src") ?? "");
-  });
-  expect(brokenImages).toEqual([]);
-}
-
-async function waitForScreenshotReady(page: Page): Promise<void> {
-  await expect(page.getByTestId("app-version")).toBeVisible();
-  await expect(page.getByTestId("app-version")).toContainText(/\S/);
-  await expect(page.getByTestId("sidebar-auth-card")).not.toContainText("Checking account");
-  await expect(page.getByTestId("win-maximize")).toHaveAttribute("aria-label", /\S+/);
-  await page.waitForFunction(
-    () => {
-      const g = globalThis as unknown as {
-        document?: { getElementById: (id: string) => unknown };
-      };
-      return !g.document?.getElementById("app-splash");
-    },
-    undefined,
-    { timeout: 10_000, polling: 50 },
-  );
-  await waitForAssetsSettled(page);
-}
-
 async function getVisibleCardTitles(page: Page): Promise<string[]> {
   return page.locator('[data-testid^="project-card-title-"]').allTextContents();
 }
 
-async function ensureBuiltAndPortFree(): Promise<void> {
-  const mainEntry = path.join(ROOT, "out", "main", "index.js");
-  if (!existsSync(mainEntry)) {
-    throw new Error(`Missing built entry at ${mainEntry}. Run "pnpm build" before "pnpm test:e2e".`);
-  }
-  const uiNextEntry = path.join(ROOT, "out", "runtime", "ui-next", "index.html");
-  if (!existsSync(uiNextEntry)) {
-    throw new Error(`Missing staged Dashboard v2 at ${uiNextEntry}. Run "pnpm build" before "pnpm test:e2e".`);
-  }
-  if (!(await isPortFree(REMOTE_DEBUGGING_PORT))) {
-    throw new Error(
-      `Remote debugging port ${REMOTE_DEBUGGING_PORT} is already in use on 127.0.0.1. Close any running CatCut/Electron dev instance before running E2E tests.`,
-    );
-  }
+async function ensureDashboardBuiltAndPortFree(): Promise<void> {
+  return ensureBuiltAndPortFree(ROOT, REMOTE_DEBUGGING_PORT);
 }
 
 test("Dashboard v2 parity: strict CSP, zero external requests, screenshots, search/sort/view, selection, CRUD, i18n, auth, window controls", async ({ browserName: _browserName }, testInfo) => {
-  await ensureBuiltAndPortFree();
+  await ensureDashboardBuiltAndPortFree();
 
   const { electronApp, tempRoot, userDataDir, getStdioLogs } = await launchIsolatedElectron(ROOT, {
     prefix: "catcut-e2e-dashboard-",
@@ -617,7 +546,7 @@ test("Dashboard v2 parity: strict CSP, zero external requests, screenshots, sear
 });
 
 test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab handoff, and ErrorBoundary fallback", async ({ browserName: _browserName }, testInfo) => {
-  await ensureBuiltAndPortFree();
+  await ensureDashboardBuiltAndPortFree();
 
   const { electronApp, tempRoot, userDataDir, getStdioLogs } = await launchIsolatedElectron(ROOT, {
     prefix: "catcut-e2e-dashboard-handoff-",

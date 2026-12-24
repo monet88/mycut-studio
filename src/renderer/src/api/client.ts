@@ -8,6 +8,7 @@ import {
   AuthSessionResponseSchema,
   AuthSignOutResponseSchema,
   AutoCaptionsProgressResponseSchema,
+  ClonedVoiceCreateRequestSchema,
   ClonedVoiceMutationResponseSchema,
   ClonedVoicesResponseSchema,
   DiagnosticInfoResponseSchema,
@@ -26,6 +27,7 @@ import {
   FootageFormatsResponseSchema,
   FootageHeatmapResponseSchema,
   FootageProjectDetailResponseSchema,
+  FootageProjectSaveRequestSchema,
   FootageProjectsResponseSchema,
   FootageSearchResponseSchema,
   MediaCheckFileExistsResponseSchema,
@@ -60,7 +62,9 @@ import {
   SystemPathsResponseSchema,
   TtsVoicesResponseSchema,
   VerifyModelsResponseSchema,
+  VoiceAddToEditorRequestSchema,
   VoiceAddToEditorResponseSchema,
+  VoiceDraftStateSaveRequestSchema,
   VoiceDraftStateSchema,
   VoiceEnginesResponseSchema,
   VoiceGenerateResponseSchema,
@@ -68,7 +72,10 @@ import {
   VoiceModelStatusResponseSchema,
   VoicePreviewPoolsResponseSchema,
   VoicePreviewScriptResponseSchema,
+  VoiceSampleTranscribeResponseSchema,
+  VoiceSampleUploadResponseSchema,
   VoiceSimpleSuccessResponseSchema,
+  VoiceTempSampleDeleteResponseSchema,
   type AppFavorites,
   type ExportCaptionsRequest,
   type ExportCheckUniqueNameRequest,
@@ -255,7 +262,8 @@ export function createApiClient(fetchImpl?: typeof globalThis.fetch) {
         issues,
       });
     }
-    if (!response.ok && (parsed.data as { ok?: unknown })?.ok !== false) {
+    const envelope = parsed.data as { ok?: unknown; success?: unknown };
+    if (!response.ok && envelope?.ok !== false && envelope?.success !== false) {
       throw new ApiClientError(response.status, extractErrorMessage(rawText, response.status), {
         code: errorCodeForStatus(response.status),
       });
@@ -386,7 +394,12 @@ export function createApiClient(fetchImpl?: typeof globalThis.fetch) {
     getDiagnosticInfo: (signal?: AbortSignal) =>
       request("/api/system/diagnostic-info", DiagnosticInfoResponseSchema, { cache: "no-store", signal }),
     verifyAndListModels: (payload: VerifyModelsRequest, signal?: AbortSignal) =>
-      request("/api/verify-and-list-models", VerifyModelsResponseSchema, jsonPostInit(payload, signal)),
+      request(
+        "/api/verify-and-list-models",
+        VerifyModelsResponseSchema,
+        jsonPostInit(payload, signal),
+        { allowOkFalseStatuses: [400] },
+      ),
 
     // Phase 4: Favorites & R2 Catalogs
     getFavorites: (signal?: AbortSignal) =>
@@ -485,7 +498,7 @@ export function createApiClient(fetchImpl?: typeof globalThis.fetch) {
       }),
     getVoiceDraftState: (signal?: AbortSignal) =>
       request("/api/voice-studio/draft-state", VoiceDraftStateSchema, { cache: "no-store", signal }),
-    saveVoiceDraftState: (state: Record<string, unknown>, signal?: AbortSignal) =>
+    saveVoiceDraftState: (state: z.input<typeof VoiceDraftStateSaveRequestSchema>, signal?: AbortSignal) =>
       request("/api/voice-studio/draft-state", VoiceDraftStateSchema, jsonPostInit(state, signal)),
     getVoiceHistory: (signal?: AbortSignal) =>
       request("/api/voice-studio/history", VoiceHistoryResponseSchema, { cache: "no-store", signal }),
@@ -498,7 +511,7 @@ export function createApiClient(fetchImpl?: typeof globalThis.fetch) {
       request("/api/voice-studio/history", VoiceHistoryResponseSchema, { method: "DELETE", signal }),
     generateVoice: (payload: VoiceGenerateRequest, signal?: AbortSignal) =>
       request("/api/voice-studio/generate", VoiceGenerateResponseSchema, jsonPostInit(payload, signal)),
-    addVoiceToEditor: (payload: Record<string, unknown>, signal?: AbortSignal) =>
+    addVoiceToEditor: (payload: z.input<typeof VoiceAddToEditorRequestSchema>, signal?: AbortSignal) =>
       request("/api/voice-studio/add-to-editor", VoiceAddToEditorResponseSchema, jsonPostInit(payload, signal)),
     getTtsVoices: (engine?: string, signal?: AbortSignal) =>
       request(
@@ -508,8 +521,36 @@ export function createApiClient(fetchImpl?: typeof globalThis.fetch) {
       ),
     getClonedVoices: (signal?: AbortSignal) =>
       request("/api/cloned-voices", ClonedVoicesResponseSchema, { cache: "no-store", signal }),
-    createClonedVoice: (payload: Record<string, unknown>, signal?: AbortSignal) =>
+    createClonedVoice: (payload: z.input<typeof ClonedVoiceCreateRequestSchema>, signal?: AbortSignal) =>
       request("/api/cloned-voices", ClonedVoiceMutationResponseSchema, jsonPostInit(payload, signal)),
+    uploadVoiceSample: (file: File, signal?: AbortSignal) =>
+      request("/api/cloned-voices/upload-sample", VoiceSampleUploadResponseSchema, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "x-file-name": encodeURIComponent(file.name),
+        },
+        body: file,
+        signal,
+      }),
+    linkVoiceSample: (filePath: string, signal?: AbortSignal) =>
+      request(
+        "/api/cloned-voices/link-sample",
+        VoiceSampleUploadResponseSchema,
+        jsonPostInit({ filePath }, signal),
+      ),
+    transcribeVoiceSample: (audioUrl: string, signal?: AbortSignal) =>
+      request(
+        "/api/cloned-voices/transcribe-sample",
+        VoiceSampleTranscribeResponseSchema,
+        jsonPostInit({ audioUrl }, signal),
+      ),
+    deleteTempVoiceSample: (audioUrl: string, signal?: AbortSignal) =>
+      request(
+        `/api/cloned-voices/temp-sample?audioUrl=${encodeURIComponent(audioUrl)}`,
+        VoiceTempSampleDeleteResponseSchema,
+        { method: "DELETE", signal },
+      ),
     deleteClonedVoice: (id: string, signal?: AbortSignal) =>
       request(`/api/cloned-voices/${encodeURIComponent(id)}`, ClonedVoiceMutationResponseSchema, {
         method: "DELETE",
@@ -541,7 +582,7 @@ export function createApiClient(fetchImpl?: typeof globalThis.fetch) {
       }),
     createFootageProject: (name?: string, signal?: AbortSignal) =>
       request("/api/footage/projects/create", FootageProjectDetailResponseSchema, jsonPostInit({ name }, signal)),
-    saveFootageProject: (id: string, patch: Record<string, unknown>, signal?: AbortSignal) =>
+    saveFootageProject: (id: string, patch: z.input<typeof FootageProjectSaveRequestSchema>, signal?: AbortSignal) =>
       request(
         `/api/footage/projects/${encodeURIComponent(id)}/save`,
         FootageProjectDetailResponseSchema,

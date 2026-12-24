@@ -3,8 +3,10 @@ import type {
   TtsVoice,
   VoiceEngine,
   VoiceHistoryItem,
+  VoiceSampleTranscribeResponse,
+  VoiceSampleUploadResponse,
 } from "../../../../shared/contracts/http/schemas";
-import { ApiClientError } from "../../api/client";
+import { apiClient, ApiClientError, type ApiClient } from "../../api/client";
 import { createReducerStore } from "../../state/store";
 
 export const MAX_CLONE_SAMPLE_BYTES = 25 * 1024 * 1024;
@@ -487,35 +489,18 @@ export type SampleRequestResult<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; error: string; unavailable: boolean };
 
-function extractResponseError(rawText: string, status: number): string {
-  const trimmed = rawText.trim();
-  if (trimmed) {
-    try {
-      const parsed = JSON.parse(trimmed) as { error?: unknown; message?: unknown };
-      if (typeof parsed.error === "string" && parsed.error.trim()) return parsed.error;
-      if (typeof parsed.message === "string" && parsed.message.trim()) return parsed.message;
-    } catch {
-      return trimmed;
-    }
-  }
-  return `HTTP ${status}`;
-}
-
-async function sampleRequest<T>(url: string, init: RequestInit): Promise<SampleRequestResult<T>> {
+async function runSampleRequest<T>(fn: () => Promise<T>): Promise<SampleRequestResult<T>> {
   try {
-    const response = await globalThis.fetch(url, init);
-    const rawText = await response.text();
-    if (!response.ok) {
+    return { ok: true, data: await fn() };
+  } catch (err) {
+    if (err instanceof ApiClientError) {
       return {
         ok: false,
-        status: response.status,
-        error: extractResponseError(rawText, response.status),
-        unavailable: response.status === 503,
+        status: err.status,
+        error: err.error,
+        unavailable: isServiceUnavailableError(err),
       };
     }
-    const parsed = rawText ? (JSON.parse(rawText) as T) : ({} as T);
-    return { ok: true, data: parsed };
-  } catch (err) {
     return {
       ok: false,
       status: 0,
@@ -528,49 +513,33 @@ async function sampleRequest<T>(url: string, init: RequestInit): Promise<SampleR
 export function uploadVoiceSample(
   file: File,
   signal?: AbortSignal,
-): Promise<SampleRequestResult<{ audioUrl?: string; error?: string }>> {
-  return sampleRequest("/api/cloned-voices/upload-sample", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/octet-stream",
-      "x-file-name": encodeURIComponent(file.name),
-    },
-    body: file,
-    signal,
-  });
+  client: Pick<ApiClient, "uploadVoiceSample"> = apiClient,
+): Promise<SampleRequestResult<VoiceSampleUploadResponse>> {
+  return runSampleRequest(() => client.uploadVoiceSample(file, signal));
 }
 
 export function linkVoiceSample(
   filePath: string,
   signal?: AbortSignal,
-): Promise<SampleRequestResult<{ audioUrl?: string; error?: string }>> {
-  return sampleRequest("/api/cloned-voices/link-sample", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ filePath }),
-    signal,
-  });
+  client: Pick<ApiClient, "linkVoiceSample"> = apiClient,
+): Promise<SampleRequestResult<VoiceSampleUploadResponse>> {
+  return runSampleRequest(() => client.linkVoiceSample(filePath, signal));
 }
 
 export function transcribeVoiceSample(
   audioUrl: string,
   signal?: AbortSignal,
-): Promise<SampleRequestResult<{ transcript?: string; detectedLanguage?: string; error?: string }>> {
-  return sampleRequest("/api/cloned-voices/transcribe-sample", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ audioUrl }),
-    signal,
-  });
+  client: Pick<ApiClient, "transcribeVoiceSample"> = apiClient,
+): Promise<SampleRequestResult<VoiceSampleTranscribeResponse>> {
+  return runSampleRequest(() => client.transcribeVoiceSample(audioUrl, signal));
 }
 
-export function deleteTempVoiceSample(audioUrl: string): void {
+export function deleteTempVoiceSample(
+  audioUrl: string,
+  client: Pick<ApiClient, "deleteTempVoiceSample"> = apiClient,
+): void {
   if (!audioUrl.startsWith("/uploads/")) return;
-  void globalThis
-    .fetch(`/api/cloned-voices/temp-sample?audioUrl=${encodeURIComponent(audioUrl)}`, {
-      method: "DELETE",
-    })
-    .catch(() => {
-      // Ignore cleanup failures for temporary sample files.
-    });
+  void client.deleteTempVoiceSample(audioUrl).catch(() => {
+    // Ignore cleanup failures for temporary sample files.
+  });
 }

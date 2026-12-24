@@ -600,6 +600,11 @@ export const VoiceDraftStateSchema = z.looseObject({
 });
 export type VoiceDraftState = z.infer<typeof VoiceDraftStateSchema>;
 
+export const VoiceDraftStateSaveRequestSchema = z.looseObject({
+  draft: z.looseObject({}).optional(),
+});
+export type VoiceDraftStateSaveRequest = z.infer<typeof VoiceDraftStateSaveRequestSchema>;
+
 export const VoiceHistoryItemSchema = z.looseObject({
   id: z.string(),
   textSnippet: z.string().optional(),
@@ -656,6 +661,41 @@ export const ClonedVoiceMutationResponseSchema = z.looseObject({
   error: z.string().optional(),
 });
 export type ClonedVoiceMutationResponse = z.infer<typeof ClonedVoiceMutationResponseSchema>;
+
+export const ClonedVoiceCreateRequestSchema = z.looseObject({
+  name: z.string().min(1),
+  engineId: z.string().optional(),
+  language: z.string().optional(),
+  category: z.string().optional(),
+  gender: z.string().optional(),
+  age: z.string().optional(),
+  removeNoise: z.boolean().optional(),
+  audioUrl: z.string().optional(),
+  refText: z.string().optional(),
+  previewText: z.string().optional(),
+  sampleCount: z.number().optional(),
+  status: z.string().optional(),
+});
+export type ClonedVoiceCreateRequest = z.infer<typeof ClonedVoiceCreateRequestSchema>;
+
+export const VoiceSampleUploadResponseSchema = z.looseObject({
+  audioUrl: z.string().optional(),
+  error: z.string().optional(),
+});
+export type VoiceSampleUploadResponse = z.infer<typeof VoiceSampleUploadResponseSchema>;
+
+export const VoiceSampleTranscribeResponseSchema = z.looseObject({
+  transcript: z.string().optional(),
+  detectedLanguage: z.string().optional(),
+  error: z.string().optional(),
+});
+export type VoiceSampleTranscribeResponse = z.infer<typeof VoiceSampleTranscribeResponseSchema>;
+
+export const VoiceTempSampleDeleteResponseSchema = z.looseObject({
+  success: z.boolean().optional(),
+  error: z.string().optional(),
+});
+export type VoiceTempSampleDeleteResponse = z.infer<typeof VoiceTempSampleDeleteResponseSchema>;
 
 export const TtsVoiceSchema = z.looseObject({
   id: z.string().optional(),
@@ -723,6 +763,15 @@ export const VoiceSimpleSuccessResponseSchema = z.looseObject({
 });
 export type VoiceSimpleSuccessResponse = z.infer<typeof VoiceSimpleSuccessResponseSchema>;
 
+export const VoiceAddToEditorRequestSchema = z.looseObject({
+  mode: z.enum(["new", "existing"]).optional(),
+  targetProjectId: z.string().optional(),
+  newProjectName: z.string().optional(),
+  placeOnTimeline: z.boolean().optional(),
+  item: VoiceHistoryItemSchema.optional(),
+});
+export type VoiceAddToEditorRequest = z.infer<typeof VoiceAddToEditorRequestSchema>;
+
 export const VoiceAddToEditorResponseSchema = z.looseObject({
   success: z.literal(true),
   projectId: z.string(),
@@ -780,6 +829,15 @@ export const FootageProjectDetailResponseSchema = z.looseObject({
   project: FootageProjectDetailSchema,
 });
 export type FootageProjectDetailResponse = z.infer<typeof FootageProjectDetailResponseSchema>;
+
+export const FootageProjectSaveRequestSchema = z.looseObject({
+  name: z.string().optional(),
+  cuts: z.array(z.unknown()).optional(),
+  searchHistory: z.array(z.unknown()).optional(),
+  videos: z.array(z.unknown()).optional(),
+  extractedKeywords: z.array(z.unknown()).optional(),
+});
+export type FootageProjectSaveRequest = z.infer<typeof FootageProjectSaveRequestSchema>;
 
 export const FootageDeleteResponseSchema = z.looseObject({
   success: z.boolean(),

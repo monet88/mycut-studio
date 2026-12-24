@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type Page, expect, test } from "@playwright/test";
 import {
@@ -7,15 +7,16 @@ import {
   attachApi503Tracker,
   attachContextCspViolationListener,
   attachDiagnostics,
+  ensureBuiltAndPortFree,
   installExternalNetworkBlocker,
   trackInitialRootResponses,
   trackWindowDiagnostics,
   waitForDashboardReady,
+  waitForScreenshotReady,
 } from "../helpers/e2e-utils";
 import {
   cleanupTempDir,
   closeElectronBounded,
-  isPortFree,
   launchIsolatedElectron,
   waitForLoopbackWindow,
   waitForPortReleased,
@@ -89,82 +90,6 @@ function seedPhase4UserData(userDataDir: string, options: { includeDummySecret?:
   );
 }
 
-async function waitForAssetsSettled(page: Page): Promise<void> {
-  type ImgLike = {
-    complete: boolean;
-    naturalWidth: number;
-    decode?: () => Promise<void>;
-    addEventListener: (type: string, cb: () => void, opts?: { once?: boolean }) => void;
-    getAttribute: (name: string) => string | null;
-  };
-  await page.evaluate(async () => {
-    const g = globalThis as unknown as {
-      document: {
-        fonts: { ready: Promise<unknown> };
-        querySelectorAll: (sel: string) => ArrayLike<ImgLike>;
-      };
-    };
-    await g.document.fonts.ready;
-    const imgs = Array.from(g.document.querySelectorAll("img"));
-    await Promise.all(
-      imgs.map(async (img) => {
-        if (!img.complete) {
-          await new Promise<void>((resolve) => {
-            img.addEventListener("load", () => resolve(), { once: true });
-            img.addEventListener("error", () => resolve(), { once: true });
-          });
-        }
-        if (img.naturalWidth > 0 && typeof img.decode === "function") {
-          await img.decode().catch(() => {});
-        }
-      }),
-    );
-  });
-  const brokenImages = await page.evaluate(() => {
-    const g = globalThis as unknown as {
-      document: { querySelectorAll: (sel: string) => ArrayLike<ImgLike> };
-    };
-    return Array.from(g.document.querySelectorAll("img"))
-      .filter((img) => !img.complete || img.naturalWidth === 0)
-      .map((img) => img.getAttribute("src") ?? "");
-  });
-  expect(brokenImages).toEqual([]);
-}
-
-async function waitForScreenshotReady(page: Page): Promise<void> {
-  await expect(page.getByTestId("app-version")).toBeVisible();
-  await expect(page.getByTestId("app-version")).toContainText(/\S/);
-  await expect(page.getByTestId("sidebar-auth-card")).not.toContainText("Checking account");
-  await expect(page.getByTestId("win-maximize")).toHaveAttribute("aria-label", /\S+/);
-  await page.waitForFunction(
-    () => {
-      const g = globalThis as unknown as {
-        document?: { getElementById: (id: string) => unknown };
-      };
-      return !g.document?.getElementById("app-splash");
-    },
-    undefined,
-    { timeout: 10_000, polling: 50 },
-  );
-  await waitForAssetsSettled(page);
-}
-
-async function ensureBuiltAndPortFree(): Promise<void> {
-  const mainEntry = path.join(ROOT, "out", "main", "index.js");
-  if (!existsSync(mainEntry)) {
-    throw new Error(`Missing built entry at ${mainEntry}. Run "pnpm build" before "pnpm test:e2e".`);
-  }
-  const uiNextEntry = path.join(ROOT, "out", "runtime", "ui-next", "index.html");
-  if (!existsSync(uiNextEntry)) {
-    throw new Error(`Missing staged Dashboard v2 at ${uiNextEntry}. Run "pnpm build" before "pnpm test:e2e".`);
-  }
-  if (!(await isPortFree(REMOTE_DEBUGGING_PORT))) {
-    throw new Error(
-      `Remote debugging port ${REMOTE_DEBUGGING_PORT} is already in use on 127.0.0.1. Close any running CatCut/Electron dev instance before running E2E tests.`,
-    );
-  }
-}
-
 async function assertCleanRuntime(
   blockedExternalRequests: Array<{ url: string; method: string; resourceType: string }>,
   api503Responses: string[],
@@ -182,7 +107,7 @@ async function assertCleanRuntime(
 test("Phase 4 SettingsModal: strict CSP, 8 tabs, screenshots (1280/1440/1920), masked secret preservation, language toggle, and reset", async ({
   browserName: _browserName,
 }, testInfo) => {
-  await ensureBuiltAndPortFree();
+  await ensureBuiltAndPortFree(ROOT, REMOTE_DEBUGGING_PORT);
 
   const { electronApp, tempRoot, userDataDir, getStdioLogs } = await launchIsolatedElectron(ROOT, {
     prefix: "catcut-e2e-phase4-settings-",
@@ -436,7 +361,7 @@ test("Phase 4 SettingsModal: strict CSP, 8 tabs, screenshots (1280/1440/1920), m
 test("Phase 4 workspaces: Voice Studio, Voice Clone, and Footage Finder E2E + screenshots (1280/1440/1920)", async ({
   browserName: _browserName,
 }, testInfo) => {
-  await ensureBuiltAndPortFree();
+  await ensureBuiltAndPortFree(ROOT, REMOTE_DEBUGGING_PORT);
 
   const { electronApp, tempRoot, userDataDir, getStdioLogs } = await launchIsolatedElectron(ROOT, {
     prefix: "catcut-e2e-phase4-workspaces-",

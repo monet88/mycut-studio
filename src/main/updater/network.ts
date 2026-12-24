@@ -309,9 +309,24 @@ export function downloadAndHashFile(
     const fail = (err: unknown, writeStream?: nodeFs.WriteStream) => {
       if (settled) return;
       settled = true;
-      writeStream?.destroy();
-      fsImpl.unlink(destPath, () => {});
-      reject(err);
+      const unlinkAndReject = () => {
+        fsImpl.unlink(destPath, () => {
+          reject(err);
+        });
+      };
+      if (writeStream && !writeStream.closed) {
+        let unlinked = false;
+        const onClosed = () => {
+          if (unlinked) return;
+          unlinked = true;
+          unlinkAndReject();
+        };
+        writeStream.once("close", onClosed);
+        writeStream.destroy();
+        if (writeStream.closed) onClosed();
+        return;
+      }
+      unlinkAndReject();
     };
 
     const request = (currentUrl: string, headers: Record<string, string>, redirectCount: number) => {
