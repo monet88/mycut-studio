@@ -13,3 +13,4 @@ Single-context: read `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
 - Commands, prerequisites, and Windows runtime pitfalls (`ELECTRON_RUN_AS_NODE=1`, `NODE_ENV=production`, port `9223`, 3.5s `qe()` cleanup): see `docs/DEVELOPMENT.md` (§1, §3, §7).
 - Test suites, network isolation, and CI pipeline: see `docs/TESTING.md` (§1).
 - Use `rg` directly when searching `src/backend/server.cjs` (5 MB bundle).
+- Official CatCut 1.0.3 1:1 UI reference chunks live in `catcut-clone/dist/assets/` (`index-JcJKhAqs.js` is 5.2 MB; inspect with `rg` or targeted Python slices rather than whole-file reads).

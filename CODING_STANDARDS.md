@@ -8,3 +8,4 @@ Judgement-call standards for code review (`integration/` and Phase 1+ work). Mec
 - **Shutdown dialog safety:** Never invoke blocking modal `dialog.showErrorBox` once app teardown (`isQuitting`) has started; log and exit cleanly.
 - **Parity honesty ([ADR 0007](docs/adr/0007-testing-fixtures-parity-ci.md), [PARITY-MATRIX.md](docs/PARITY-MATRIX.md)):** Only promote a feature from `A-U` to `A-S` with real execution evidence; never mark mocked behavior as verified parity.
 - **Vocabulary ([GLOSSARY.md](GLOSSARY.md)):** Use canonical domain terms (`Project`, `DraftsDir`, `MediaAsset`, `Segment`, `OverlayClip`, `Session token`) in identifiers, tests, and docs.
+- **Silent runtime patches:** Apply background polling or worker updates (`proxyStatus`, cache URLs) via a silent store patch (`skipHistory` + `skipAutosave`), never via `applyCommand`, to avoid polluting Undo history or racing backend persistence.
