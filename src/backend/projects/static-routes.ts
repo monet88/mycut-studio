@@ -30,7 +30,7 @@ function getRawPathname(rawUrl: string): string {
   return String(rawUrl || "/").split(/[?#]/, 1)[0] || "/";
 }
 
-function hasEncodedTraversal(rawPathname: string): boolean {
+export function hasEncodedTraversal(rawPathname: string): boolean {
   return (
     rawPathname.includes("\\") ||
     /%(?:25)*(?:2e|2f|5c|00)/i.test(rawPathname) ||
@@ -43,23 +43,29 @@ function isProjectsPath(rawPath: string): boolean {
   return normalized === "/projects" || normalized.startsWith("/projects/");
 }
 
-export function normalizeFootageDir(rawDir: unknown, fallbackDir: string): string {
+export function normalizeFootageDir(
+  rawDir: unknown,
+  fallbackDir: string,
+  folderName: "Footage Projects" | "Footage Videos" = "Footage Projects",
+): string {
   if (typeof rawDir !== "string" || !rawDir.trim()) return fallbackDir;
   const trimmed = rawDir.trim();
   if (/^[a-zA-Z]:[/\\]*$/.test(trimmed)) {
-    return path.join(`${trimmed.slice(0, 2)}\\`, "CatCut", "Footage Projects");
+    return path.join(`${trimmed.slice(0, 2)}\\`, "CatCut", folderName);
   }
   const resolved = path.resolve(trimmed);
   const normalized = resolved.toLowerCase().replace(/\\/g, "/");
+  const suffix = `/catcut/${folderName.toLowerCase()}`;
   if (
-    normalized.endsWith("/user data/footage projects") ||
-    normalized.endsWith("/catcut/footage projects") ||
-    normalized.endsWith("/catcut/footagefinder")
+    normalized.endsWith(suffix) ||
+    (folderName === "Footage Projects" &&
+      (normalized.endsWith("/user data/footage projects") || normalized.endsWith("/catcut/footagefinder"))) ||
+    (folderName === "Footage Videos" && normalized.endsWith("/catcut/footagevideos"))
   ) {
     return resolved;
   }
-  if (normalized.endsWith("/catcut")) return path.join(resolved, "Footage Projects");
-  return path.join(resolved, "CatCut", "Footage Projects");
+  if (normalized.endsWith("/catcut")) return path.join(resolved, folderName);
+  return path.join(resolved, "CatCut", folderName);
 }
 
 function resolveKnownFootageDirs(paths: BackendPaths, fsImpl: typeof nodeFs, platform: NodeJS.Platform): string[] {
@@ -220,7 +226,11 @@ export function createProjectsStaticRouter(deps: ProjectsStaticRouterDeps): Rout
     const projectDir = deps.projectStore.findExistingProjectDir(projectIdentifier);
     if (projectDir) {
       const contained = resolveContainedPath(projectDir, deps.paths.knownDraftsDirs(), fsImpl);
-      if (contained && fsImpl.existsSync(contained)) {
+      if (!contained) {
+        res.status(403).json({ error: "Forbidden" });
+        return;
+      }
+      if (fsImpl.existsSync(contained)) {
         if (!isSafeStaticTarget(contained, req.path, fsImpl)) {
           res.status(403).json({ error: "Forbidden" });
           return;

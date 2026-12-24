@@ -1,4 +1,5 @@
 import nodeChildProcess from "node:child_process";
+import crypto from "node:crypto";
 import nodeFs from "node:fs";
 import nodeOs from "node:os";
 import path from "node:path";
@@ -24,7 +25,12 @@ export interface UpdateRouterDeps {
 
 const DISABLED_FLAGS = new Set(["off", "disabled", "false", "0"]);
 const SAFE_VERSION_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
 const DEFAULT_UPDATE_TIMEOUT_MS = 5_000;
+
+function computeFileSha256(filePath: string, fsImpl: typeof nodeFs): string {
+  return crypto.createHash("sha256").update(fsImpl.readFileSync(filePath)).digest("hex");
+}
 
 function normalizeUpdateUrl(raw: unknown): string {
   const trimmed = String(raw ?? "").trim();
@@ -154,6 +160,19 @@ export function createUpdateRouter(deps: UpdateRouterDeps): Router {
       res.status(400).json({ success: false, error: "Updates are disabled (CATCUT_UPDATE_URL is not configured)." });
       return;
     }
+    if (!isLocalTestUpdate()) {
+      res.status(403).json({
+        success: false,
+        error: "Local update package installation is restricted to local test mode; use the verified hot updater.",
+      });
+      return;
+    }
+    const rawSha256 = (req.body as { sha256?: unknown } | undefined)?.sha256;
+    const expectedSha256 = typeof rawSha256 === "string" ? rawSha256.trim().toLowerCase() : "";
+    if (!SHA256_HEX_RE.test(expectedSha256)) {
+      res.status(400).json({ success: false, error: "Valid sha256 digest is required to install an update package." });
+      return;
+    }
 
     let stagingDir: string | null = null;
     let promoted = false;
@@ -180,6 +199,15 @@ export function createUpdateRouter(deps: UpdateRouterDeps): Router {
       if (!zipCandidate || !fsImpl.existsSync(zipCandidate) || isSymlink(zipCandidate, fsImpl)) {
         stagingDir = null;
         res.status(404).json({ success: false, error: "Update package not found" });
+        return;
+      }
+
+      const actualSha256 = computeFileSha256(zipCandidate, fsImpl);
+      const expectedBuf = Buffer.from(expectedSha256, "hex");
+      const actualBuf = Buffer.from(actualSha256, "hex");
+      if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
+        stagingDir = null;
+        res.status(400).json({ success: false, error: "Update package SHA-256 verification failed" });
         return;
       }
 

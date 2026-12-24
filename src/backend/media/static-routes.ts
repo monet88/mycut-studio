@@ -5,6 +5,7 @@ import type { R2CatalogService } from "../catalog/r2";
 import { asyncHandler } from "../core/errors";
 import { normalizeRequestPath } from "../core/http-auth";
 import type { BackendPaths } from "../core/paths";
+import { hasEncodedTraversal } from "../projects/static-routes";
 
 export interface MediaStaticRouterDeps {
   paths: BackendPaths;
@@ -43,14 +44,6 @@ function hasTraversalToken(value: string): boolean {
 
 function getRawPathname(rawUrl: string): string {
   return String(rawUrl || "/").split(/[?#]/, 1)[0] || "/";
-}
-
-function rawPathnameHasEncodedTraversal(rawPathname: string): boolean {
-  return (
-    rawPathname.includes("\\") ||
-    /%(?:25)*(?:2e|2f|5c|00)/i.test(rawPathname) ||
-    /(?:^|\/)\.\.(?:\/|$)/.test(rawPathname)
-  );
 }
 
 function isTsOwnedStaticPath(rawPath: string): boolean {
@@ -93,7 +86,7 @@ export function createMediaStaticRouter(deps: MediaStaticRouterDeps): Router {
 
   const rejectEncodedTraversal: RequestHandler = (req, res, next) => {
     const rawPathname = getRawPathname(req.originalUrl);
-    if (isTsOwnedStaticPath(rawPathname) && rawPathnameHasEncodedTraversal(rawPathname)) {
+    if (isTsOwnedStaticPath(rawPathname) && hasEncodedTraversal(rawPathname)) {
       res.status(403).json({ error: "Forbidden" });
       return;
     }

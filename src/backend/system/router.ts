@@ -4,6 +4,7 @@ import path from "node:path";
 import express, { type Router } from "express";
 import { z } from "zod";
 import { isValidProjectId } from "../../shared/contracts";
+import type { R2CatalogService } from "../catalog/r2";
 import { errorMessage, scrubSecret, sendError } from "../core/errors";
 import { isSymlink, resolveContainedPath, type BackendPaths } from "../core/paths";
 import {
@@ -11,9 +12,11 @@ import {
   isAllowedServiceUrl,
   isMaskedSecret,
   maskSettings,
+  normalizeEndpoint,
   type SettingsService,
 } from "../core/settings";
 import type { RuntimeService } from "../platform/runtime";
+import { normalizeFootageDir } from "../projects/static-routes";
 import { formatCacheBytes } from "../projects/store";
 
 export interface SystemRouterDeps {
@@ -23,6 +26,7 @@ export interface SystemRouterDeps {
     RuntimeService,
     "getResolvedAutoTtsDevice" | "setConfiguredTtsDevice" | "getBestFastEncoder"
   >;
+  r2Catalog?: Pick<R2CatalogService, "clearCache">;
   env?: NodeJS.ProcessEnv;
   fs?: typeof nodeFs;
   fetch?: typeof globalThis.fetch;
@@ -51,29 +55,6 @@ const AUDIO_FILE_RE = /\.(mp3|wav|m4a|aac|ogg|flac)$/i;
 const DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com";
 const DEFAULT_VERIFY_TIMEOUT_MS = 8_000;
 const DAY_MS = 24 * 60 * 60 * 1_000;
-
-function normalizeFootageDir(rawDir: unknown, fallbackDir: string, folderName: "Footage Projects" | "Footage Videos"): string {
-  if (typeof rawDir !== "string" || !rawDir.trim()) return fallbackDir;
-  const trimmed = rawDir.trim();
-  if (/^[a-zA-Z]:[/\\]*$/.test(trimmed)) {
-    return path.join(`${trimmed.slice(0, 2)}\\`, "CatCut", folderName);
-  }
-  const resolved = path.resolve(trimmed);
-  const normalized = resolved.toLowerCase().replace(/\\/g, "/");
-  const suffix = `/catcut/${folderName.toLowerCase()}`;
-  if (
-    normalized.endsWith(suffix) ||
-    (folderName === "Footage Projects" &&
-      (normalized.endsWith("/user data/footage projects") || normalized.endsWith("/catcut/footagefinder"))) ||
-    (folderName === "Footage Videos" && normalized.endsWith("/catcut/footagevideos"))
-  ) {
-    return resolved;
-  }
-  if (normalized.endsWith("/catcut")) {
-    return path.join(resolved, folderName);
-  }
-  return path.join(resolved, "CatCut", folderName);
-}
 
 export function sortGeminiModels(models: GeminiModelEntry[]): GeminiModelEntry[] {
   if (!Array.isArray(models)) return [];
@@ -470,21 +451,25 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
       }
       if (body.telemetryEnabled !== undefined) patch.telemetryEnabled = Boolean(body.telemetryEnabled);
       if (body.r2PublicDomain !== undefined) {
-        const trimmed = String(body.r2PublicDomain ?? "").trim().replace(/\/+$/, "");
-        if (!trimmed) {
+        const normalized = normalizeEndpoint(body.r2PublicDomain);
+        if (!normalized) {
           patch.r2PublicDomain = "";
-        } else if (!isAllowedServiceUrl(trimmed)) {
+        } else if (!isAllowedServiceUrl(normalized)) {
           sendError(res, 400, "Invalid R2 public domain URL");
           return;
         } else {
-          patch.r2PublicDomain = trimmed;
+          patch.r2PublicDomain = normalized;
         }
+      }
+      if (Array.isArray(body.favoriteFilters)) {
+        patch.favoriteFilters = body.favoriteFilters.filter((id): id is string => typeof id === "string");
       }
       if (body.shortcutsConfig !== undefined && body.shortcutsConfig && typeof body.shortcutsConfig === "object") {
         patch.shortcutsConfig = body.shortcutsConfig;
       }
 
       const saved = deps.settings.write(patch);
+      deps.r2Catalog?.clearCache();
       const ttsSettings = body.ttsSettings as { processingDevice?: unknown } | undefined;
       if (ttsSettings?.processingDevice !== undefined) {
         deps.runtime.setConfiguredTtsDevice(ttsSettings.processingDevice);
@@ -669,6 +654,7 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
     try {
       deps.runtime.setConfiguredTtsDevice("auto");
       const reset = deps.settings.reset();
+      deps.r2Catalog?.clearCache();
       res.json({
         success: true,
         config: maskSettings(reset, getSettingsExtras()),

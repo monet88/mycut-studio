@@ -733,7 +733,14 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
       const mediaAssets = (cfg.mediaAssets ?? []).map((asset) => {
         if (asset.type !== "video") return asset;
         const safeId = sanitizeSafeFileName(asset.id) ?? "";
-        const rawBase = path.basename(String(asset.url ?? "").replace(/^\//, "")).replace(/\.[^/.]+$/, "");
+        const rawUrlPath = String(asset.url ?? "").split(/[?#]/, 1)[0]!.replace(/^\//, "");
+        let decodedUrlPath = rawUrlPath;
+        try {
+          decodedUrlPath = decodeURIComponent(rawUrlPath);
+        } catch {
+          decodedUrlPath = rawUrlPath;
+        }
+        const rawBase = path.basename(decodedUrlPath).replace(/\.[^/.]+$/, "");
         if (typeof asset.proxyUrl === "string" && asset.proxyUrl) {
           const resolvedProxy = resolveMediaFilePath({ url: asset.proxyUrl, assetId: asset.id }, cfg.mediaAssets as MediaAssetLike[], {
             projectId,
@@ -791,11 +798,11 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
     }
   });
 
-  router.delete("/api/projects/:id", (req, res) => {
+  router.delete("/api/projects/:id", async (req, res) => {
     try {
       const projectId = String(req.params.id ?? "");
       const existingDir = deps.projectStore.findExistingProjectDir(projectId);
-      deps.projectStore.deleteProject(projectId);
+      await deps.projectStore.deleteProject(projectId);
       if (existingDir) evictFilmstripCacheForDir(existingDir);
       res.json({ success: true });
     } catch (err) {

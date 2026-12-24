@@ -87,6 +87,7 @@ export interface StoredSettings extends Record<string, unknown> {
   defaultImageDuration: number;
   telemetryEnabled: boolean;
   r2PublicDomain?: string;
+  favoriteFilters?: string[];
   ttsSettings?: Record<string, unknown>;
   voiceAiKeys?: Record<string, unknown>;
   knownDraftsDirs?: string[];
@@ -107,8 +108,10 @@ export interface AppFavorites {
 
 export type SettingsFsLike = Pick<
   typeof nodeFs,
-  "existsSync" | "readFileSync" | "writeFileSync" | "mkdirSync"
->;
+  "existsSync" | "readFileSync" | "writeFileSync" | "mkdirSync" | "renameSync"
+> & {
+  unlinkSync?: typeof nodeFs.unlinkSync;
+};
 
 export interface SettingsServiceOptions {
   paths: BackendPaths;
@@ -137,7 +140,7 @@ function isDisabledEndpointFlag(raw: unknown): boolean {
   return lower === "off" || lower === "disabled" || lower === "false" || lower === "0";
 }
 
-function normalizeEndpoint(raw: unknown): string {
+export function normalizeEndpoint(raw: unknown): string {
   const trimmed = String(raw ?? "").trim();
   if (!trimmed || isDisabledEndpointFlag(trimmed)) return "";
   return trimmed.replace(/\/+$/, "");
@@ -287,6 +290,7 @@ export function maskSettings(
     defaultImageDuration: settings.defaultImageDuration,
     telemetryEnabled: settings.telemetryEnabled === true,
     r2PublicDomain: normalizeEndpoint(settings.r2PublicDomain),
+    ...(Array.isArray(settings.favoriteFilters) ? { favoriteFilters: settings.favoriteFilters } : {}),
     importedAudio: settings.importedAudio,
     shortcutsConfig:
       settings.shortcutsConfig && typeof settings.shortcutsConfig === "object"
@@ -329,7 +333,24 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     return "en";
   };
 
-  const readStored = (): StoredSettings => {
+  let tempSeq = 0;
+  const writeFileAtomic = (filePath: string, data: unknown): void => {
+    ensureParentDir(filePath);
+    const tmpPath = `${filePath}.tmp_${process.pid}_${Date.now()}_${++tempSeq}`;
+    try {
+      fsImpl.writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf-8");
+      fsImpl.renameSync(tmpPath, filePath);
+    } catch (err) {
+      try {
+        if (fsImpl.existsSync(tmpPath)) fsImpl.unlinkSync?.(tmpPath);
+      } catch {
+        // Ignore temp file cleanup failures.
+      }
+      throw err;
+    }
+  };
+
+  const readStored = (throwOnCorrupt = false): StoredSettings => {
     const defaultDrafts = paths.defaultDraftsDir;
     const defaultMaterials = paths.defaultMaterialsDir;
     const defaultVideoRecord = paths.defaultVideoRecordDir;
@@ -412,7 +433,12 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
         telemetryEnabled: raw.telemetryEnabled === true,
         r2PublicDomain: normalizeEndpoint(raw.r2PublicDomain),
       };
-    } catch {
+    } catch (err) {
+      if (throwOnCorrupt) {
+        throw new Error(
+          `Existing server_config.json could not be parsed; refusing to overwrite: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
       return defaults;
     }
   };
@@ -427,7 +453,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
   };
 
   const write = (patch: Record<string, unknown>): StoredSettings => {
-    const current = readStored();
+    const current = readStored(true);
     const existingKeysById = new Map<string, StoredAiKey>();
     for (const item of current.aiKeys) {
       if (item?.id) existingKeysById.set(item.id, item);
@@ -599,13 +625,12 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       updatedAt: new Date().toISOString(),
     };
 
-    ensureParentDir(paths.serverConfigPath);
-    fsImpl.writeFileSync(paths.serverConfigPath, JSON.stringify(nextSettings, null, 2), "utf-8");
+    writeFileAtomic(paths.serverConfigPath, nextSettings);
     return nextSettings;
   };
 
   const reset = (): StoredSettings => {
-    const current = readStored();
+    const current = readStored(true);
     const defaultDrafts = normalizeDraftsDir(paths.defaultDraftsDir, paths.defaultDraftsDir);
     const knownDrafts = Array.from(
       new Set(
@@ -663,8 +688,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       updatedAt: new Date().toISOString(),
     };
 
-    ensureParentDir(paths.serverConfigPath);
-    fsImpl.writeFileSync(paths.serverConfigPath, JSON.stringify(nextSettings, null, 2), "utf-8");
+    writeFileAtomic(paths.serverConfigPath, nextSettings);
     return nextSettings;
   };
 
@@ -725,8 +749,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
     },
     writeFontFavorites(favorites: string[]): string[] {
       const filePath = fontFavoritesPath();
-      ensureParentDir(filePath);
-      fsImpl.writeFileSync(filePath, JSON.stringify({ favorites }, null, 2), "utf-8");
+      writeFileAtomic(filePath, { favorites });
       return favorites;
     },
     readAppFavorites(): AppFavorites {
@@ -757,8 +780,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
         updatedAt: new Date().toISOString(),
       };
       const filePath = appFavoritesPath();
-      ensureParentDir(filePath);
-      fsImpl.writeFileSync(filePath, JSON.stringify(next, null, 2), "utf-8");
+      writeFileAtomic(filePath, next);
       return next;
     },
   };

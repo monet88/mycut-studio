@@ -270,9 +270,73 @@ describe("ProjectStore (Slice 2)", () => {
     expect(directLinks.isAllowed(extA)).toBe(false);
     expect(directLinks.isAllowed(extB)).toBe(true);
 
-    store.deleteProject(created.id);
+    await store.deleteProject(created.id);
     expect(directLinks.isAllowed(extB)).toBe(false);
     store.dispose();
+  });
+
+  it("rewrites managed filePath on rename and serializes deleteProject behind queued updates", async () => {
+    const { store } = makeHarness();
+    const created = store.createProject("BeforeRename");
+    const oldVideo = path.join(created.projectDir!, "videos", "clip.mp4");
+    mkdirSync(path.dirname(oldVideo), { recursive: true });
+    writeFileSync(oldVideo, "vid");
+    await store.updateConfig(created.id, (cfg) => {
+      cfg.mediaAssets = [{ id: "m1", type: "video", filePath: oldVideo, isDirectLink: false }];
+      cfg.overlayClips = [{ id: "c1", type: "video", filePath: oldVideo, duration: 1, timelineStart: 0 }];
+    });
+    const newDir = store.renameProjectDir(created.id, "AfterRename");
+    const renamedCfg = store.readProjectConfig(created.id)!;
+    const expectedNewVideo = path.join(newDir, "videos", "clip.mp4");
+    expect(renamedCfg.mediaAssets?.[0]?.filePath).toBe(expectedNewVideo);
+    expect((renamedCfg.overlayClips?.[0] as { filePath?: string } | undefined)?.filePath).toBe(expectedNewVideo);
+
+    let releaseUpdate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseUpdate = resolve;
+    });
+    const pendingUpdate = store.updateConfig(created.id, async (cfg) => {
+      await gate;
+      cfg.name = "AfterRenameUpdated";
+    });
+    const pendingDelete = store.deleteProject(created.id);
+    releaseUpdate();
+    await Promise.all([pendingUpdate, pendingDelete]);
+    expect(existsSync(newDir)).toBe(false);
+    store.dispose();
+  });
+
+  it("decodes percent-encoded filenames in proxy-status", async () => {
+    const ctx = await startTestApp();
+    try {
+      const created = (await (
+        await ctx.api("/api/projects/create", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "SpaceProxy" }),
+        })
+      ).json()) as { project: { id: string; projectDir: string } };
+      const proxyPath = path.join(created.project.projectDir, "videos", "my clip_proxy720p.mp4");
+      mkdirSync(path.dirname(proxyPath), { recursive: true });
+      writeFileSync(proxyPath, Buffer.alloc(1500, 0xaa));
+      await ctx.instance.projectStore.updateConfig(created.project.id, (cfg) => {
+        cfg.mediaAssets = [
+          {
+            id: "vid_space",
+            type: "video",
+            name: "my clip.mp4",
+            url: `/projects/${created.project.id}/videos/my%20clip.mp4`,
+          },
+        ];
+      });
+      const res = await ctx.api(`/api/projects/${created.project.id}/proxy-status`);
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as { mediaAssets: Array<{ proxyStatus: string; proxyUrl?: string }> };
+      expect(json.mediaAssets[0]?.proxyStatus).toBe("ready");
+      expect(json.mediaAssets[0]?.proxyUrl).toContain("my%20clip_proxy720p.mp4");
+    } finally {
+      await ctx.close();
+    }
   });
 
   it("consolidates duplicate project folders and orphan split folders (legacy j$())", () => {
@@ -621,6 +685,24 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
       expect(Buffer.from(await staticRes.arrayBuffer())).toEqual(rawBytes);
       expect((await ctx.api(`/projects/${id}/..%2f..%2fserver_config.json`)).status).toBe(403);
       expect((await ctx.api(`/projects/${id}/images/does-not-exist.png`)).status).toBe(404);
+
+      // Symlinked project directory outside draftsDir returns 403 instead of falling through to static serveDir.
+      const outsideProj = path.join(ctx.root, "OutsideProj");
+      mkdirSync(outsideProj, { recursive: true });
+      writeFileSync(path.join(outsideProj, "secret.txt"), "top-secret", "utf8");
+      const symlinkProjId = "cc_symlink_escape";
+      const symlinkProjPath = path.join(path.dirname(created.projectDir), symlinkProjId);
+      let linkedProj = false;
+      try {
+        symlinkSync(outsideProj, symlinkProjPath, process.platform === "win32" ? "junction" : "dir");
+        linkedProj = true;
+      } catch {
+        // Host may disallow junctions/symlinks.
+      }
+      if (linkedProj) {
+        const escRes = await ctx.api(`/projects/${symlinkProjId}/secret.txt`);
+        expect(escRes.status).toBe(403);
+      }
 
       // Base64 upload.
       const b64Res = await ctx.api(`/api/projects/${id}/upload`, {

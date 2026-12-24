@@ -3,6 +3,7 @@ import nodeFs from "node:fs";
 import nodeOs from "node:os";
 import path from "node:path";
 import express, { type Request, type Response, type Router } from "express";
+import { resolveUiNextDir } from "../app/ui-serving";
 import { errorMessage, HttpError, sendError } from "../core/errors";
 import { resolveContainedPath, type BackendPaths } from "../core/paths";
 import type { DirectLinkRegistry } from "../media/direct-links";
@@ -22,7 +23,6 @@ import {
   buildAtempoFilters,
   normalizeBaseVisualTimeline,
   parallelMap,
-  parseFfmpegTimeSec,
   promoteTempFileAtomically,
   renderMaskMatte,
   renderOverlayClip,
@@ -97,6 +97,20 @@ function clampNonNegative(raw: unknown, max = 86_400): number {
   return Number.isFinite(n) && n >= 0 ? Math.min(max, n) : 0;
 }
 
+function normalizeTrackFlagSet(raw: unknown): Set<string> {
+  const out = new Set<string>();
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (item !== undefined && item !== null) out.add(String(item));
+    }
+  } else if (raw && typeof raw === "object") {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (v) out.add(String(k));
+    }
+  }
+  return out;
+}
+
 function buildAudioClipFilterChain(clip: ExportClipInput, isReversedSource: boolean): string {
   const speed = clampSpeed(clip.speed);
   const rawVol = Number(clip.volume);
@@ -109,9 +123,10 @@ function buildAudioClipFilterChain(clip: ExportClipInput, isReversedSource: bool
   filters.push(`volume=${volume}`);
   const fadeIn = Math.min(duration, clampNonNegative(clip.fadeIn));
   if (fadeIn > 0) filters.push(`afade=t=in:ss=0:d=${fadeIn.toFixed(3)}`);
-  const fadeOut = Math.min(Math.max(0, duration * speed - fadeIn), clampNonNegative(clip.fadeOut));
+  // atempo runs before afade, so the stream length is already timeline duration.
+  const fadeOut = Math.min(Math.max(0, duration - fadeIn), clampNonNegative(clip.fadeOut));
   if (fadeOut > 0) {
-    const startOut = Math.max(0, duration * speed - fadeOut);
+    const startOut = Math.max(0, duration - fadeOut);
     filters.push(`afade=t=out:st=${startOut.toFixed(3)}:d=${fadeOut.toFixed(3)}`);
   }
   filters.push("alimiter=limit=0.95");
@@ -129,15 +144,39 @@ function resolveOnDiskStickerPath(
     const clean = raw.trim().split(/[?#]/, 1)[0] ?? "";
     if (!clean) continue;
     if (clean.startsWith("/v2-assets/")) {
-      const rel = clean.slice("/v2-assets/".length);
-      if (!rel || rel.includes("..") || rel.includes("\\")) continue;
+      let rel: string;
+      try {
+        rel = decodeURIComponent(clean.slice("/v2-assets/".length));
+      } catch {
+        continue;
+      }
+      if (!rel || rel.includes("\0") || rel.includes("..") || rel.includes("\\")) continue;
       const distDir = paths.activeDistDir();
       if (!distDir) continue;
-      for (const base of [path.join(distDir, "ui-next", "v2-assets"), path.join(distDir, "v2-assets")]) {
-        const resolved = resolveContainedPath(path.join(base, rel), [base], fsImpl);
-        if (resolved && !resolved.toLowerCase().includes(".asar") && fsImpl.existsSync(resolved)) {
-          return resolved;
+      const uiNextDir = resolveUiNextDir(distDir, fsImpl);
+      const bases = [
+        ...(uiNextDir ? [path.join(uiNextDir, "v2-assets")] : []),
+        path.join(distDir, "v2-assets"),
+      ];
+      for (const base of bases) {
+        const assetPath = resolveContainedPath(path.join(base, rel), [base], fsImpl);
+        if (!assetPath || !fsImpl.existsSync(assetPath)) continue;
+        // Materialize into cacheDir/stickers so FFmpeg can read .asar assets and media containment allows it.
+        const stickersCacheDir = path.join(paths.cacheDir, "stickers");
+        const cachedPath = resolveContainedPath(path.join(stickersCacheDir, rel), [stickersCacheDir], fsImpl);
+        if (!cachedPath) continue;
+        if (!fsImpl.existsSync(cachedPath)) {
+          try {
+            const bytes = fsImpl.readFileSync(assetPath);
+            fsImpl.mkdirSync(path.dirname(cachedPath), { recursive: true });
+            const tmpPath = `${cachedPath}.tmp_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            fsImpl.writeFileSync(tmpPath, bytes);
+            fsImpl.renameSync(tmpPath, cachedPath);
+          } catch {
+            continue;
+          }
         }
+        return cachedPath;
       }
     } else if (clean.startsWith("/public/stickers/")) {
       const rel = clean.slice("/public/".length);
@@ -297,6 +336,13 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
       String(options.orientation || "horizontal"),
     );
 
+    const projectDir = projectId ? deps.projectStore.findExistingProjectDir(projectId) : null;
+    const allowedArtifactRoots = [
+      deps.paths.cacheDir,
+      deps.paths.jobsDir,
+      ...(projectDir ? [projectDir] : []),
+    ];
+
     let allClips: ExportClipInput[] = [];
     const hasVisualOverlays = rawOverlays.some(
       (c) => !c.disabled && (c.type === "video" || c.type === "image" || c.type === "compound"),
@@ -306,16 +352,20 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
         .filter((c) => !c.disabled && (Number(c.duration) || 0) > 0)
         .map((c) => {
           const preAnim = c.id ? preRenderedAnimClips[String(c.id)] : undefined;
-          if (typeof preAnim === "string" && fsImpl.existsSync(preAnim)) {
+          const safePreAnim =
+            typeof preAnim === "string" && preAnim.trim()
+              ? resolveContainedPath(preAnim, allowedArtifactRoots, fsImpl)
+              : null;
+          if (safePreAnim && fsImpl.existsSync(safePreAnim)) {
             return {
               ...c,
               type: "video",
               isFreeze: false,
               isPreRenderedAnim: true,
               assetId: undefined,
-              url: preAnim,
-              originalUrl: preAnim,
-              localUrl: preAnim,
+              url: safePreAnim,
+              originalUrl: safePreAnim,
+              localUrl: safePreAnim,
               mediaOffset: 0,
               speed: 1,
               scale: 100,
@@ -408,32 +458,14 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
     };
     res.on("close", onResClose);
 
-    const runFfmpegCmd = async (
-      args: string[],
-      timeoutMs: number,
-      onProgressSec?: (sec: number) => void,
-    ): Promise<void> => {
+    const runFfmpegCmd = async (args: string[], timeoutMs: number): Promise<void> => {
       if (abortController.signal.aborted) throw createCancelledError();
-      const procArgs = [...args];
-      if (!onProgressSec) {
-        await spawnWithAbort(deps.runtime.getFFmpegBin(), procArgs, {
-          env: deps.runtime.getSpawnEnv(),
-          timeoutMs,
-          signal: abortController.signal,
-          spawnFn: deps.spawnFn,
-        });
-        return;
-      }
-      // Run with stderr progress parsing via spawnFn or spawnWithAbort
-      const spawnFn = deps.spawnFn;
-      const result = await spawnWithAbort(deps.runtime.getFFmpegBin(), procArgs, {
+      await spawnWithAbort(deps.runtime.getFFmpegBin(), args, {
         env: deps.runtime.getSpawnEnv(),
         timeoutMs,
         signal: abortController.signal,
-        spawnFn,
+        spawnFn: deps.spawnFn,
       });
-      const parsedSec = parseFfmpegTimeSec(result.stderr);
-      if (parsedSec !== null) onProgressSec(parsedSec);
     };
 
     const cleanupJobDirs = () => {
@@ -455,16 +487,13 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
       deps.exportJobs.updateProgress(jobId, 1, "Preparing export...", true);
       fsImpl.mkdirSync(jobDir, { recursive: true });
 
-      const projectDir = projectId ? deps.projectStore.findExistingProjectDir(projectId) : null;
       const mediaAssets = Array.isArray(body.projectMediaAssets)
         ? (body.projectMediaAssets as MediaAssetLike[])
         : [];
-      const mutedTracks = (body.mutedTracks && typeof body.mutedTracks === "object"
-        ? body.mutedTracks
-        : {}) as Record<string, boolean>;
-      const hiddenTracks = (body.hiddenTracks && typeof body.hiddenTracks === "object"
-        ? body.hiddenTracks
-        : {}) as Record<string, boolean>;
+      const mutedTracksSet = normalizeTrackFlagSet(body.mutedTracks);
+      const hiddenTracksSet = normalizeTrackFlagSet(body.hiddenTracks);
+      const mutedTrackMap = Object.fromEntries(Array.from(mutedTracksSet, (k) => [k, true]));
+      const hiddenTrackMap = Object.fromEntries(Array.from(hiddenTracksSet, (k) => [k, true]));
 
       const resolveMedia = (clip: ExportClipInput) =>
         resolveClipMedia(clip, { projectId, projectDir, mediaAssets, deps, fsImpl });
@@ -484,7 +513,7 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
         const audioOnlyClips = allClips.filter(
           (c) =>
             c.type === "audio" &&
-            !mutedTracks[String(c.trackIndex ?? 3)] &&
+            !mutedTracksSet.has(String(c.trackIndex ?? 3)) &&
             !c.disabled &&
             (c.volume === undefined || Number(c.volume) > 1e-4) &&
             (Number(c.duration) || 0) > 0,
@@ -492,7 +521,7 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
         const videoAudioClips = allClips.filter(
           (c) =>
             c.type === "video" &&
-            !mutedTracks[String(c.trackIndex ?? 1)] &&
+            !mutedTracksSet.has(String(c.trackIndex ?? 1)) &&
             !c.disabled &&
             !c.audioExtracted &&
             (c.volume === undefined || Number(c.volume) > 1e-4) &&
@@ -544,7 +573,13 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
               audible,
               async (clip, idx) => {
                 const srcPath = resolveMedia(clip);
-                if (!srcPath) return null;
+                if (!srcPath) {
+                  addWarning({
+                    code: "AUDIO_CLIP_SKIPPED",
+                    message: `Audio clip "${String(clip.name || clip.id || idx)}" skipped: source media not found.`,
+                  });
+                  return null;
+                }
                 const wavPath = path.join(jobDir, `audioonly_${idx}.wav`);
                 const speed = clampSpeed(clip.speed);
                 const dur = Math.max(0.01, Number(clip.duration) || 0.01);
@@ -575,6 +610,10 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
                   }
                 } catch (err) {
                   if (isCancelledError(err)) throw err;
+                  addWarning({
+                    code: "AUDIO_CLIP_FAILED",
+                    message: `Audio clip "${String(clip.name || clip.id || idx)}" failed to render: ${errorMessage(err, "unknown error")}`,
+                  });
                 }
                 return null;
               },
@@ -644,10 +683,17 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
 
       // Video export pipeline
       const fps = Number(options.fps) || (options.frameRate ? Number.parseInt(String(options.frameRate), 10) : 30) || 30;
+      const rawCustomBitrate = options.customBitrateKbps ?? options.bitrateKbps;
+      const effectiveBitratePreset =
+        options.bitrate !== undefined && String(options.bitrate).trim() !== ""
+          ? String(options.bitrate)
+          : rawCustomBitrate !== undefined && rawCustomBitrate !== null && String(rawCustomBitrate).trim() !== ""
+            ? "custom"
+            : "Recommended";
       const { bitrateK, maxrateK, bufsizeK } = resolveExportBitrate(
         String(options.resolution || "1080P"),
-        String(options.bitrate || "Recommended"),
-        options.customBitrateKbps,
+        effectiveBitratePreset,
+        rawCustomBitrate,
       );
 
       let encoder: EncoderSpec = await deps.runtime.getBestFastEncoder();
@@ -659,12 +705,14 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
       const visualCandidates = allClips.filter(
         (c) =>
           (c.type === "video" || c.type === "image" || c.type === "compound") &&
-          !hiddenTracks[String(c.trackIndex ?? 1)] &&
+          !hiddenTracksSet.has(String(c.trackIndex ?? 1)) &&
           !c.disabled &&
           (Number(c.duration) || 0) > 0,
       );
       const baseTrackCandidates = visualCandidates.filter(
-        (c) => c.type === "video" || (c.type === "image" && !(Array.isArray(c.keyframes) && c.keyframes.length > 0)),
+        (c) =>
+          !c.isStickerClip &&
+          (c.type === "video" || (c.type === "image" && !(Array.isArray(c.keyframes) && c.keyframes.length > 0))),
       );
       const minBaseTrack =
         baseTrackCandidates.length > 0 ? Math.min(...baseTrackCandidates.map((c) => Number(c.trackIndex) || 1)) : 1;
@@ -672,7 +720,7 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
       const isOverlayClip = (c: ExportClipInput): boolean => {
         const track = Number(c.trackIndex) || 1;
         const hasKf = Array.isArray(c.keyframes) && c.keyframes.length > 0;
-        return Boolean((c.type === "image" && hasKf) || track > minBaseTrack);
+        return Boolean(c.isStickerClip || (c.type === "image" && hasKf) || track > minBaseTrack);
       };
 
       const baseRaw = visualCandidates.filter((c) => !isOverlayClip(c));
@@ -691,7 +739,7 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
       const effectClips = rawOverlays.filter(
         (c) =>
           (c.type === "effect" || c.type === "filter") &&
-          !hiddenTracks[String(c.trackIndex ?? 1)] &&
+          !hiddenTracksSet.has(String(c.trackIndex ?? 1)) &&
           !c.disabled &&
           c.enabled !== false &&
           (c.filterId || c.effectId),
@@ -722,10 +770,10 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
         textClips,
         audioClips,
         timelineEffectClips: effectClips,
-        mutedTracks,
-        hiddenTracks,
+        mutedTracks: mutedTrackMap,
+        hiddenTracks: hiddenTrackMap,
         hasTransitions,
-        options,
+        options: { ...options, bitrate: effectiveBitratePreset },
         targetWidth: dims.width,
         targetHeight: dims.height,
         targetFps: fps,
@@ -780,18 +828,24 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
           c.type === "video" &&
           !c.isStickerLoop &&
           c.audioExtracted !== true &&
-          !mutedTracks[String(c.trackIndex ?? 1)] &&
+          !mutedTracksSet.has(String(c.trackIndex ?? 1)) &&
           (c.volume === undefined || Number(c.volume) > 1e-4),
       );
       const audibleTrackClips = audioClips.filter(
-        (c) => !mutedTracks[String(c.trackIndex ?? 3)] && (c.volume === undefined || Number(c.volume) > 1e-4),
+        (c) => !mutedTracksSet.has(String(c.trackIndex ?? 3)) && (c.volume === undefined || Number(c.volume) > 1e-4),
       );
 
       const audioItems: Array<{ path: string; timelineStart: number }> = [];
       for (let i = 0; i < audibleBaseVideo.length; i += 1) {
         const c = audibleBaseVideo[i]!;
         const src = resolveMedia(c);
-        if (!src) continue;
+        if (!src) {
+          addWarning({
+            code: "AUDIO_CLIP_SKIPPED",
+            message: `Video audio clip "${String(c.name || c.id || i)}" skipped: source media not found.`,
+          });
+          continue;
+        }
         const hasAudio = await deps.mediaProbe.probeAudio(src).catch(() => null);
         if (!hasAudio) continue;
         const outWav = path.join(jobDir, `vaudio_${i}.wav`);
@@ -824,7 +878,13 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
       for (let i = 0; i < audibleTrackClips.length; i += 1) {
         const c = audibleTrackClips[i]!;
         const src = resolveMedia(c);
-        if (!src) continue;
+        if (!src) {
+          addWarning({
+            code: "AUDIO_CLIP_SKIPPED",
+            message: `Audio clip "${String(c.name || c.id || i)}" skipped: source media not found.`,
+          });
+          continue;
+        }
         const outWav = path.join(jobDir, `aaudio_${i}.wav`);
         const speed = Math.max(0.05, Number(c.speed) || 1);
         const dur = Math.max(0.01, Number(c.duration) || 0.01);
@@ -948,6 +1008,10 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
 
               const srcPath = resolveMedia(clip);
               if (!srcPath) {
+                addWarning({
+                  code: "CLIP_MEDIA_MISSING",
+                  message: `Visual clip "${clip.name}" replaced with black gap: source media not found.`,
+                });
                 await runFfmpegCmd(
                   [
                     "-y",
@@ -1045,8 +1109,17 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
                   return outPath;
                 } catch (cpuErr) {
                   if (cpuErr instanceof HttpError || isCancelledError(cpuErr)) throw cpuErr;
+                  addWarning({
+                    code: "CLIP_RENDER_FAILED",
+                    message: `Visual clip "${clip.name}" failed to render: ${errorMessage(cpuErr, "unknown error")}`,
+                  });
+                  return null;
                 }
               }
+              addWarning({
+                code: "CLIP_RENDER_FAILED",
+                message: `Visual clip "${clip.name}" failed to render: ${errorMessage(err, "unknown error")}`,
+              });
               return null;
             }
           },
@@ -1102,7 +1175,13 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
           sortedOverlays,
           async (ov, idx): Promise<OverlayRenderItem | null> => {
             const srcPath = resolveMedia(ov);
-            if (!srcPath) return null;
+            if (!srcPath) {
+              addWarning({
+                code: "OVERLAY_SKIPPED",
+                message: `Overlay clip "${String(ov.name || ov.id || idx)}" skipped: source media not found.`,
+              });
+              return null;
+            }
             const start = Math.max(0, Number(ov.timelineStart) || 0);
             const dur = Math.max(0.04, Number(ov.duration) || 1);
             const mattePath = await renderMaskMatte({
@@ -1137,7 +1216,13 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
                 fsImpl,
                 spawnFn: deps.spawnFn,
               });
-              if (!ok) return null;
+              if (!ok) {
+                addWarning({
+                  code: "OVERLAY_RENDER_FAILED",
+                  message: `Overlay clip "${String(ov.name || ov.id || idx)}" could not be rendered.`,
+                });
+                return null;
+              }
               return {
                 kind: "mov",
                 path: movPath,
@@ -1174,12 +1259,21 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
       ).filter((item): item is OverlayRenderItem => Boolean(item));
 
       for (const tint of filterTintOverlays) {
-        if (typeof tint.path === "string" && fsImpl.existsSync(tint.path)) {
+        if (typeof tint.path !== "string" || !tint.path.trim()) continue;
+        const safeTintPath = resolveContainedPath(tint.path, allowedArtifactRoots, fsImpl);
+        if (!safeTintPath) {
+          addWarning({
+            code: "OVERLAY_REJECTED",
+            message: `Filter tint overlay rejected: path outside allowed directories.`,
+          });
+          continue;
+        }
+        if (fsImpl.existsSync(safeTintPath)) {
           const start = Math.max(0, Number(tint.start) || 0);
           const end = Math.max(start + 0.04, Number(tint.end) || start + 0.05);
           overlayItems.push({
             kind: "tint",
-            path: tint.path,
+            path: safeTintPath,
             start,
             end,
             trackIndex: 0,
@@ -1199,6 +1293,8 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
         await runFfmpegCmd(
           [
             "-y",
+            "-protocol_whitelist",
+            "file,pipe",
             "-i",
             combinedVideoPath,
             "-i",
@@ -1280,6 +1376,8 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
           await runFfmpegCmd(
             [
               "-y",
+              "-protocol_whitelist",
+              "file,pipe",
               ...(isCpu && isLowRam ? ["-threads", "2"] : []),
               ...inputs,
               "-filter_complex_script",
@@ -1320,7 +1418,7 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
       // WebM VP9 + Opus two-stage transcode
       if (isWebm) {
         deps.exportJobs.updateProgress(jobId, 58, "Encoding WebM (VP9 + Opus)...");
-        const isCustom = String(options.bitrate || "").toLowerCase() === "custom";
+        const isCustom = effectiveBitratePreset.toLowerCase() === "custom";
         const webmBitrateK = Math.max(400, isCustom ? bitrateK : Math.round(bitrateK * 0.72));
         const webmMaxrateK = Math.round(webmBitrateK * 1.15);
         const webmBufsizeK = Math.round(webmBitrateK * 1.5);

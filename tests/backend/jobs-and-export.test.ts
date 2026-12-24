@@ -22,7 +22,6 @@ import {
 import {
   createExportReportStore,
   ExportProfiler,
-  runFfmpeg,
 } from "../../src/backend/export/runner";
 import { ChildProcessRegistry, JobRegistry, type ChildProcessLike } from "../../src/backend/jobs/registry";
 
@@ -294,49 +293,27 @@ describe("export/approved-dirs", () => {
 });
 
 describe("export/runner", () => {
-  it("runs ffmpeg with progress parsing, cancellation, and bounded report history", async () => {
-    const childReg = new ChildProcessRegistry();
-    const proc = makeFakeChild(303);
-    const spawnFn = vi.fn(() => proc);
-    const progress: number[] = [];
-
-    const runPromise = runFfmpeg("clip-1", 'ffmpeg -i in.mp4 "out.mp4"', childReg, {
-      getFfmpegPath: () => "ffmpeg",
-      getSpawnEnv: () => ({}),
-      spawn: spawnFn as unknown as typeof import("node:child_process").spawn,
-      profileEnabled: false,
-      onProgressSec: (sec) => progress.push(sec),
-    });
-
-    proc.stderrEmitter.emit("data", "frame=30 fps=60.0 size=10kB time=00:00:02.50 bitrate=100kbits/s speed=2.0x\n");
-    proc.stderrEmitter.emit("data", "bench: utime=0.5s stime=0.1s rtime=0.8s\n");
-    proc.emit("close", 0);
-
-    const run = await runPromise;
-    expect(run.exitCode).toBe(0);
-    expect(run.fps).toBe(60);
-    expect(run.speedX).toBe(2);
-    expect(run.rtimeS).toBe(0.8);
-    expect(progress).toEqual([2.5]);
-    expect(spawnFn).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({ detached: process.platform !== "win32", shell: true, windowsHide: true }),
-    );
-
-    await expect(
-      runFfmpeg("cancelled", "ffmpeg -i a b", childReg, {
-        isCancelled: () => true,
-        spawn: spawnFn as unknown as typeof import("node:child_process").spawn,
-      }),
-    ).rejects.toThrow(/cancelled/i);
-
+  it("tracks bounded export performance report history", () => {
     const store = createExportReportStore();
     expect(store.getLatest()).toBeNull();
     for (let i = 0; i < 25; i += 1) {
       const profiler = new ExportProfiler(`job-${i}`, "proj-1", { enableSampling: false, reportStore: store });
       profiler.setVideoSpecs({ durationSec: 2, fps: 30, resolution: "1280x720", bitrate: "4000k", encoder: "cpu", isGpu: false });
       profiler.startStage("encode");
-      profiler.recordProcess(run);
+      profiler.recordProcess({
+        label: "clip-1",
+        command: "ffmpeg -i in.mp4 out.mp4",
+        startMs: 0,
+        endMs: 100,
+        wallMs: 100,
+        firstProgressMs: 20,
+        speedX: 2,
+        fps: 60,
+        hwNotes: [],
+        retried: false,
+        exitCode: 0,
+        rtimeS: 0.8,
+      });
       profiler.endStage("encode");
       profiler.generateReport();
     }

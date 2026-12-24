@@ -4,7 +4,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import express, { type Request, type Response, type Router } from "express";
 import { sanitizeSafeFileName } from "../../shared/contracts";
-import { errorMessage, sendError } from "../core/errors";
+import { errorMessage, HttpError, sendError } from "../core/errors";
 import { isSymlink, resolveContainedPath, type BackendPaths, type ContainFsLike } from "../core/paths";
 import { writeStreamingStoreZip, type ZipStoreEntryInput } from "../footage/zip-store";
 import type { DirectLinkRegistry } from "../media/direct-links";
@@ -14,6 +14,13 @@ import { resolveProjectMediaPath, verifyProjectOrDirectLinkPath } from "../proje
 import type { ProjectStore } from "../projects/store";
 import type { ApprovedExportDirStore } from "./approved-dirs";
 import type { ExportJobManager } from "./jobs";
+import {
+  buildAtempoFilters,
+  resolveApprovedExportDestination,
+  splitCliFlags,
+} from "./video-export-helpers";
+
+const ZIP_EXPORT_EXTENSIONS = new Set([".zip"]);
 
 export type TimelineZipFsLike = ContainFsLike &
   Pick<
@@ -36,7 +43,7 @@ export interface TimelineZipRouterDeps {
   paths: BackendPaths;
   runtime: Pick<RuntimeService, "getFFmpegBin" | "getSpawnEnv" | "getBestFastEncoder">;
   directLinks: Pick<DirectLinkRegistry, "isAllowed">;
-  approvedExportDirs: Pick<ApprovedExportDirStore, "getAllowedRoots">;
+  approvedExportDirs: Pick<ApprovedExportDirStore, "getAllowedRoots" | "ensureAllowedDir">;
   projectStore: Pick<ProjectStore, "findExistingProjectDir">;
   exportJobs: Pick<ExportJobManager, "registerJob" | "completeJob" | "pinDir">;
   fs?: TimelineZipFsLike;
@@ -81,30 +88,6 @@ function parseBenchmarkMetrics(stderr: string): { fps: number | null; speedX: nu
     }
   }
   return { fps, speedX, hwNotes };
-}
-
-function splitCliFlags(flags: string): string[] {
-  return flags
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-}
-
-function buildAtempoFilters(speed: number): string[] {
-  const filters: string[] = [];
-  let rem = speed;
-  while (rem < 0.5) {
-    filters.push("atempo=0.5");
-    rem /= 0.5;
-  }
-  while (rem > 2.0) {
-    filters.push("atempo=2.0");
-    rem /= 2.0;
-  }
-  if (Math.abs(rem - 1) > 0.01) {
-    filters.push(`atempo=${rem.toFixed(4)}`);
-  }
-  return filters;
 }
 
 function findFirstVideoInRoots(roots: readonly string[], fsImpl: TimelineZipFsLike): string | null {
@@ -375,6 +358,9 @@ export function createExportTimelineZipRouter(deps: TimelineZipRouterDeps): Rout
         rawOptions && typeof rawOptions === "object" && !Array.isArray(rawOptions)
           ? (rawOptions as Record<string, unknown>)
           : {};
+      const includeMedia = body.includeMedia !== false && options.includeMedia !== false;
+      const requestedExportTo =
+        typeof options.exportTo === "string" && options.exportTo.trim() ? options.exportTo.trim() : undefined;
 
       const projectDir = projectId ? deps.projectStore.findExistingProjectDir(projectId) : null;
       let diskConfig: Record<string, unknown> | null = null;
@@ -567,15 +553,16 @@ export function createExportTimelineZipRouter(deps: TimelineZipRouterDeps): Rout
             const outPath = path.join(audioDir, fileName);
             const rawVol = Number(clip.volume);
             const vol = Number.isFinite(rawVol) && rawVol >= 0 ? Math.min(10, rawVol) : 1;
-            const volFilter = `volume=${vol}`;
+            const atempoChain = Math.abs(speed - 1) > 0.01 ? buildAtempoFilters(speed) : [];
+            const audioFilter = [...atempoChain, `volume=${vol}`].join(",");
             try {
               await spawnWithAbort(
                 ffmpegBin,
-                ["-y", "-ss", String(offsetSec), "-t", String(durationSec), "-i", srcPath, "-af", volFilter, "-c:a", "libmp3lame", "-b:a", "192k", outPath],
+                ["-y", "-ss", String(offsetSec), "-t", sourceReadDur, "-i", srcPath, "-af", audioFilter, "-c:a", "libmp3lame", "-b:a", "192k", outPath],
                 { env: spawnEnv, signal: ac.signal, spawnFn: deps.spawnFn },
               );
               if (!isCancelled() && fsImpl.existsSync(outPath)) {
-                exportedFiles[idx] = { type: "audio", name: fileName, duration: durationSec, offset: offsetSec };
+                exportedFiles[idx] = { type: "audio", name: fileName, duration: durationSec, offset: offsetSec, speed };
                 clipNameById.set(clip.id, fileName);
               }
             } catch (err) {
@@ -604,14 +591,16 @@ export function createExportTimelineZipRouter(deps: TimelineZipRouterDeps): Rout
           }
         }
       };
-      await Promise.all(Array.from({ length: workerCount }, () => runClipWorker()));
+      if (includeMedia) {
+        await Promise.all(Array.from({ length: workerCount }, () => runClipWorker()));
+      }
 
       if (isCancelled()) {
         sendError(res, 499, "Export ZIP cancelled");
         return;
       }
 
-      if (projectDir) {
+      if (includeMedia && projectDir) {
         const srcThumbs = path.join(projectDir, "thumbnails");
         if (fsImpl.existsSync(srcThumbs) && !isSymlink(srcThumbs, fsImpl)) {
           try {
@@ -636,11 +625,12 @@ export function createExportTimelineZipRouter(deps: TimelineZipRouterDeps): Rout
 
       const exportedClips = rawClips.map((clip) => {
         const mappedName = clipNameById.get(clip.id);
+        const encodedName = mappedName ? encodeURIComponent(mappedName) : "";
         if (clip.type === "video" || clip.type === "compound") {
           return {
             ...clip,
-            url: mappedName ? `/videos/${mappedName}` : clip.url,
-            originalUrl: mappedName ? `/videos/${mappedName}` : clip.originalUrl,
+            url: encodedName ? `/videos/${encodedName}` : clip.url,
+            originalUrl: encodedName ? `/videos/${encodedName}` : clip.originalUrl,
             mediaOffset: 0,
             originalDuration: clip.duration,
           };
@@ -648,8 +638,8 @@ export function createExportTimelineZipRouter(deps: TimelineZipRouterDeps): Rout
         if (clip.type === "audio") {
           return {
             ...clip,
-            url: mappedName ? `/audio/${mappedName}` : clip.url,
-            originalUrl: mappedName ? `/audio/${mappedName}` : clip.originalUrl,
+            url: encodedName ? `/audio/${encodedName}` : clip.url,
+            originalUrl: encodedName ? `/audio/${encodedName}` : clip.originalUrl,
             mediaOffset: 0,
             originalDuration: clip.duration,
           };
@@ -657,8 +647,8 @@ export function createExportTimelineZipRouter(deps: TimelineZipRouterDeps): Rout
         if (clip.type === "image") {
           return {
             ...clip,
-            url: mappedName ? `/images/${mappedName}` : clip.url,
-            originalUrl: mappedName ? `/images/${mappedName}` : clip.originalUrl,
+            url: encodedName ? `/images/${encodedName}` : clip.url,
+            originalUrl: encodedName ? `/images/${encodedName}` : clip.originalUrl,
           };
         }
         return { ...clip };
@@ -728,13 +718,29 @@ export function createExportTimelineZipRouter(deps: TimelineZipRouterDeps): Rout
       }
 
       const safeZipPrefix = sanitizeSafeFileName(finalName) || "CatCut_Project";
-      const zipName = `${safeZipPrefix}_timeline_${now()}.zip`;
-      if (!fsImpl.existsSync(deps.paths.publicDir)) {
-        fsImpl.mkdirSync(deps.paths.publicDir, { recursive: true });
-      }
-      destZipPath = resolveContainedPath(path.join(deps.paths.publicDir, zipName), [deps.paths.publicDir], fsImpl);
-      if (!destZipPath) {
-        throw new Error("Invalid ZIP destination path");
+      let zipName = `${safeZipPrefix}_timeline_${now()}.zip`;
+      let inPublicDir = true;
+      if (requestedExportTo) {
+        const destination = resolveApprovedExportDestination(
+          requestedExportTo,
+          `${safeZipPrefix}_timeline_${now()}`,
+          ".zip",
+          deps.approvedExportDirs,
+          deps.paths.publicDir,
+          fsImpl,
+          ZIP_EXPORT_EXTENSIONS,
+        );
+        zipName = destination.fileName;
+        destZipPath = destination.finalPath;
+        inPublicDir = Boolean(resolveContainedPath(destZipPath, [deps.paths.publicDir], fsImpl));
+      } else {
+        if (!fsImpl.existsSync(deps.paths.publicDir)) {
+          fsImpl.mkdirSync(deps.paths.publicDir, { recursive: true });
+        }
+        destZipPath = resolveContainedPath(path.join(deps.paths.publicDir, zipName), [deps.paths.publicDir], fsImpl);
+        if (!destZipPath) {
+          throw new Error("Invalid ZIP destination path");
+        }
       }
 
       const entries = collectStagingZipEntries(stagingDir, fsImpl);
@@ -749,8 +755,10 @@ export function createExportTimelineZipRouter(deps: TimelineZipRouterDeps): Rout
       res.json({
         status: "success",
         message: "Project ZIP archive exported successfully!",
-        downloadUrl: `/public/${zipName}`,
+        downloadUrl: inPublicDir ? `/public/${encodeURIComponent(zipName)}` : "",
         zipName,
+        zipPath: destZipPath,
+        savedPath: destZipPath,
         totalFiles: validFiles.length,
       });
     } catch (err) {
@@ -763,6 +771,10 @@ export function createExportTimelineZipRouter(deps: TimelineZipRouterDeps): Rout
           }
         }
         if (!res.writableEnded) sendError(res, 499, "Export ZIP cancelled");
+        return;
+      }
+      if (err instanceof HttpError) {
+        if (!res.writableEnded) sendError(res, err.status, err.message);
         return;
       }
       if (!res.writableEnded) {

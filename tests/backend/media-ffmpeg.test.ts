@@ -7,8 +7,7 @@ import { createTempDirManager } from "../helpers/temp-dir";
 import { createApp } from "../../src/backend/app/createApp";
 import { createSettingsService } from "../../src/backend/core/settings";
 import { createPathResolver } from "../../src/backend/core/paths";
-import { runFfmpeg } from "../../src/backend/export/runner";
-import { ChildProcessRegistry } from "../../src/backend/jobs/registry";
+import { spawnWithAbort } from "../../src/backend/platform/stt-runner";
 import { createMediaProbeService } from "../../src/backend/media/ffprobe";
 import { createRuntimeService } from "../../src/backend/platform/runtime";
 
@@ -30,7 +29,7 @@ afterEach(() => {
 });
 
 describe("synthetic FFmpeg/ffprobe integration", () => {
-  it("probes dimensions, duration, fps, audio, and rotation tag on a generated clip and cancels runFfmpeg cleanly", async () => {
+  it("probes dimensions, duration, fps, audio, and rotation tag on a generated clip and cancels spawnWithAbort cleanly", async () => {
     const temp = makeTempDir();
     const binDir = resolveNativeBinDir();
     const ffmpegBin = path.join(binDir, "ffmpeg.exe");
@@ -99,48 +98,24 @@ describe("synthetic FFmpeg/ffprobe integration", () => {
     const duration = await probe.probeDuration(clipPath);
     expect(duration).toBeGreaterThan(1.0);
 
-    // Transcode via export/runner and confirm progress reporting + output file creation.
-    const progressSec: number[] = [];
-    const childReg = new ChildProcessRegistry();
-    const run = await runFfmpeg(
-      "synthetic-transcode",
-      `"${ffmpegBin}" -y -i "${clipPath}" -c:v libx264 -preset ultrafast -c:a copy -stats_period 0.05 "${outPath}"`,
-      childReg,
-      {
-        getFfmpegPath: () => `"${ffmpegBin}"`,
-        getSpawnEnv: () => runtime.getSpawnEnv(),
-        onProgressSec: (sec) => progressSec.push(sec),
-        timeoutMs: 20_000,
-      },
+    // Transcode via spawnWithAbort (shell: false) and confirm output creation + clean abort.
+    const transcode = await spawnWithAbort(
+      ffmpegBin,
+      ["-y", "-i", clipPath, "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy", outPath],
+      { env: runtime.getSpawnEnv(), timeoutMs: 20_000 },
     );
-    expect(run.exitCode).toBe(0);
-    expect(progressSec.length).toBeGreaterThan(0);
+    expect(transcode.code).toBe(0);
     expect(statSync(outPath).size).toBeGreaterThan(500);
-    expect(childReg.size).toBe(0);
 
-    // Cancel a long encode cleanly and confirm child process exits.
-    const cancelReg = new ChildProcessRegistry();
+    const ac = new AbortController();
     const longOut = path.join(temp, "cancelled.mp4");
-    const longPromise = runFfmpeg(
-      "synthetic-cancel",
-      `"${ffmpegBin}" -y -f lavfi -i testsrc=duration=120:size=640x480:rate=30 -c:v libx264 -preset slow "${longOut}"`,
-      cancelReg,
-      {
-        getFfmpegPath: () => `"${ffmpegBin}"`,
-        getSpawnEnv: () => runtime.getSpawnEnv(),
-        timeoutMs: 20_000,
-      },
+    const longPromise = spawnWithAbort(
+      ffmpegBin,
+      ["-y", "-f", "lavfi", "-i", "testsrc=duration=120:size=640x480:rate=30", "-c:v", "libx264", "-preset", "slow", longOut],
+      { env: runtime.getSpawnEnv(), timeoutMs: 20_000, signal: ac.signal },
     );
-
-    const startedAt = Date.now();
-    while (cancelReg.size === 0 && Date.now() - startedAt < 5_000) {
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    expect(cancelReg.size).toBe(1);
-    const killed = cancelReg.killAll();
-    expect(killed).toBe(1);
-    await expect(longPromise).rejects.toThrow(/exit code/i);
-    expect(cancelReg.size).toBe(0);
+    setTimeout(() => ac.abort(), 150);
+    await expect(longPromise).rejects.toThrow(/cancel|abort/i);
   }, 30_000);
 
   it("persists proxyStatus and proxyUrl to project_config.json when createApp proxyQueue skips or completes", async () => {

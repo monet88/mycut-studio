@@ -928,7 +928,7 @@ describe("HotUpdater", () => {
         return downloadAndHashFile(downloadUrl, destPath, expectedSize, onProgress, opts);
       },
       execFile: async (_file, args) => {
-        if (args[0] === "-tf") return { stdout: "dist/index.html\n" };
+        if (args[0] === "-tvf") return { stdout: "-rw-r--r-- 0 0 0 12 Jan 1 2026 dist/index.html\n" };
         const staging = args[args.indexOf("-C") + 1];
         mkdirSync(path.join(staging, "dist"), { recursive: true });
         writeFileSync(path.join(staging, "dist", "index.html"), "<html>demo</html>");
@@ -1034,7 +1034,12 @@ describe("HotUpdater", () => {
     expect(existsSync(mismatchDest)).toBe(false);
 
     const execFile = vi.fn(async (_file: string, args: readonly string[]) => {
-      if (args[0] === "-tf") return { stdout: "dist/index.html\n../../escape.txt\n" };
+      if (args[0] === "-tvf") {
+        return {
+          stdout:
+            "-rw-r--r-- 0 0 0 12 Jan 1 2026 dist/index.html\n-rw-r--r-- 0 0 0 5 Jan 1 2026 ../../escape.txt\n",
+        };
+      }
       throw new Error("tar extract must not run for traversal listing");
     });
     const traversalFixture = createUpdaterFixture({
@@ -1055,30 +1060,20 @@ describe("HotUpdater", () => {
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/Unsafe archive traversal entry/);
     expect(execFile).toHaveBeenCalledTimes(1);
-    expect(execFile).toHaveBeenCalledWith("tar.exe", ["-tf", expect.stringContaining("ota-1.5.0.zip.tmp")]);
+    expect(execFile).toHaveBeenCalledWith("tar.exe", ["-tvf", expect.stringContaining("ota-1.5.0.zip.tmp")]);
 
-    // Symlink/junction entry detected after extract aborts before promoting stagingDir.
+    // Symlink entry in tar -tvf listing aborts BEFORE extraction runs.
     const symlinkExecFile = vi.fn(async (_file: string, args: readonly string[]) => {
-      if (args[0] === "-tf") return { stdout: "dist/index.html\nevil-link\n" };
-      const staging = args[args.indexOf("-C") + 1];
-      mkdirSync(path.join(staging, "dist"), { recursive: true });
-      writeFileSync(path.join(staging, "dist", "index.html"), "<html>ok</html>");
-      writeFileSync(path.join(staging, "evil-link"), "placeholder");
-      return { stdout: "" };
+      if (args[0] === "-tvf") {
+        return {
+          stdout:
+            "-rw-r--r-- 0 0 0 12 Jan 1 2026 dist/index.html\nlrwxr-xr-x 0 0 0 0 Jan 1 2026 evil-link -> /etc/passwd\n",
+        };
+      }
+      throw new Error("tar extract must not run for symlink listing");
     });
-    const nodeFs = await import("node:fs");
-    const wrappedOriginalFs = {
-      ...nodeFs,
-      lstatSync: ((target: Parameters<typeof nodeFs.lstatSync>[0]) => {
-        if (String(target).endsWith("evil-link")) {
-          return { isSymbolicLink: () => true, isDirectory: () => false };
-        }
-        return nodeFs.lstatSync(target);
-      }) as typeof nodeFs.lstatSync,
-    } as typeof nodeFs;
     const symlinkFixture = createUpdaterFixture({
       isPackaged: false,
-      originalFs: wrappedOriginalFs,
       env: { CATCUT_UPDATE_URL: "https://updates.example.com/version.json" },
       fetchManifest: async () => ({
         version: "1.6.0",
@@ -1093,7 +1088,8 @@ describe("HotUpdater", () => {
     await symlinkFixture.updater.checkForUpdates("1.0.3");
     const symlinkResult = await symlinkFixture.updater.performHotUpdate(null, "1.0.3");
     expect(symlinkResult.success).toBe(false);
-    expect(symlinkResult.error).toMatch(/Unsafe symlink entry/);
+    expect(symlinkResult.error).toMatch(/Unsafe archive entry type/);
+    expect(symlinkExecFile).toHaveBeenCalledTimes(1);
     expect(existsSync(path.join(symlinkFixture.updater.getAppsDir(), "1.6.0"))).toBe(false);
   });
 

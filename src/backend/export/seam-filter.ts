@@ -416,17 +416,20 @@ export function buildGlSeamExtractFilter(opts: {
       ? Number.isFinite(scaleAll) ? Math.abs(scaleAll) : 100
       : Number.isFinite(scaleY) ? Math.abs(scaleY) : 100) / 100;
 
-  const isVertical = safeH > safeW;
-  const posScale = safeH / (isVertical ? 1920 : 1080);
   const rawPosX = Number(style.positionX ?? 0);
   const rawPosY = Number(style.positionY ?? 0);
-  const actualPosX = Math.round((Number.isFinite(rawPosX) ? rawPosX : 0) * posScale);
-  const actualPosY = Math.round((Number.isFinite(rawPosY) ? rawPosY : 0) * posScale);
+  const actualPosX = Math.round(((Number.isFinite(rawPosX) ? rawPosX : 0) / 100) * safeW);
+  const actualPosY = Math.round(((Number.isFinite(rawPosY) ? rawPosY : 0) / 100) * safeH);
 
   const hflip = Boolean(
-    (Number.isFinite(scaleX) && scaleX < 0) || style.mirror || style.isMirrored || style.flipH,
+    (uniform ? Number.isFinite(scaleAll) && scaleAll < 0 : Number.isFinite(scaleX) && scaleX < 0) ||
+      style.mirror ||
+      style.isMirrored ||
+      style.flipH,
   );
-  const vflip = Boolean(Number.isFinite(scaleY) && scaleY < 0);
+  const vflip = Boolean(
+    uniform ? Number.isFinite(scaleAll) && scaleAll < 0 : Number.isFinite(scaleY) && scaleY < 0,
+  );
   const rawRot = Number(style.rotate ?? 0);
   const clipRot = (((Number.isFinite(rawRot) ? rawRot : 0) % 360) + 360) % 360;
 
@@ -445,11 +448,12 @@ export function buildGlSeamExtractFilter(opts: {
       : undefined;
   const cropRotation = (isCropped && Number(style.cropRotation)) || 0;
 
-  const isBlurCanvas = style.canvasEnabled !== false && style.canvasType === "Blur";
+  const canvasType = String(style.canvasType || "").toLowerCase();
+  const isBlurCanvas = style.canvasEnabled !== false && canvasType === "blur";
   const rawCanvasColor = String(style.canvasColor || "black").trim();
   const padBgColor =
     style.canvasEnabled !== false &&
-    style.canvasType === "Color" &&
+    canvasType === "color" &&
     (rawCanvasColor.toLowerCase() === "black" ||
       rawCanvasColor.toLowerCase() === "white" ||
       /^#[0-9a-fA-F]{6}$/.test(rawCanvasColor))

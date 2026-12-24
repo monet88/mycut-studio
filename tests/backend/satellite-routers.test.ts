@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 import {
   existsSync,
@@ -229,6 +230,8 @@ describe("Phase 2.5 satellite routers (CATCUT_FORBID_LEGACY_LOAD=1)", () => {
         body: JSON.stringify({
           language: "vi",
           defaultFrameRate: 60,
+          r2PublicDomain: "off",
+          favoriteFilters: ["vintage", "mono"],
           unknownPostField: "ignore-me",
           aiKeys: [{ id: "k1", provider: "gemini", key: "stored-secret-key", enabled: true }],
           ttsSettings: {
@@ -239,6 +242,8 @@ describe("Phase 2.5 satellite routers (CATCUT_FORBID_LEGACY_LOAD=1)", () => {
       });
       expect(postSettings.status).toBe(200);
       const postBody = (await postSettings.json()) as { settings: Record<string, unknown> };
+      expect(postBody.settings.r2PublicDomain).toBe("");
+      expect(postBody.settings.favoriteFilters).toEqual(["vintage", "mono"]);
       expect(postBody.settings.apiKey).toBeUndefined();
       expect(JSON.stringify(postBody)).not.toContain("stored-secret-key");
       expect(JSON.stringify(postBody)).not.toContain("el-secret-key");
@@ -254,6 +259,7 @@ describe("Phase 2.5 satellite routers (CATCUT_FORBID_LEGACY_LOAD=1)", () => {
         unknown
       >;
       expect(getSettings.hasApiKey).toBe(true);
+      expect(getSettings.favoriteFilters).toEqual(["vintage", "mono"]);
       expect(getSettings.apiKey).toBeUndefined();
       expect(getSettings.telemetryEnabled).toBe(false);
       expect(typeof getSettings.resolvedAutoDevice).toBe("string");
@@ -1148,12 +1154,22 @@ describe("Ticket #37 review regression guards", () => {
       cb(new Error(`Unexpected args: ${args.join(" ")}`), "", "");
     }) as never;
 
-    // download-demo gated off when CATCUT_LOCAL_TEST_UPDATE is unset
+    // download-demo gated off and install rejects local ZIP when CATCUT_LOCAL_TEST_UPDATE is unset
+    const demoSha256 = crypto.createHash("sha256").update(readFileSync(demoZip)).digest("hex");
     const gatedApp = express();
-    gatedApp.use(createUpdateRouter({ paths, env: {}, cwd: () => temp, tmpdir: () => tmpDir }));
+    gatedApp.use(createUpdateRouter({ paths, env: { CATCUT_UPDATE_URL: "https://updates.example.com" }, cwd: () => temp, tmpdir: () => tmpDir }));
     const gatedSrv = await listenEphemeral(gatedApp);
     try {
       expect((await fetch(`${gatedSrv.baseUrl}/api/update/download-demo`)).status).toBe(404);
+      const remoteInstallRes = await fetch(`${gatedSrv.baseUrl}/api/update/install`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          version: "1.1.0",
+          sha256: crypto.createHash("sha256").update(readFileSync(demoZip)).digest("hex"),
+        }),
+      });
+      expect(remoteInstallRes.status).toBe(403);
     } finally {
       await gatedSrv.close();
     }
@@ -1181,11 +1197,30 @@ describe("Ticket #37 review regression guards", () => {
         ).status,
       ).toBe(400);
 
+      expect(
+        (
+          await fetch(`${srv.baseUrl}/api/update/install`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ version: "1.1.0" }),
+          })
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await fetch(`${srv.baseUrl}/api/update/install`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ version: "1.1.0", sha256: "0".repeat(64) }),
+          })
+        ).status,
+      ).toBe(400);
+
       simulateUnsafeZip = true;
       const unsafeRes = await fetch(`${srv.baseUrl}/api/update/install`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ version: "1.1.0" }),
+        body: JSON.stringify({ version: "1.1.0", sha256: demoSha256 }),
       });
       expect(unsafeRes.status).toBe(500);
       expect(seenArgs.some((args) => args[0] === "-xf")).toBe(false);
@@ -1194,7 +1229,7 @@ describe("Ticket #37 review regression guards", () => {
       const okRes = await fetch(`${srv.baseUrl}/api/update/install`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ version: "1.1.0" }),
+        body: JSON.stringify({ version: "1.1.0", sha256: demoSha256 }),
       });
       expect(okRes.status).toBe(200);
       expect(existsSync(path.join(temp, "CatCut", "Apps", "1.1.0", "index.html"))).toBe(true);
@@ -1269,7 +1304,7 @@ describe("Ticket #37 review regression guards", () => {
             await fetch(`${linkSrv.baseUrl}/api/update/install`, {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ version: "1.2.0" }),
+              body: JSON.stringify({ version: "1.2.0", sha256: demoSha256 }),
             })
           ).status,
         ).toBe(403);

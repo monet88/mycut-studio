@@ -555,6 +555,91 @@ describe("Export Cache, Benchmark & Timeline ZIP (Phase 5.4)", () => {
       });
       expect(zipRes.status).toBe(200);
       expect(((await zipRes.json()) as { totalFiles: number }).totalFiles).toBe(1);
+
+      // includeMedia: false skips media copying, options.exportTo enforces approved dirs, and audio speed applies atempo
+      const customOutDir = path.join(temp, "ApprovedZipOut");
+      const forbiddenOutDir = path.join(temp, "ForbiddenZipOut");
+      fs.mkdirSync(customOutDir, { recursive: true });
+      fs.mkdirSync(forbiddenOutDir, { recursive: true });
+      const approvedStore = createApprovedExportDirStore({ paths });
+      approvedStore.approve(customOutDir);
+      const audioSrc = path.join(paths.uploadsDir, "voice track.mp3");
+      fs.writeFileSync(audioSrc, Buffer.alloc(512, 0x33));
+      const audioArgs: string[][] = [];
+      const customZipApp = express();
+      customZipApp.use(
+        createExportTimelineZipRouter({
+          paths,
+          runtime: {
+            getFFmpegBin: () => "ffmpeg",
+            getSpawnEnv: () => ({}),
+            getBestFastEncoder: async () => ({
+              name: "CPU",
+              isGpu: false,
+              clipFlags: "-c:v libx264",
+              getClipFlags: () => "-c:v libx264",
+              finalVideoFlags: () => "-c:v libx264",
+            }),
+          },
+          directLinks: { isAllowed: () => false },
+          approvedExportDirs: approvedStore,
+          projectStore: { findExistingProjectDir: () => null },
+          exportJobs,
+          spawnFn: ((_bin: string, args: string[]) => {
+            audioArgs.push([...args]);
+            return makeFakeFfmpegSpawn(temp, "normal")(_bin, args);
+          }) as unknown as typeof import("node:child_process").spawn,
+        }),
+      );
+      const customZipSrv = await listenEphemeral(customZipApp);
+      try {
+        const noMediaRes = await fetch(`${customZipSrv.baseUrl}/api/export-timeline-zip`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            projectName: "No Media #1",
+            includeMedia: false,
+            options: { exportTo: customOutDir },
+            projectMediaAssets: [{ id: "a_only", filePath: sampleVideo }],
+            overlayClips: [{ id: "c1", assetId: "a_only", type: "video", duration: 1.5 }],
+          }),
+        });
+        expect(noMediaRes.status).toBe(200);
+        const noMediaJson = (await noMediaRes.json()) as { totalFiles: number; zipPath: string };
+        expect(noMediaJson.totalFiles).toBe(0);
+        expect(noMediaJson.zipPath.startsWith(customOutDir)).toBe(true);
+        expect(fs.existsSync(noMediaJson.zipPath)).toBe(true);
+
+        const forbiddenRes = await fetch(`${customZipSrv.baseUrl}/api/export-timeline-zip`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            projectName: "Bad",
+            includeMedia: false,
+            options: { exportTo: forbiddenOutDir },
+            overlayClips: [{ id: "c1", type: "video", duration: 1.5 }],
+          }),
+        });
+        expect(forbiddenRes.status).toBe(403);
+
+        const audioZipRes = await fetch(`${customZipSrv.baseUrl}/api/export-timeline-zip`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            projectName: "Audio Speed #1",
+            projectMediaAssets: [{ id: "a_aud", filePath: audioSrc }],
+            overlayClips: [{ id: "ca", assetId: "a_aud", type: "audio", name: "Voice Track", duration: 2, speed: 2 }],
+          }),
+        });
+        expect(audioZipRes.status).toBe(200);
+        const audioZipJson = (await audioZipRes.json()) as { downloadUrl: string; totalFiles: number };
+        expect(audioZipJson.totalFiles).toBe(1);
+        expect(audioZipJson.downloadUrl).toContain("%231");
+        const afIdx = audioArgs[0]!.indexOf("-af");
+        expect(audioArgs[0]![afIdx + 1]).toContain("atempo=");
+      } finally {
+        await customZipSrv.close();
+      }
     } finally {
       await zipSrv.close();
       await appSrv.close();

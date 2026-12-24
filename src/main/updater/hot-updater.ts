@@ -30,12 +30,42 @@ const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
 const MIN_PACKAGED_EXE_BYTES = 1024 * 1024;
 const MIN_PACKAGED_ASAR_BYTES = 100 * 1024;
 const DEFAULT_DOWNLOAD_TIMEOUT_MS = 30_000;
+const MAX_ARCHIVE_ENTRIES = 10_000;
+const MAX_ARCHIVE_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024;
+const GNU_TAR_LINE_RE = /^\S+\s+\S+\s+(\d+)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?\s+(.+)$/;
+const BSD_TAR_LINE_RE =
+  /^\S+\s+\d+\s+\S+\s+\S+\s+(\d+)\s+[A-Z][a-z]{2}\s+\d{1,2}\s+(?:\d{2}:\d{2}|\d{4})\s+(.+)$/;
 
-function validateArchiveEntries(listing: string): void {
+function validateArchiveEntries(listing: string, maxUncompressedBytes = MAX_ARCHIVE_UNCOMPRESSED_BYTES): void {
+  let entryCount = 0;
+  let totalBytes = 0;
   for (const rawLine of listing.split(/\r?\n/)) {
-    const entry = rawLine.trim();
-    if (!entry) continue;
+    const line = rawLine.trim();
+    if (!line) continue;
+    const parts = line.split(/\s+/);
+    const mode = parts[0]?.[0];
+    if (mode !== "-" && mode !== "d") {
+      throw new Error(`Unsafe archive entry type: ${line}`);
+    }
+    entryCount += 1;
+    if (entryCount > MAX_ARCHIVE_ENTRIES) {
+      throw new Error(`Archive exceeds maximum entry count (${MAX_ARCHIVE_ENTRIES})`);
+    }
+    const parsed = GNU_TAR_LINE_RE.exec(line) ?? BSD_TAR_LINE_RE.exec(line);
+    if (!parsed) {
+      throw new Error(`Unrecognized archive entry listing: ${line}`);
+    }
+    const size = Number.parseInt(parsed[1]!, 10);
+    if (!Number.isFinite(size) || size < 0) {
+      throw new Error(`Invalid archive entry size: ${line}`);
+    }
+    totalBytes += size;
+    if (totalBytes > maxUncompressedBytes) {
+      throw new Error(`Archive exceeds maximum uncompressed size (${maxUncompressedBytes} bytes)`);
+    }
+    const entry = parsed[2]!.trim();
     if (
+      !entry ||
       entry.includes("\0") ||
       entry.startsWith("/") ||
       entry.startsWith("\\") ||
@@ -756,7 +786,7 @@ export class HotUpdater {
       this.originalFs.rmSync(stagingDir, { recursive: true, force: true });
       this.originalFs.mkdirSync(stagingDir, { recursive: true });
 
-      const listResult = (await this.execFileImpl("tar.exe", ["-tf", zipTmpPath])) as
+      const listResult = (await this.execFileImpl("tar.exe", ["-tvf", zipTmpPath])) as
         | string
         | { stdout?: string }
         | undefined;

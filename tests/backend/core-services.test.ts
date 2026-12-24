@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTempDirManager } from "../helpers/temp-dir";
@@ -432,6 +432,31 @@ describe("core/settings", () => {
       totalMemBytes: 8 * 1024 ** 3,
     });
     expect(envOverride.getExternalEndpoints().r2PublicDomain).toBe("https://env-cdn.example.test");
+  });
+
+  it("writes server_config.json atomically and refuses to overwrite corrupt JSON on write/reset", () => {
+    const temp = makeTempDir("catcut-settings-atomic-");
+    const paths = createPathResolver({ appDataDir: temp, resourcesDir: temp, env: {}, cwd: temp, homedir: temp });
+    const nodeFs = { existsSync, readFileSync, writeFileSync, mkdirSync };
+    const renamed: Array<[string, string]> = [];
+    const fsMod = {
+      ...nodeFs,
+      renameSync: (from: string, to: string) => {
+        renamed.push([from, to]);
+        return renameSync(from, to);
+      },
+      unlinkSync,
+    };
+    const settings = createSettingsService({ paths, env: {}, fs: fsMod as never, totalMemBytes: 8 * 1024 ** 3 });
+
+    settings.write({ language: "vi" });
+    expect(renamed.length).toBeGreaterThan(0);
+    expect(renamed[0]![1]).toBe(paths.serverConfigPath);
+
+    writeFileSync(paths.serverConfigPath, "{corrupt-json", "utf8");
+    expect(() => settings.write({ language: "en" })).toThrow(/could not be parsed/i);
+    expect(() => settings.reset()).toThrow(/could not be parsed/i);
+    expect(readFileSync(paths.serverConfigPath, "utf8")).toBe("{corrupt-json");
   });
 });
 

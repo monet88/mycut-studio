@@ -1660,4 +1660,63 @@ describe("review regression fixes", () => {
     expect(customSettingsR2.getPublicBaseUrl()).toBe("https://private-r2.example.test");
     customSettingsR2.dispose();
   });
+
+  it("invalidates memoryCache when baseUrl changes and refuses voicePreviewsCdnUrl fallback for invalid env.R2_PUBLIC_DOMAIN", async () => {
+    const temp = makeTempDir("catcut-r2-cache-");
+    const paths = createPathResolver({ appDataDir: temp, resourcesDir: temp, homedir: temp, cwd: temp });
+    let activeR2 = "";
+    const fetchMock = vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => ({ items: [{ url }] }),
+    }));
+    const r2 = createR2CatalogService({
+      paths,
+      env: {},
+      fetch: fetchMock as unknown as typeof fetch,
+      settings: {
+        getExternalEndpoints: () => ({
+          telemetryEnabledEnv: false,
+          telemetryUrl: "",
+          feedbackUrl: "",
+          r2PublicDomain: activeR2,
+          voicePreviewsCdnUrl: "",
+          supabaseUrl: "",
+          supabaseAnonKey: "",
+        }),
+      },
+    });
+    const fallback = { items: [] as Array<{ url: string }> };
+    const offRes = await r2.loadCatalog("filters", fallback);
+    expect(offRes.source).toBe("fallback");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    activeR2 = "https://cdn-a.example.test";
+    const r2Res = await r2.loadCatalog("filters", fallback);
+    expect(r2Res.source).toBe("r2");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    activeR2 = "";
+    const backOffRes = await r2.loadCatalog("filters", fallback);
+    expect(backOffRes.source).not.toBe("r2");
+    r2.dispose();
+
+    // Non-empty invalid env.R2_PUBLIC_DOMAIN must NOT fall back to voicePreviewsCdnUrl.
+    const invalidEnvR2 = createR2CatalogService({
+      paths,
+      env: { R2_PUBLIC_DOMAIN: "http://insecure.example.test" },
+      settings: {
+        getExternalEndpoints: () => ({
+          telemetryEnabledEnv: false,
+          telemetryUrl: "",
+          feedbackUrl: "",
+          r2PublicDomain: "",
+          voicePreviewsCdnUrl: "https://voice-cdn.example.test",
+          supabaseUrl: "",
+          supabaseAnonKey: "",
+        }),
+      },
+    });
+    expect(invalidEnvR2.getPublicBaseUrl()).toBe("");
+    invalidEnvR2.dispose();
+  });
 });

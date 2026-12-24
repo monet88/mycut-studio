@@ -384,12 +384,9 @@ export function createProxyJobQueue(options: ProxyJobQueueOptions): ProxyJobQueu
     if (!fsImpl.existsSync(outDir)) {
       fsImpl.mkdirSync(outDir, { recursive: true });
     }
-    const tempPath = path.join(
-      outDir,
-      `${path.basename(task.proxyPath)}.tmp_${now()}_${++tempSeq}.mp4`,
-    );
     const isLegacy = isLegacyContainerFormat(task.inputPath);
     let fallbacksCount = 0;
+    let lastTempPath = "";
 
     for (const encoder of encoders) {
       if (ctx.isAborted() || disposed) break;
@@ -409,6 +406,11 @@ export function createProxyJobQueue(options: ProxyJobQueueOptions): ProxyJobQueu
       let succeeded = false;
       for (const tier of tiers) {
         if (ctx.isAborted() || disposed) break;
+        const tempPath = path.join(
+          outDir,
+          `${path.basename(task.proxyPath)}.tmp_${now()}_${++tempSeq}.mp4`,
+        );
+        lastTempPath = tempPath;
         safeUnlink(tempPath);
         const isLarge =
           Math.max(meta?.codedH || 0, meta?.displayH || 0) >= 2_000 ||
@@ -431,6 +433,14 @@ export function createProxyJobQueue(options: ProxyJobQueueOptions): ProxyJobQueu
             env: runtime.getSpawnEnv(),
           });
           ctx.onSpawn(child, tempPath);
+
+          let settled = false;
+          const finish = (valid: boolean) => {
+            if (settled) return;
+            settled = true;
+            stopWatchdog();
+            resolve(valid);
+          };
 
           let lastActivityMs = now();
           let lastBytes = 0;
@@ -460,7 +470,6 @@ export function createProxyJobQueue(options: ProxyJobQueueOptions): ProxyJobQueu
               } catch {
                 // Process may already have exited.
               }
-              resolve(false);
             }
           }, 5_000);
           watchdog.unref?.();
@@ -474,7 +483,6 @@ export function createProxyJobQueue(options: ProxyJobQueueOptions): ProxyJobQueu
             lastActivityMs = now();
           });
           child.once("close", (code) => {
-            stopWatchdog();
             ctx.onExit?.(child);
             let valid = false;
             if (code === 0) {
@@ -484,12 +492,11 @@ export function createProxyJobQueue(options: ProxyJobQueueOptions): ProxyJobQueu
                 valid = false;
               }
             }
-            resolve(valid);
+            finish(valid);
           });
           child.once("error", () => {
-            stopWatchdog();
             ctx.onExit?.(child);
-            resolve(false);
+            finish(false);
           });
         });
 
@@ -497,12 +504,13 @@ export function createProxyJobQueue(options: ProxyJobQueueOptions): ProxyJobQueu
           succeeded = true;
           break;
         }
+        safeUnlink(tempPath);
       }
 
       if (ctx.isAborted() || disposed) break;
       if (succeeded) {
         try {
-          await renameWithRetry(tempPath, task.proxyPath, () => ctx.isAborted() || disposed);
+          await renameWithRetry(lastTempPath, task.proxyPath, () => ctx.isAborted() || disposed);
           return {
             success: true,
             usedEncoder: encoder.name,
@@ -510,7 +518,7 @@ export function createProxyJobQueue(options: ProxyJobQueueOptions): ProxyJobQueu
             wallSec: Number.parseFloat(((now() - startMs) / 1_000).toFixed(2)),
           };
         } catch {
-          safeUnlink(tempPath);
+          safeUnlink(lastTempPath);
           if (ctx.isAborted() || disposed) break;
           return {
             success: false,
@@ -525,7 +533,7 @@ export function createProxyJobQueue(options: ProxyJobQueueOptions): ProxyJobQueu
       fallbacksCount += 1;
     }
 
-    safeUnlink(tempPath);
+    safeUnlink(lastTempPath);
     return {
       success: false,
       usedEncoder: "none",

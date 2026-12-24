@@ -96,8 +96,11 @@ function resolveR2BaseUrl(
   env: NodeJS.ProcessEnv,
 ): string {
   const rawDomain = String(env.R2_PUBLIC_DOMAIN ?? "").trim();
-  if (!endpoints.r2PublicDomain && rawDomain && DISABLED_FLAGS.has(rawDomain.toLowerCase())) {
-    return "";
+  if (rawDomain) {
+    if (DISABLED_FLAGS.has(rawDomain.toLowerCase())) return "";
+    return endpoints.r2PublicDomain && isAllowedServiceUrl(endpoints.r2PublicDomain)
+      ? endpoints.r2PublicDomain
+      : "";
   }
   const candidate = endpoints.r2PublicDomain || endpoints.voicePreviewsCdnUrl;
   return candidate && isAllowedServiceUrl(candidate) ? candidate : "";
@@ -124,7 +127,7 @@ export function createR2CatalogService(options: R2CatalogServiceOptions): R2Cata
 
   const catalogCacheDir = () => path.join(paths.cacheDir, "r2-catalog");
   const notificationsReadPath = () => path.join(catalogCacheDir(), "notifications_read.json");
-  const memoryCache = new Map<string, { data: unknown; fetchedAt: number; source: CatalogSource }>();
+  const memoryCache = new Map<string, { data: unknown; fetchedAt: number; source: CatalogSource; baseUrl: string }>();
   const inflightCatalog = new Map<string, Promise<{ data: unknown; source: CatalogSource }>>();
   const inflightAssets = new Map<string, Promise<string | null>>();
   const activeControllers = new Set<AbortController>();
@@ -198,16 +201,21 @@ export function createR2CatalogService(options: R2CatalogServiceOptions): R2Cata
       return { data: fallback, source: "fallback" };
     }
     const currentMs = now();
+    const baseUrl = getPublicBaseUrl();
     const cached = memoryCache.get(name);
-    if (!forceRefresh && cached && currentMs - cached.fetchedAt < ttlMs) {
+    if (!forceRefresh && cached && cached.baseUrl === baseUrl && currentMs - cached.fetchedAt < ttlMs) {
       return { data: cached.data as T, source: cached.source };
     }
 
-    const baseUrl = getPublicBaseUrl();
     // ADR 0009: never perform outbound requests when R2 domain is unset or disabled.
     if (!baseUrl) {
       const disk = readDiskCatalog<T>(name);
-      const entry = { data: disk ?? fallback, fetchedAt: currentMs, source: (disk ? "disk-cache" : "fallback") as CatalogSource };
+      const entry = {
+        data: disk ?? fallback,
+        fetchedAt: currentMs,
+        source: (disk ? "disk-cache" : "fallback") as CatalogSource,
+        baseUrl,
+      };
       memoryCache.set(name, entry);
       return { data: entry.data as T, source: entry.source };
     }
@@ -240,7 +248,7 @@ export function createR2CatalogService(options: R2CatalogServiceOptions): R2Cata
             } catch {
               // Keep in-memory result even if disk cache is unwritable.
             }
-            const entry = { data: json, fetchedAt: now(), source: "r2" as const };
+            const entry = { data: json, fetchedAt: now(), source: "r2" as const, baseUrl };
             memoryCache.set(name, entry);
             return entry;
           }
@@ -262,6 +270,7 @@ export function createR2CatalogService(options: R2CatalogServiceOptions): R2Cata
         data: disk ?? fallback,
         fetchedAt: now(),
         source: (disk ? "disk-cache" : "fallback") as CatalogSource,
+        baseUrl,
       };
       memoryCache.set(name, entry);
       return entry;

@@ -65,7 +65,7 @@ export interface ProjectStore {
   listProjects(): ProjectConfigRecord[];
   createProject(requestedName?: string): ProjectConfigRecord;
   saveProject(projectId: string, body: unknown): Promise<ProjectConfigRecord>;
-  deleteProject(projectId: string): void;
+  deleteProject(projectId: string): Promise<void>;
   duplicateProject(projectId: string): Promise<ProjectConfigRecord>;
   auditProjectMedia(
     projectId: string,
@@ -691,6 +691,9 @@ export function createProjectStore(deps: ProjectStoreDeps): ProjectStore {
     if (!isPathInsideRoot(parentDir, targetDir)) return currentDir;
 
     const oldOwner = canonicalOwnerKey(currentDir);
+    const sourceRoots = Array.from(
+      new Set([path.resolve(currentDir), resolveCanonicalPath(currentDir, fsImpl) ?? path.resolve(currentDir)]),
+    );
     fsImpl.renameSync(currentDir, targetDir);
     try {
       evictDirCacheForPath(currentDir);
@@ -698,7 +701,8 @@ export function createProjectStore(deps: ProjectStoreDeps): ProjectStore {
 
       const cfgPath = path.join(targetDir, "project_config.json");
       if (fsImpl.existsSync(cfgPath)) {
-        const current = parseJsonObject(fsImpl.readFileSync(cfgPath, "utf8")) as ProjectConfigRecord;
+        const parsed = parseJsonObject(fsImpl.readFileSync(cfgPath, "utf8")) as ProjectConfigRecord;
+        const current = rewriteManagedFilePaths(parsed, sourceRoots, targetDir) as ProjectConfigRecord;
         current.name = newName;
         current.projectDir = targetDir;
         current.draftsDir = parentDir;
@@ -1249,47 +1253,49 @@ export function createProjectStore(deps: ProjectStoreDeps): ProjectStore {
     });
   };
 
-  const deleteProject = (projectId: string): void => {
+  const deleteProject = (projectId: string): Promise<void> => {
     if (!isValidProjectId(projectId)) {
-      throw new HttpError(400, "Invalid project ID");
+      return Promise.reject(new HttpError(400, "Invalid project ID"));
     }
-    const resolved = path.resolve(resolveProjectDir(projectId));
-    const cfgPath = path.join(resolved, "project_config.json");
-    if (!fsImpl.existsSync(resolved) || !fsImpl.existsSync(cfgPath)) {
-      throw new HttpError(404, "Project not found");
-    }
-    let realProjectDir: string;
-    try {
-      realProjectDir = fsImpl.realpathSync(resolved);
-    } catch {
-      throw new HttpError(404, "Project not found");
-    }
-    const contained = deps.paths.knownDraftsDirs().some((root) => {
-      try {
-        const realRoot = fsImpl.realpathSync(root);
-        return normalizeKey(realProjectDir) !== normalizeKey(realRoot) && isPathInsideRoot(realRoot, realProjectDir);
-      } catch {
-        return false;
+    return enqueue(projectId, () => {
+      const resolved = path.resolve(resolveProjectDir(projectId));
+      const cfgPath = path.join(resolved, "project_config.json");
+      if (!fsImpl.existsSync(resolved) || !fsImpl.existsSync(cfgPath)) {
+        throw new HttpError(404, "Project not found");
       }
-    });
-    if (!contained) {
-      throw new HttpError(403, "Access denied: project outside known drafts directories");
-    }
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = parseJsonObject(fsImpl.readFileSync(path.join(realProjectDir, "project_config.json"), "utf8"));
-    } catch {
-      throw new HttpError(400, "Invalid project configuration");
-    }
-    if (typeof parsed.id !== "string" || parsed.id.trim() !== projectId) {
-      throw new HttpError(403, "Project ID mismatch");
-    }
+      let realProjectDir: string;
+      try {
+        realProjectDir = fsImpl.realpathSync(resolved);
+      } catch {
+        throw new HttpError(404, "Project not found");
+      }
+      const contained = deps.paths.knownDraftsDirs().some((root) => {
+        try {
+          const realRoot = fsImpl.realpathSync(root);
+          return normalizeKey(realProjectDir) !== normalizeKey(realRoot) && isPathInsideRoot(realRoot, realProjectDir);
+        } catch {
+          return false;
+        }
+      });
+      if (!contained) {
+        throw new HttpError(403, "Access denied: project outside known drafts directories");
+      }
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = parseJsonObject(fsImpl.readFileSync(path.join(realProjectDir, "project_config.json"), "utf8"));
+      } catch {
+        throw new HttpError(400, "Invalid project configuration");
+      }
+      if (typeof parsed.id !== "string" || parsed.id.trim() !== projectId) {
+        throw new HttpError(403, "Project ID mismatch");
+      }
 
-    deps.directLinks.removeProject(canonicalOwnerKey(realProjectDir));
-    fsImpl.rmSync(realProjectDir, { recursive: true, force: true });
-    evictDirCacheForPath(resolved);
-    evictDirCacheForPath(realProjectDir);
-    dirCache.delete(projectId);
+      deps.directLinks.removeProject(canonicalOwnerKey(realProjectDir));
+      fsImpl.rmSync(realProjectDir, { recursive: true, force: true });
+      evictDirCacheForPath(resolved);
+      evictDirCacheForPath(realProjectDir);
+      dirCache.delete(projectId);
+    });
   };
 
   const copyProjectTree = async (srcDir: string, destDir: string): Promise<void> => {
