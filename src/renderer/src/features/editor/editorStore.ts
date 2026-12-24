@@ -35,6 +35,7 @@ export interface EditorState {
   timelineZoom: number;
   revision: number;
   savedRevision: number;
+  lastSavedAt: number | null;
   saving: boolean;
   saveError: string | null;
   loading: boolean;
@@ -240,6 +241,7 @@ export function createInitialEditorState(): EditorState {
     timelineZoom: 1,
     revision: 0,
     savedRevision: 0,
+    lastSavedAt: null,
     saving: false,
     saveError: null,
     loading: false,
@@ -303,6 +305,7 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}) {
             return {
               ...prev,
               savedRevision: nextSaved,
+              lastSavedAt: Date.now(),
               saving: prev.revision > nextSaved,
             };
           });
@@ -405,6 +408,7 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}) {
         timelineZoom: project.timelineZoom ?? 1,
         revision: 0,
         savedRevision: 0,
+        lastSavedAt: Date.now(),
         saving: false,
         saveError: null,
         loading: false,

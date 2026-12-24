@@ -3,21 +3,23 @@ import type { MediaAsset, OverlayClip } from "../../../../shared/contracts/domai
 import type { ApiClient } from "../../api/client";
 import {
   CatCutMarkIcon,
+  CheckIcon,
+  ChevronDownIcon,
   CloseIcon,
-  CopyIcon,
   DownloadIcon,
-  EditIcon,
   FilmIcon,
-  GridIcon,
+  FiltersIcon,
   HeartIcon,
+  KeyboardIcon,
   MaximizeIcon,
   MessageIcon,
   MinimizeIcon,
   PlusIcon,
   RestoreIcon,
-  RotateCcwIcon,
-  SearchFilmIcon,
   SettingsIcon,
+  SparklesIcon,
+  TransitionsIcon,
+  TypeIcon,
   WaveformIcon,
 } from "../../components/icons";
 import { t, type Locale } from "../../i18n";
@@ -101,22 +103,30 @@ function renderRailIcon(tab: EditorRailTab) {
     case "media":
       return <FilmIcon width={16} height={16} />;
     case "text":
-      return <EditIcon width={16} height={16} />;
+      return <TypeIcon width={16} height={16} />;
     case "stickers":
       return <HeartIcon width={16} height={16} />;
     case "audio":
       return <WaveformIcon width={16} height={16} />;
     case "effects":
-      return <CopyIcon width={16} height={16} />;
+      return <SparklesIcon width={16} height={16} />;
     case "transitions":
-      return <GridIcon width={16} height={16} />;
+      return <TransitionsIcon width={16} height={16} />;
     case "captions":
       return <MessageIcon width={16} height={16} />;
     case "filters":
-      return <SearchFilmIcon width={16} height={16} />;
+      return <FiltersIcon width={16} height={16} />;
     default:
       return <PlusIcon width={16} height={16} />;
   }
+}
+
+function formatSavedTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  const ss = String(date.getSeconds()).padStart(2, "0");
+  return `${hh}:${mm}:${ss}`;
 }
 
 export function EditorWorkspace({
@@ -980,6 +990,8 @@ export function EditorWorkspace({
         ? "unsaved"
         : "saved";
 
+  const hasTimelineClips = state.segments.length > 0 || state.overlayClips.length > 0;
+
   const autosaveLabel =
     autosaveStatus === "saving"
       ? tEditor("editor.autosaveSaving", undefined, locale)
@@ -987,7 +999,9 @@ export function EditorWorkspace({
         ? tEditor("editor.autosaveError", undefined, locale)
         : autosaveStatus === "unsaved"
           ? tEditor("editor.autosaveUnsaved", undefined, locale)
-          : tEditor("editor.autosaveSaved", undefined, locale);
+          : state.lastSavedAt
+            ? tEditor("editor.autosaveSavedAt", { time: formatSavedTime(state.lastSavedAt) }, locale)
+            : tEditor("editor.autosaveSaved", undefined, locale);
 
   const cropTargetClip = cropClipId
     ? state.overlayClips.find((c) => c.id === cropClipId) ?? null
@@ -1005,17 +1019,21 @@ export function EditorWorkspace({
     <main className="editor-shell" data-testid="editor-v2-shell">
       <header className="editor-header" data-testid="editor-header">
         <div className="editor-header-left">
+          <div className="editor-brand-mark" data-testid="editor-brand-mark">
+            <CatCutMarkIcon width={16} height={16} />
+            <span>MyCut</span>
+          </div>
           <div className="editor-menu-wrap" ref={menuWrapRef}>
             <button
               type="button"
-              className="btn-secondary"
+              className="btn-secondary editor-menu-pill"
               data-testid="editor-menu-trigger"
               aria-expanded={menuOpen}
               aria-label={tEditor("editor.menu.trigger", undefined, locale)}
               onClick={() => setMenuOpen((o) => !o)}
             >
-              <CatCutMarkIcon width={16} height={16} />
-              <span>MyCut</span>
+              <span>{tEditor("editor.menu.trigger", undefined, locale)}</span>
+              <ChevronDownIcon width={12} height={12} />
             </button>
             {menuOpen ? (
               <div className="editor-menu-popover" role="menu" data-testid="editor-menu-popover">
@@ -1069,7 +1087,12 @@ export function EditorWorkspace({
             data-testid="editor-autosave-badge"
             data-status={autosaveStatus}
           >
-            {autosaveLabel}
+            {autosaveStatus === "saved" ? (
+              <span className="editor-autosave-check" data-testid="editor-autosave-check" aria-hidden="true">
+                <CheckIcon width={10} height={10} />
+              </span>
+            ) : null}
+            <span>{autosaveLabel}</span>
           </span>
         </div>
 
@@ -1114,36 +1137,20 @@ export function EditorWorkspace({
         <div className="editor-header-right">
           <button
             type="button"
-            className="btn-secondary"
-            data-testid="editor-undo-btn"
-            aria-label={tEditor("editor.undo", undefined, locale)}
-            disabled={state.undoStack.length === 0}
-            onClick={() => editorStore.undo()}
-          >
-            <RotateCcwIcon width={14} height={14} />
-          </button>
-          <button
-            type="button"
-            className="btn-secondary"
-            data-testid="editor-redo-btn"
-            aria-label={tEditor("editor.redo", undefined, locale)}
-            disabled={state.redoStack.length === 0}
-            onClick={() => editorStore.redo()}
-          >
-            {tEditor("editor.redo", undefined, locale)}
-          </button>
-          <button
-            type="button"
-            className="btn-secondary"
+            className="btn-secondary editor-shortcuts-icon-btn"
             data-testid="editor-shortcuts-btn"
+            aria-label={tEditor("editor.shortcuts.openButton", undefined, locale)}
+            title={tEditor("editor.shortcuts.openButton", undefined, locale)}
             onClick={() => setShortcutsOpen(true)}
           >
-            {tEditor("editor.shortcuts.openButton", undefined, locale)}
+            <KeyboardIcon width={14} height={14} />
+            <span className="sr-only">{tEditor("editor.shortcuts.openButton", undefined, locale)}</span>
           </button>
           <button
             type="button"
             className="btn-primary editor-export-btn"
             data-testid="editor-export-btn"
+            disabled={!hasTimelineClips}
             onClick={handleExportClick}
           >
             <DownloadIcon width={13} height={13} />

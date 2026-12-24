@@ -200,9 +200,14 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
     await mainWindow.waitForURL(new RegExp(`/project/${projectId}$`), { waitUntil: "load" });
     await waitForEditorReady(mainWindow);
 
-    // Phase 7.2: Empty timeline shows dropzone and hides tabbar when only 1 timeline exists.
+    // Phase 7.2 & 7.3: Empty timeline & empty Media Bin dropzone, disabled Export, MyCut mark + Menu pill, no header undo/redo.
     await expect(mainWindow.getByTestId("timeline-tabbar")).toHaveCount(0);
     await expect(mainWindow.getByTestId("timeline-empty-dropzone")).toBeVisible();
+    await expect(mainWindow.getByTestId("mediabin-empty-dropzone")).toBeVisible();
+    await expect(mainWindow.getByTestId("editor-brand-mark")).toBeVisible();
+    await expect(mainWindow.getByTestId("editor-menu-trigger")).toBeVisible();
+    await expect(mainWindow.getByTestId("editor-export-btn")).toBeDisabled();
+    await expect(mainWindow.getByTestId("editor-undo-btn")).toHaveCount(0);
 
     // 2. Generate synthetic MP4 in tempRoot, import into MediaBin, and add to timeline.
     const mediaPath = path.join(tempRoot, "synthetic_clip.mp4");
@@ -218,9 +223,13 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
     const uploadRes = await uploadPromise;
     expect(uploadRes.status()).toBe(200);
 
+    const firstCard = mainWindow.locator(".mediabin-card").first();
+    await expect(firstCard).toBeVisible({ timeout: 15_000 });
+    await firstCard.hover();
     const addMediaBtn = mainWindow.locator('[data-testid^="mediabin-add-"]').first();
-    await expect(addMediaBtn).toBeVisible({ timeout: 15_000 });
     await addMediaBtn.click();
+    await expect(mainWindow.locator('[data-testid^="mediabin-added-"]').first()).toBeVisible();
+    await expect(mainWindow.getByTestId("editor-export-btn")).toBeEnabled();
 
     const timelineClips = mainWindow.locator("[data-clip-id]");
     await expect(timelineClips).toHaveCount(1);
@@ -250,9 +259,9 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
     await mainWindow.getByTestId("timeline-tool-split").click();
     await expect(timelineClips).toHaveCount(2);
 
-    await mainWindow.getByTestId("editor-undo-btn").click();
+    await mainWindow.getByTestId("timeline-tool-undo").click();
     await expect(timelineClips).toHaveCount(1);
-    await mainWindow.getByTestId("editor-redo-btn").click();
+    await mainWindow.getByTestId("timeline-tool-redo").click();
     await expect(timelineClips).toHaveCount(2);
 
     // 4. Add text clip, edit via TextInspectorPanel, and verify Stage corner scale handle persists 100-based % in project_config.json.

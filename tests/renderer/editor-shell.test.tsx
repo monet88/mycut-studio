@@ -206,6 +206,11 @@ describe("Phase 5.7 EditorWorkspace & MediaBinPanel", () => {
     ]);
     expect(container.querySelector('[data-testid="editor-rail-tab-ai_media"]')).toBeNull();
     expect(container.querySelector('[data-testid="editor-project-settings-btn"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="editor-undo-btn"]')).toBeNull();
+    expect(container.querySelector('[data-testid="editor-redo-btn"]')).toBeNull();
+    expect(container.querySelector('[data-testid="editor-brand-mark"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="editor-autosave-check"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="editor-autosave-badge"]')?.textContent).toMatch(/\d{2}:\d{2}:\d{2}/);
   });
 
   it("handles header actions: rename, shortcuts modal, export guard, menu Back to Homepage (skipCoverCapture) and Quit", async () => {
@@ -233,17 +238,14 @@ describe("Phase 5.7 EditorWorkspace & MediaBinPanel", () => {
     });
     expect(onExportRequest).toHaveBeenCalledTimes(1);
 
-    // Export guard blocks when timeline is empty
+    // Export button is disabled when timeline is empty
+    const exportBtn = container.querySelector<HTMLButtonElement>('[data-testid="editor-export-btn"]')!;
+    expect(exportBtn.disabled).toBe(false);
     await act(async () => {
       editorStore.applyCommand(() => ({ segments: [], overlayClips: [] }));
     });
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('[data-testid="editor-export-btn"]')!.click();
-    });
+    expect(exportBtn.disabled).toBe(true);
     expect(onExportRequest).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('[data-testid="editor-header-notice"]')?.textContent).toContain(
-      "Add at least one clip",
-    );
 
     // Click-to-rename
     await act(async () => {
@@ -301,15 +303,23 @@ describe("Phase 5.7 EditorWorkspace & MediaBinPanel", () => {
 
     expect(container.querySelector('[data-testid="mediabin-missing-asset_a1"]')).not.toBeNull();
 
+    // Media Bin populated state: Added badge, Proxy badge, MM:SS duration, B-roll hidden by default
+    expect(container.querySelector('[data-testid="mediabin-added-asset_v1"]')?.textContent).toBe("Added");
+    expect(container.querySelector('[data-testid="mediabin-broll-section"]')).toBeNull();
+    expect(container.querySelector('[data-testid="mediabin-card-asset_v1"]')?.textContent).toContain("00:20");
+
     // Filter to audio
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="mediabin-filter-audio"]')!.click();
     });
     expect(container.querySelectorAll(".mediabin-card").length).toBe(1);
 
-    // Reset to all & sort by name
+    // Reset to all & open sort/filter popover to sort by name
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="mediabin-filter-all"]')!.click();
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="mediabin-sort-trigger"]')!.click();
     });
     const sortSelect = container.querySelector<HTMLSelectElement>('[data-testid="mediabin-sort-mode"]')!;
     await act(async () => {
@@ -345,7 +355,7 @@ describe("Phase 5.7 EditorWorkspace & MediaBinPanel", () => {
     });
     expect(editorStore.getState().overlayClips.length).toBe(0);
 
-    // Link media
+    // Link media (sort/more popover is already open)
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="mediabin-link-toggle"]')!.click();
     });
@@ -360,7 +370,11 @@ describe("Phase 5.7 EditorWorkspace & MediaBinPanel", () => {
     });
     expect(api.linkProjectMedia).toHaveBeenCalled();
 
-    // B-roll add & delete
+    // B-roll secondary tab toggle, add & delete
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="mediabin-filter-broll"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="mediabin-broll-section"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="broll-item-broll_1"]')).not.toBeNull();
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="broll-add-broll_1"]')!.click();
@@ -370,6 +384,40 @@ describe("Phase 5.7 EditorWorkspace & MediaBinPanel", () => {
       container.querySelector<HTMLButtonElement>('[data-testid="broll-delete-broll_1"]')!.click();
     });
     expect(api.deleteBroll).toHaveBeenCalledWith("rain.mp4");
+  });
+
+  it("renders full-height centered dropzone when Media Bin is empty and shows live Proxy badge when ready", async () => {
+    const api = makeMockApi();
+    editorStore.loadProject(makeProject({ mediaAssets: [], segments: [], overlayClips: [] }));
+    await act(async () => {
+      root.render(<EditorWorkspace api={api} locale="en" />);
+    });
+    expect(container.querySelector('[data-testid="mediabin-empty-dropzone"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="mediabin-import-btn"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="mediabin-empty-dropzone"]')?.textContent).toContain("Drag and drop");
+
+    await act(async () => {
+      editorStore.applyCommand((curr) => ({
+        project: curr.project
+          ? {
+              ...curr.project,
+              mediaAssets: [
+                {
+                  id: "asset_proxy",
+                  type: "video",
+                  url: "/projects/proj_editor_1/media/raw.mp4",
+                  name: "raw.mp4",
+                  duration: 65,
+                  proxyStatus: "ready",
+                },
+              ],
+            }
+          : null,
+      }));
+    });
+    expect(container.querySelector('[data-testid="mediabin-empty-dropzone"]')).toBeNull();
+    expect(container.querySelector('[data-testid="mediabin-proxy-asset_proxy"]')?.textContent).toBe("Proxy");
+    expect(container.querySelector('[data-testid="mediabin-card-asset_proxy"]')?.textContent).toContain("01:05");
   });
 
   it("clamps clip in/out/keyframes in editorStore.replaceMediaAsset when replacement media is shorter", () => {
@@ -418,13 +466,13 @@ describe("Phase 5.7 EditorWorkspace & MediaBinPanel", () => {
       document.body.querySelector<HTMLButtonElement>('[data-testid="project-settings-cancel"]')?.click();
     });
 
-    // Redo button + menu Escape + replaceMediaAsset with speed & inactive timeline
+    // Timeline redo button + menu Escape + replaceMediaAsset with speed & inactive timeline
     await act(async () => {
       editorStore.applyCommand(() => ({ duration: 22 }));
       expect(editorStore.undo()).toBe(true);
     });
     await act(async () => {
-      container.querySelector<HTMLButtonElement>('[data-testid="editor-redo-btn"]')!.click();
+      container.querySelector<HTMLButtonElement>('[data-testid="timeline-tool-redo"]')!.click();
     });
     expect(editorStore.getState().duration).toBe(22);
 
