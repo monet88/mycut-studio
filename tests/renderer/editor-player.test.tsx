@@ -396,6 +396,7 @@ describe("Phase 5.9: EditorPlayer, WebGL2 Compositor, Interactive Stage & Functi
     // 2. ExportModalShell: start video export -> poll progress -> warnings + showItemInFolder + benchmark
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="editor-export-btn"]')!.click();
+      await vi.dynamicImportSettled();
     });
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>('[data-testid="export-start-btn"]')!.click();

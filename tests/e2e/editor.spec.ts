@@ -68,16 +68,20 @@ function generateSyntheticMp4(outPath: string): void {
   expect(statSync(outPath).size).toBeGreaterThan(1024);
 }
 
-function probeMedia(filePath: string): { streams: Array<{ codec_type?: string; codec_name?: string; bit_rate?: string }> } {
+function probeMedia(filePath: string): {
+  streams: Array<{ codec_type?: string; codec_name?: string; bit_rate?: string }>;
+  format?: { duration?: string };
+} {
   expect(existsSync(FFPROBE_BIN), `Missing bundled ffprobe.exe at ${FFPROBE_BIN}`).toBe(true);
   const res = spawnSync(
     FFPROBE_BIN,
-    ["-v", "error", "-print_format", "json", "-show_streams", filePath],
+    ["-v", "error", "-print_format", "json", "-show_streams", "-show_format", filePath],
     { encoding: "utf8", timeout: 15_000 },
   );
   expect(res.status, `ffprobe failed on ${filePath}: ${res.stderr}`).toBe(0);
   return JSON.parse(res.stdout) as {
     streams: Array<{ codec_type?: string; codec_name?: string; bit_rate?: string }>;
+    format?: { duration?: string };
   };
 }
 
@@ -320,19 +324,31 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
     expect(statSync(stillOut).size).toBeGreaterThan(0);
     await mainWindow.getByTestId("still-cancel-btn").click();
 
-    // 7. Real FFmpeg MP4 export via ExportModalShell.
+    // 7. Real FFmpeg MP4 export via 2-column ExportModalShell.
     await mainWindow.getByTestId("editor-export-btn").click();
+    await expect(mainWindow.getByTestId("export-left-pane")).toBeVisible();
+    await expect(mainWindow.getByTestId("export-right-pane")).toBeVisible();
+    await expect(mainWindow.getByTestId("export-cover-preview")).toBeVisible();
+    await expect(mainWindow.getByTestId("export-summary-resolution")).toBeVisible();
+    await expect(mainWindow.getByTestId("export-summary-duration")).toBeVisible();
+    await expect(mainWindow.getByTestId("export-summary-size")).toBeVisible();
+    await expect(mainWindow.getByTestId("export-tab-video")).toHaveAttribute("aria-expanded", "true");
+    await expect(mainWindow.getByTestId("export-tab-audio")).toHaveAttribute("aria-expanded", "false");
+    await expect(mainWindow.getByTestId("export-tab-captions")).toHaveAttribute("aria-expanded", "false");
+    await expect(mainWindow.getByTestId("export-tab-zip")).toHaveAttribute("aria-expanded", "false");
     await expect(mainWindow.getByTestId("export-name-input")).toBeVisible();
     await mainWindow.getByTestId("export-folder-input").fill(exportDir);
     await mainWindow.getByTestId("export-name-input").fill("e2e_video");
     await mainWindow.getByTestId("export-start-btn").click();
     await expect(mainWindow.getByTestId("export-success")).toBeVisible({ timeout: 60_000 });
+    await expect(mainWindow.getByTestId("export-show-in-folder-btn")).toBeVisible();
     const mp4Out = path.join(exportDir, "e2e_video.mp4");
     expect(existsSync(mp4Out)).toBe(true);
     expect(statSync(mp4Out).size).toBeGreaterThan(0);
     const mp4Probe = probeMedia(mp4Out);
     expect(mp4Probe.streams.some((s) => s.codec_type === "video")).toBe(true);
     expect(mp4Probe.streams.some((s) => s.codec_type === "audio")).toBe(true);
+    expect(Number(mp4Probe.format?.duration ?? 0)).toBeGreaterThan(0);
     await expect(mainWindow.getByTestId("export-warning-MASK_MATTE_UNAVAILABLE")).toHaveCount(0);
 
     // 8. Real FFmpeg MP3 (320 kbps) export via ExportModalShell.

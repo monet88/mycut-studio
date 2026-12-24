@@ -37,10 +37,10 @@ import { VideoEffectsCatalogPanel } from "../catalogs/VideoEffectsCatalogPanel";
 import type { CatalogItem } from "../catalogs/types";
 import { AutoCaptionsPanel } from "../editor-modals/AutoCaptionsPanel";
 import { CropModal, type CropApplyResult } from "../editor-modals/CropModal";
-import {
-  ExportModalShell,
-  type ExportShellStartRequest,
-  type ExportWarningItem,
+import type {
+  ExportResolution,
+  ExportShellStartRequest,
+  ExportWarningItem,
 } from "../editor-modals/ExportModalShell";
 import { ExportStillFrameModal } from "../editor-modals/ExportStillFrameModal";
 import { ReverseModal, type ReverseStatus } from "../editor-modals/ReverseModal";
@@ -58,6 +58,28 @@ import { TimelinePanel } from "./timeline/TimelinePanel";
 import "./editor.css";
 
 const LazySettingsModal = lazy(() => import("../settings/SettingsModal"));
+const LazyExportModalShell = lazy(() => import("../editor-modals/ExportModalShell"));
+
+function captureLivePlayerCover(): string | null {
+  try {
+    const video = document.querySelector<HTMLVideoElement>('[data-testid="editor-player"] video');
+    if (video && video.videoWidth > 0 && video.videoHeight > 0) {
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL("image/jpeg", 0.85);
+      }
+    }
+  } catch {
+    // Ignore cross-origin or jsdom canvas errors and fall back to clip/project cover.
+  }
+  return null;
+}
+
+const VALID_EXPORT_RESOLUTIONS = new Set<ExportResolution>(["480p", "720p", "1080p", "2K", "4K", "8K"]);
 
 export const EDITOR_RAIL_TABS = [
   "media",
@@ -175,6 +197,7 @@ export function EditorWorkspace({
     captureFn?: (includeOverlays: boolean) => string;
   } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportCoverDataUrl, setExportCoverDataUrl] = useState<string | null>(null);
   const [exportJob, setExportJob] = useState<{
     jobId: string | null;
     isExporting: boolean;
@@ -403,6 +426,7 @@ export function EditorWorkspace({
       exportedFilePath: null,
       warnings: [],
     });
+    setExportCoverDataUrl(captureLivePlayerCover());
     setExportOpen(true);
   }, [locale, onExportRequest]);
 
@@ -1482,28 +1506,74 @@ export function EditorWorkspace({
       ) : null}
 
       {exportOpen ? (
-        <ExportModalShell
-          isOpen
-          locale={locale}
-          projectId={project.id}
-          defaultFileName={project.name}
-          hasMasks={state.overlayClips.some((c) => Boolean(c.maskEnabled))}
-          warnings={exportJob.warnings}
-          exportedFilePath={exportJob.exportedFilePath}
-          captions={projectCaptionCues}
-          isExporting={exportJob.isExporting}
-          progress={exportJob.progress}
-          stage={exportJob.stage}
-          api={api}
-          onBeforeExport={() => editorStore.flushAutosave({ skipCoverCapture: true })}
-          onStartExport={handleStartExport}
-          onCancelExport={handleCancelExport}
-          onRunBenchmark={handleRunBenchmark}
-          onClose={() => {
-            stopExportPolling();
-            setExportOpen(false);
-          }}
-        />
+        <Suspense fallback={null}>
+          <LazyExportModalShell
+            isOpen
+            locale={locale}
+            projectId={project.id}
+            defaultFileName={project.name}
+            defaultResolution={
+              VALID_EXPORT_RESOLUTIONS.has(
+                (state.exportOptions?.resolution || project.resolution) as ExportResolution,
+              )
+                ? ((state.exportOptions?.resolution || project.resolution) as ExportResolution)
+                : "1080p"
+            }
+            coverPreviewUrl={
+              exportCoverDataUrl ||
+              (() => {
+                const visual = state.overlayClips.find(
+                  (c) => c.type === "video" || c.type === "image" || c.type === "compound",
+                );
+                if (typeof visual?.thumbnailUrl === "string") return visual.thumbnailUrl;
+                return typeof project.coverUrl === "string" ? project.coverUrl : null;
+              })()
+            }
+            previewMediaUrl={
+              (() => {
+                const visual = state.overlayClips.find(
+                  (c) => c.type === "video" || c.type === "image" || c.type === "compound",
+                );
+                return visual?.url || visual?.localUrl || visual?.originalUrl || null;
+              })()
+            }
+            previewMediaType={
+              state.overlayClips.find((c) => c.type === "video" || c.type === "image" || c.type === "compound")
+                ?.type === "image"
+                ? "image"
+                : "video"
+            }
+            durationSeconds={Math.max(
+              state.duration,
+              ...state.overlayClips.map((c) => (c.timelineStart ?? c.startTime ?? 0) + (c.duration ?? 0)),
+              ...state.segments.map(
+                (s) => (typeof s.timelineStart === "number" ? s.timelineStart : 0) + (s.duration ?? 0),
+              ),
+              0,
+            )}
+            mediaSummary={{
+              videoCount: state.overlayClips.filter((c) => c.type === "video" || c.type === "compound").length,
+              imageCount: state.overlayClips.filter((c) => c.type === "image").length,
+              audioCount: state.overlayClips.filter((c) => c.type === "audio").length,
+            }}
+            hasMasks={state.overlayClips.some((c) => Boolean(c.maskEnabled))}
+            warnings={exportJob.warnings}
+            exportedFilePath={exportJob.exportedFilePath}
+            captions={projectCaptionCues}
+            isExporting={exportJob.isExporting}
+            progress={exportJob.progress}
+            stage={exportJob.stage}
+            api={api}
+            onBeforeExport={() => editorStore.flushAutosave({ skipCoverCapture: true })}
+            onStartExport={handleStartExport}
+            onCancelExport={handleCancelExport}
+            onRunBenchmark={handleRunBenchmark}
+            onClose={() => {
+              stopExportPolling();
+              setExportOpen(false);
+            }}
+          />
+        </Suspense>
       ) : null}
 
       {cropTargetClip ? (
