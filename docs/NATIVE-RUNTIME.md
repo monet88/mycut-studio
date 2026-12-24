@@ -6,8 +6,8 @@ Tài liệu cho phần binary không có mã nguồn gốc trong repo. Các thà
 
 Toàn bộ binary/model ngoài git được ghim phiên bản, kích thước, SHA-256 và thông tin bản quyền trong `native-assets.manifest.json` (schema `1`, profile `catcut-1.0.3-win64`).
 
-- **Lệnh bootstrap mặc định:** `pnpm native:fetch` (`scripts/native-fetch.mjs`) chỉ tải các asset `required: true` (hiện tại là nhóm `ffmpeg` từ release `monet88/mycut-studio@native-assets-v1`, giải nén vào `native/bin/`).
-- **Xác thực release GitHub:** hỗ trợ `gh auth login` hoặc biến `GH_TOKEN`/`GITHUB_TOKEN` có quyền `contents: read` (tránh rate-limit API).
+- **Lệnh bootstrap mặc định:** `pnpm native:fetch` (`scripts/native-fetch.mjs`) chỉ tải các asset `required: true` (hiện tại là nhóm `ffmpeg` từ public release `monet88/mycut-studio@native-assets-v1`, giải nén vào `native/bin/`).
+- **Xác thực release GitHub:** chạy không cần token với public release; hỗ trợ thêm `gh auth login` hoặc `GH_TOKEN`/`GITHUB_TOKEN` (quyền `contents: read`) để tránh rate-limit API GitHub.
 - **Nhóm tùy chọn (`required: false`):** `python-runtime`, `vieneu`, `audio8`, `whisper`, `stt-runtime`, `yt-dlp`. Chỉ tải khi truyền `--group <tên,...>` (ví dụ `pnpm native:fetch -- --group python-runtime,whisper`); mặc định không tải trong `pnpm install`, `pnpm test` hay CI.
 - **Cache & chế độ:** cache tải về lưu dùng chung ở `%LOCALAPPDATA%\catcut-native-cache` (có thể đổi bằng `CATCUT_NATIVE_CACHE` hoặc `--cache-dir`). Hỗ trợ `--offline` (dùng cache đã xác minh) và `--verify-only` (kiểm tra file đích tại `native/`).
 - **Staging:** `scripts/stage-runtime.mjs` (chạy trong `pnpm build` / `pnpm dev`) copy `native/bin/` sang `out/runtime/bin/`, yêu cầu đủ 10 file FFmpeg/DLL/license trừ khi truyền `--allow-missing-native`.
@@ -27,7 +27,7 @@ Toàn bộ binary/model ngoài git được ghim phiên bản, kích thước, S
 
 ### FFmpeg / ffprobe
 
-Thứ tự ưu tiên trong `src/backend/server.cjs`:
+Thứ tự ưu tiên trong `src/backend/platform/runtime.ts` (kế thừa contract gốc):
 
 1. Biến môi trường `FFMPEG_PATH` / `FFPROBE_PATH` nếu file tồn tại.
 2. `<RESOURCES_DIR>/bin/ffmpeg(.exe)tương ứng`.
@@ -78,12 +78,18 @@ Bảng đăng ký trong backend (đường dẫn GitHub/R2 có thể đổi theo
 | --- | --- | --- | --- |
 | VieNeu TTS | `<userData>/models/vieneu-tts-v3-turbo`, `moss-audio-tokenizer-nano-onnx` | ~525 MB | `github.com/datnvpnp/catcut-models/releases/download/v1.0.0/vieneu-tts-v3-turbo.zip` |
 | Audio8 TTS | `<userData>/models/audio8-tts-0.6b-int4` | ~895 MB | `github.com/datnvpnp/catcut-models/releases/download/v1.0.0/audio8-tts-0.6b-int4.zip` |
-| Whisper small | `ggml-small-q5_1.bin` | ~190 MB (registry) | `huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin` |
+| Whisper small | `ggml-small-q5_1.bin` | `190,085,487` B | `huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin` |
 | STT runtime | runtime speech cho auto captions | ~16,5 MB | `github.com/datnvpnp/catcut-models/releases/download/v1.0.0/catcut-speech-runtime-win64.zip` (có thêm URL bản Vulkan) |
 | Python runtime | `<userData>/runtime/python` | ~119 MB | `pub-105337751dc7470abf9b2a18d0032964.r2.dev/runtime/catcut-python-runtime-win64.zip` |
 | `yt-dlp` | `<userData>/bin/yt-dlp.exe` | ~22 MB | `github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe` |
 
-Model/runtime có thể được tải qua API hoặc tự động khi gọi tính năng tương ứng; có thể kiểm tra bằng các API `/api/voice-studio/models/status`, `/api/voice-studio/engines`, `/api/verify-and-list-models` (qua renderer). Catalog giọng đọc nằm ở `server/packages/vieneu/assets/voices*.json` và dữ liệu R2 `voices.dat`.
+Model/runtime được tải về qua API hoặc tự động khi gọi tính năng tương ứng; kiểm tra trạng thái qua `/api/voice-studio/models/status`, `/api/voice-studio/engines`, `/api/verify-and-list-models`. Catalog giọng đọc nằm ở `server/packages/vieneu/assets/voices*.json` và dữ liệu R2 `voices.dat`.
+
+### Xác minh tính toàn vẹn runtime (`native-manifest.ts`)
+
+- `src/backend/platform/native-manifest.ts` đóng gói tĩnh `native-assets.manifest.json` vào `out/backend/server.cjs`.
+- `src/backend/voice/download-manager.ts` lấy URL, `size` và `sha256` đã ghim cho `vieneu` (`551,023,834` B) và `audio8` (`938,396,769` B): ngắt stream ngay nếu vượt quá `expectedSize`, đồng thời xác minh chính xác `receivedBytes === expectedSize` và `sha256` trước khi giải nén (không ghi đè URL đã ghim bằng URL/hash R2 lệch chuẩn).
+- `src/backend/platform/stt-runner.ts` dùng chung hàm `isVerifiedModelFile` ở cả `getModelPath()` và `isModelCached()`: ưu tiên file `ggml-small-q5_1.bin` (`190,085,487` B) khớp kích thước manifest và fallback `ggml-small.bin` (`>= 100 MiB`), từ chối symlink, file 0 byte hoặc file tải dở.
 
 ## 5. Kinh nghiệm sửa/debug phần native
 
@@ -91,4 +97,4 @@ Model/runtime có thể được tải qua API hoặc tự động khi gọi tí
 - Giữ đúng vị trí `server/utils`, `server/packages`, `scripts` trong layout dev/packaged; wrapper import module cùng thư mục nên đổi chỗ sẽ lỗi import.
 - Khi lỗi import `.pyd`: kiểm tra kiến trúc Windows x64, phiên bản Python 3.12, marker runtime, quyền thực thi; xoá `<userData>/runtime/python` để app tải lại nếu hỏng.
 - Không commit `bin/`, `runtime/`, `models/`, `.data/` hay `yt-dlp.exe`; chúng nằm trong `.gitignore` hoặc thư mục dữ liệu.
-- Các luồng native chưa được test end-to-end trong đợt dựng clone; khi sửa hãy ghi lại model/runtime đã tải, engine/device và log liên quan vào [TESTING.md](TESTING.md).
+- Các luồng native dùng mạng/model lớn nằm trong danh mục QA thủ công tại [RELEASE.md](RELEASE.md); khi chạy thử thực tế hãy ghi lại model/runtime đã tải, engine/device và log liên quan vào [TESTING.md](TESTING.md).

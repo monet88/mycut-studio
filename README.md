@@ -1,71 +1,75 @@
-# CatCut 1.0.3 — Desktop Workspace (Phase 0)
+# CatCut 1.0.3 (`monet88/mycut-studio`)
 
-Workspace dựng lại CatCut 1.0.3 trên nền tảng buildable Windows x64 theo [ADR 0004–0012](docs/adr/0004-build-toolchain-workspace-packaging.md): giữ nguyên hành vi sản phẩm qua runtime chuyển tiếp `out/runtime/`, tách ranh giới module TypeScript/React, bootstrap native có checksum, contracts schema và bộ test tự động/CI.
+Ứng dụng desktop dựng video Windows x64 xây dựng trên **Electron 45.5.0**, **Node 24.22.3**, **React 19** và **TypeScript**, gồm main/preload sandbox, hybrid Express backend (`out/backend/server.cjs`, 177 routes) và giao diện Dashboard v2 + Editor v2.
 
-## Yêu cầu môi trường (Prerequisites)
+## Yêu cầu môi trường
 
-- **Hệ điều hành:** Windows 10/11 x64.
-- **Node.js:** 24.x.
-- **pnpm:** `12.30.1` (dùng `corepack pnpm` nếu phiên bản `pnpm` global khác `12.30.1`).
-- **Quyền tải native assets:** đăng nhập `gh auth login` hoặc đặt `GH_TOKEN` / `GITHUB_TOKEN` (quyền `contents: read`) để tải release `native-assets-v1` từ `monet88/mycut-studio`.
+- **Hệ điều hành:** Windows 10/11 x64, PowerShell.
+- **Node.js:** `24.x`.
+- **pnpm:** `12.30.1` (khuyên dùng `corepack pnpm` nếu `pnpm` global khác phiên bản).
+- **Native assets:** `pnpm native:fetch` tải trực tiếp FFmpeg từ public GitHub Release `monet88/mycut-studio@native-assets-v1` không cần đăng nhập (tuỳ chọn đặt `GH_TOKEN` / `gh auth login` để tránh rate-limit API).
 
-## Lệnh chuẩn Phase 0 (Canonical Commands)
+## Lệnh chuẩn
 
 ```powershell
 corepack pnpm install --frozen-lockfile
 corepack pnpm run verify:electron
 corepack pnpm native:fetch
-corepack pnpm typecheck
-corepack pnpm build
 corepack pnpm dev
-corepack pnpm test
-corepack pnpm test:e2e
 ```
 
 | Lệnh | Mục đích |
 | --- | --- |
-| `pnpm install --frozen-lockfile` | Cài dependency theo lockfile và chạy `postinstall` (`install-electron` 45.5.0). |
-| `pnpm run verify:electron` | Kiểm tra binary Electron 45.5.0 tồn tại và không rỗng. |
-| `pnpm native:fetch` | Tải và xác minh SHA-256 cho nhóm asset bắt buộc (`ffmpeg` vào `native/bin/`). |
-| `pnpm typecheck` | Kiểm tra TypeScript cho renderer (`tsconfig.json`) và main/preload/shared (`tsconfig.node.json`). |
-| `pnpm build` | Xác minh Electron, build `electron-vite` (`out/{main,preload,renderer}`) và stage runtime (`out/runtime/`). |
-| `pnpm dev` | Làm mới `out/runtime/`, cô lập `LOCALAPPDATA`/`APPDATA` vào `.cache/dev-data`, xoá `ELECTRON_RUN_AS_NODE`/`TEST_RUNNER` và khởi chạy Electron. |
-| `pnpm test` | Chạy Vitest (characterization, contracts, persistence integration, native fetch, staged runtime). |
-| `pnpm test:e2e` | Chạy Playwright `_electron` smoke test cô lập mạng trên `out/runtime/`. |
+| `pnpm install --frozen-lockfile` | Cài devDependencies theo lockfile và tải Electron `45.5.0`. |
+| `pnpm run verify:electron` | Xác nhận binary `electron.exe` tồn tại và hợp lệ. |
+| `pnpm native:fetch` | Tải và xác minh SHA-256 cho FFmpeg (`native/bin/`). |
+| `pnpm dev` | Dựng runtime `out/runtime/`, cô lập dữ liệu vào `.cache/dev-data`, xoá `ELECTRON_RUN_AS_NODE` và mở Electron. |
+| `pnpm lint` | Chạy `oxlint --deny-warnings` và `scripts/check-invariants.mjs` (AST guard & UI i18n guard). |
+| `pnpm typecheck` | Kiểm tra TypeScript cho renderer, node/main/preload/backend và renderer tests. |
+| `pnpm build` | Build `electron-vite` (`out/{main,preload,renderer}`), `esbuild` backend (`out/backend/server.cjs`) và stage `out/runtime/`. |
+| `pnpm test` | Chạy 46 suite Vitest (389 test: backend, characterization, contracts, integration, main, native, preload, renderer, scaffold). |
+| `pnpm test:e2e` | Chạy 4 suite Playwright `_electron` unpackaged (`--project=unpackaged`, 9 test). |
+| `pnpm verify` | Chạy nối tiếp `lint`, `typecheck`, `build`, `test`, `test:e2e`. |
+| `pnpm run package` | Đóng gói NSIS installer, portable ZIP x64, `SHA256SUMS.txt` và `version.json` vào `release/`. |
+| `pnpm run verify:packaged` | Chạy `package`, `test:packaged` (1 suite packaged: 7 fuses, ASAR integrity, chặn `RunAsNode`) và `test:e2e:packaged` (`packaged-smoke.spec.ts`, `--project=packaged`). |
 
-## Cấu trúc & quyền sở hữu mã nguồn
+> Trước khi chạy Electron hoặc Playwright từ PowerShell thủ công, xoá `ELECTRON_RUN_AS_NODE` nếu shell đang đặt: `Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue`.
+
+## Artifact phát hành Windows x64 (`release/`)
+
+`pnpm run package` tạo ra trong `release/`:
+
+- `release/CatCut-Setup-1.0.3.exe` — NSIS installer per-user (`146.6 MiB`).
+- `release/CatCut-1.0.3-win.zip` — Bản portable / OTA bundle x64 (`185.3 MiB`).
+- `release/win-unpacked/CatCut.exe` — Bản unpacked kèm `resources/app.asar` tinh gọn (`8.68 MiB`, zero `node_modules`).
+- `release/SHA256SUMS.txt` & `release/version.json` — Checksum và manifest cập nhật cho R2 / GitHub Release.
+
+## Cấu trúc mã nguồn
 
 | Thành phần | Vai trò |
 | --- | --- |
-| `src/main/`, `src/preload/`, `src/renderer/`, `src/backend/`, `src/shared/` | Mã nguồn chính: bundle legacy chuyển tiếp (`main.cjs`, `preload.cjs`, `server.cjs`) và boundary/contracts TypeScript cho các phase tiếp theo. |
-| `native-assets.manifest.json`, `THIRD_PARTY_NOTICES.md` | Manifest ghim SHA-256/phiên bản/giấy phép cho FFmpeg, Python runtime, model AI và `yt-dlp`. |
-| `out/runtime/` | Thư mục runtime được `pnpm build` / `pnpm dev` stage tự động (gitignore). |
-| `tests/`, `.github/workflows/ci-windows.yml` | Snapshots, contracts, integration/smoke tests và pipeline CI trên `windows-2025`. |
-| `catcut-clone/`, `extracted/`, `tools/` | Tài nguyên legacy giữ nguyên trạng để đối chiếu và làm đường rollback. |
+| `src/main/` | Main process TypeScript (`index.ts`, `bootstrap/`, `backend/`, `ipc/`, `logging/`, `paths/`, `updater/`, `window/`). |
+| `src/preload/` | Sandbox preload bridge (`window.catcut`, `window.catcutStudio`, `window.foxStudio`, `window.electronAPI`). |
+| `src/renderer/` | Giao diện React 19 + TypeScript (Dashboard v2, Editor v2, Settings, Voice Studio, Footage Finder, Catalogs, Modals, 13 namespace `i18n` `en`/`vi`). |
+| `src/backend/` | Backend Express `4.22.3` TypeScript biên dịch thành `out/backend/server.cjs` (`2.89 MiB`, 177 routes). |
+| `src/shared/contracts/` | Schema Zod v4 và hợp đồng IPC/domain dùng chung (tinh khiết, không phụ thuộc Node/Electron). |
+| `native-assets.manifest.json`, `THIRD_PARTY_NOTICES.md` | Pin SHA-256, kích thước và bản quyền cho FFmpeg, Python runtime, AI model và `yt-dlp`. |
+| `electron-builder.yml`, `scripts/`, `.github/workflows/` | Toolchain build, stage, kiểm tra invariant, đóng gói NSIS/ZIP, CI Windows và Tag Release workflow. |
+| `tests/` | Vitest + Playwright E2E + packaged verification + bundle budget guard. |
+| `catcut-clone/`, `extracted/`, `tools/` | Tài nguyên tham chiếu và launcher rollback legacy (`catcut-clone\run.cmd`, `tools\build-portable.ps1`). |
+
+## Giới hạn đã biết & Mặc định an toàn
+
+- **ADR 0008 (Mask Matte Fallback):** Export video có mask khi thiếu helper `render_mask_matte.py` sẽ hoàn tất không áp mask và hiển thị cảnh báo `MASK_MATTE_UNAVAILABLE`.
+- **ADR 0009 (Privacy / Offline Defaults):** Telemetry tắt mặc định, feedback lưu cục bộ, updater và R2 không phát request mạng khi chưa cấu hình URL, Auth tắt khi thiếu Supabase env.
+- **Chứng chỉ & Bản quyền:** Binary Windows chưa ký số Authenticode; FFmpeg (`GPL-3.0-only`) và `.pyd`/STT runtime giữ phạm vi private-only theo [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Tài liệu
 
-- [Ma trận parity tính năng](docs/PARITY-MATRIX.md) — phân loại `A-S` / `A-U` / `B` / `C` / `X`, bằng chứng và trạng thái baseline Phase 0.
-- [Sổ tay phát triển](docs/DEVELOPMENT.md) — chi tiết toolchain, vòng lặp sửa code, staging runtime và troubleshooting.
-- [Kiểm chứng & CI](docs/TESTING.md) — bộ test tự động Vitest/Playwright, Windows CI và checklist kiểm thử sâu.
-- [Native runtime](docs/NATIVE-RUNTIME.md) — `native-assets.manifest.json`, `pnpm native:fetch`, FFmpeg, Python `.pyd` và model.
-- [Kiến trúc runtime](docs/ARCHITECTURE.md) — sơ đồ process, luồng boot, xác thực `x-catcut-session`, đường dẫn và hot-update.
-- [Định dạng project & timeline](docs/contracts/project-format.md) & [Hợp đồng IPC/preload](docs/contracts/ipc.md).
-- [Bản đồ UI](docs/UI-MAP.md), [Thuật ngữ](GLOSSARY.md), [ADR 0004–0012](docs/adr/0004-build-toolchain-workspace-packaging.md) và [Third-Party Notices](THIRD_PARTY_NOTICES.md).
-- Quy ước cho agent: [AGENTS.md](AGENTS.md) và [docs/agents/](docs/agents/issue-tracker.md).
-
-## Script rollback legacy
-
-Các script legacy vẫn được giữ nguyên trạng làm đường dự phòng khi cần chạy hoặc đóng gói trực tiếp từ `catcut-clone/`:
-
-```powershell
-catcut-clone\run.cmd
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-portable.ps1
-```
-
-## Phạm vi chuyển giao Phase 1+ (Out of Scope Phase 0)
-
-- **Phase 1:** Tách `src/main/main.cjs` và `src/preload/preload.cjs` sang TypeScript modules (`ADR 0005`).
-- **Phase 2:** Tách `src/backend/server.cjs` sang TypeScript modules (`ADR 0005`).
-- **Phase 3+:** Port UI từ bundle `catcut-clone/dist/` sang React TSX, kích hoạt Vite HMR và typed i18n (`ADR 0011`).
-- **Phase 6:** Đóng gói release NSIS/zip, ASAR integrity/fuses, ký số và cứng hoá updater/OTA (`ADR 0004`).
+- [Sổ tay phát hành & bàn giao](docs/RELEASE.md) — build sạch, NSIS/ZIP/manifest, R2 OTA & rollback, fuses/CSP, và checklist QA thủ công `A-U`.
+- [Ma trận parity tính năng](docs/PARITY-MATRIX.md) — phân loại `A-S` / `A-U` / `A-U*` / `B` / `C` / `X`, số liệu đo đạc và bằng chứng.
+- [Kiến trúc runtime](docs/ARCHITECTURE.md) — sơ đồ process, xác thực `x-catcut-session`, strict nonce CSP và HotUpdater.
+- [Sổ tay phát triển](docs/DEVELOPMENT.md) — quy trình sửa code, staging runtime và xử lý lỗi thường gặp.
+- [Kiểm chứng & CI](docs/TESTING.md) — toàn bộ suite Vitest/Playwright và pipeline GitHub Actions.
+- [Native runtime](docs/NATIVE-RUNTIME.md) — `pnpm native:fetch`, FFmpeg, Python `.pyd`, xác minh SHA-256 model.
+- [Bản đồ UI](docs/UI-MAP.md), [Hợp đồng project](docs/contracts/project-format.md), [Hợp đồng IPC](docs/contracts/ipc.md), [API Map](API-MAP.md), [Thuật ngữ](GLOSSARY.md), [ADR 0001–0012](docs/adr/0004-build-toolchain-workspace-packaging.md).

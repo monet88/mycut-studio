@@ -1,6 +1,6 @@
 # Bản đồ UI CatCut
 
-Màn hình Dashboard mặc định (`/`, `/index.html`) và màn hình Editor mặc định (`/project/:projectId`) chạy trên **React 19 + TypeScript** tại `src/renderer/` (đóng gói vào `out/runtime/ui-next/` và `resources/app.asar/ui-next/`). Các route escape hatch (`/?legacy=1`, `/project/:projectId?legacy=1`, `/trdemo`) và cờ opt-out `CATCUT_UI_DASHBOARD_V2=0` / `CATCUT_UI_EDITOR_V2=0` phục vụ bản **Legacy SPA** tại `catcut-clone/dist/`.
+Màn hình Dashboard mặc định (`/`, `/index.html`) và màn hình Editor mặc định (`/project/:projectId`) chạy trên **React 19 + TypeScript** tại `src/renderer/` (đóng gói vào `out/runtime/ui-next/` và `resources/app.asar/ui-next/`). Trong bản packaged `app.asar`, toàn bộ route SPA (kể cả fallback) phục vụ `ui-next/index.html` và chỉ giữ lại các tài sản dùng chung (`fonts/`, logo, icon, `sfx/`, preview) trong `resources/app.asar/ui/`. Ở chế độ unpackaged (`out/runtime/`), các route escape hatch (`/?legacy=1`, `/project/:projectId?legacy=1`, `/trdemo`) và cờ opt-out `CATCUT_UI_DASHBOARD_V2=0` / `CATCUT_UI_EDITOR_V2=0` phục vụ **Legacy SPA** tại `catcut-clone/dist/`.
 
 ## 1. Dashboard v2 mặc định (`src/renderer/`)
 
@@ -21,7 +21,7 @@ Màn hình Dashboard mặc định (`/`, `/index.html`) và màn hình Editor m�
 | --- | --- |
 | `src/renderer/src/csp-init.ts` | Gọi `z.config({ jitless: true })` trước khi khởi tạo schema Zod v4; được import đầu tiên từ cả `main.tsx` và `api/client.ts`. |
 | `src/renderer/src/main.tsx` | Khởi tạo splash helper, hydrate `__CATCUT_BOOT_PREFS__`, bọc `ErrorBoundary` và `DashboardApp` (truyền `renderModal` cho các modal project). |
-| `src/renderer/src/ErrorBoundary.tsx` | Fallback khi render lỗi: tắt splash, hiển thị `[role="alert"]` và liên kết thoát `href="/?legacy=1"`. |
+| `src/renderer/src/ErrorBoundary.tsx` | Fallback khi render lỗi: tắt splash, hiển thị `[role="alert"]`, nút Reload (`errors.reload`) và liên kết thoát `href="/?legacy=1"` (dùng trong dev unpackaged). |
 | `src/renderer/src/components/AppShell.tsx` | Khung ứng dụng: `Header`, `Sidebar`, `HeroSection`, vùng `[data-testid="workspace-slot"]`, đồng bộ `<html lang>` và render modal stack. |
 | `src/renderer/src/components/Header.tsx` | Phiên bản app, banner kiểm tra cập nhật (`window.catcut.*`), thông báo, cộng đồng, nút mở modal `feedback`/`support`/`settings` tại chỗ trên Dashboard v2, đổi ngôn ngữ `en`/`vi` (`data-testid="language-toggle"`), và điều khiển cửa sổ. |
 | `src/renderer/src/components/Sidebar.tsx` | Lời chào theo giờ, điều hướng 4 tab nội bộ (`video_home`, `tts`, `clone_voices`, `footage_finder`; zero `.dash-legacy-pill`), promo card và thẻ auth/đăng nhập. |
