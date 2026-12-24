@@ -118,8 +118,10 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       expect(tsAllowed.status).toBe(200);
       expect(instance.isLegacyLoaded()).toBe(false);
 
-      const allowed = await fetch(`${srv.baseUrl}/api/auto-captions/whisper-models`, {
-        headers: { "x-catcut-session": token },
+      const allowed = await fetch(`${srv.baseUrl}/api/export/sticker-cache-check`, {
+        method: "POST",
+        headers: { "x-catcut-session": token, "content-type": "application/json" },
+        body: "{}",
       });
       expect(allowed.status).toBe(503);
       expect(await allowed.json()).toEqual({
@@ -370,11 +372,11 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
     try {
       expect(app1.isLegacyLoaded()).toBe(false);
       const tsRoutes = app1.getRegisteredRoutes({ loadLegacy: false });
-      expect(tsRoutes).toHaveLength(149);
+      expect(tsRoutes).toHaveLength(162);
       const routes = app1.getRegisteredRoutes({ loadLegacy: true });
       expect(app1.isLegacyLoaded()).toBe(true);
       expect(routes).toHaveLength(177);
-      expect(routes.length - tsRoutes.length).toBe(28);
+      expect(routes.length - tsRoutes.length).toBe(15);
       expect(routes).toEqual(snapshot.routes);
 
       const apiRoutes = routes.filter((r) => r.path.startsWith("/api"));

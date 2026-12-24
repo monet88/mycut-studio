@@ -2,8 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import express, { type ErrorRequestHandler, type Express } from "express";
+import { createAiStubRouter } from "../ai/router";
 import { createAuthRouter } from "../auth/router";
 import { createBrollRouter } from "../broll/router";
+import { createCaptionsRouter } from "../captions/router";
 import { createR2CatalogService, type R2CatalogService } from "../catalog/r2";
 import { createCatalogRouter } from "../catalog/router";
 import { createSealedCatalogLoader, type SealedCatalogLoader } from "../catalog/sealed";
@@ -41,6 +43,7 @@ import { createProjectHistoryRouter } from "../projects/history-router";
 import { createProjectsRouter } from "../projects/router";
 import { createProjectsStaticRouter } from "../projects/static-routes";
 import { createProjectStore, type ProjectStore } from "../projects/store";
+import { createReverseRouter } from "../reverse/router";
 import { createSystemRouter } from "../system/router";
 import {
   createFilmstripTelemetryStore,
@@ -408,6 +411,30 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
     fetch: deps.fetch,
   });
   app.use(footageRouterHandle.router);
+  const captionsRouterHandle = createCaptionsRouter({
+    paths,
+    settings,
+    runtime,
+    mediaProbe,
+    projectStore,
+    directLinks,
+    approvedExportDirs,
+    sttRunner,
+    fetch: deps.fetch,
+  });
+  app.use(captionsRouterHandle.router);
+  const reverseRouterHandle = createReverseRouter({
+    paths,
+    settings,
+    runtime,
+    mediaProbe,
+    projectStore,
+    directLinks,
+    approvedExportDirs,
+    totalMemBytes,
+  });
+  app.use(reverseRouterHandle.router);
+  app.use(createAiStubRouter());
 
   // 4. Lazy legacy fallback for unextracted Phase 5 API & asset routes.
   app.use((req, res, next) => {
@@ -575,6 +602,8 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
       projectStoreRef = null;
       projectsRouterHandle.dispose();
       footageRouterHandle.dispose();
+      captionsRouterHandle.dispose();
+      reverseRouterHandle.dispose();
       projectStore.dispose();
       proxyQueue.dispose();
       r2Catalog.dispose();

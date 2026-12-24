@@ -900,15 +900,17 @@ describe("Lazy legacy fallback integration (Phase 5 route & raw stream)", () => 
       expect(instance.isLegacyLoaded()).toBe(false);
 
       // Auth blocks unauthenticated request before legacy loads
-      const unauth = await fetch(`${srv.baseUrl}/api/auto-captions/whisper-models`);
+      const unauth = await fetch(`${srv.baseUrl}/api/export/sticker-cache-check`, { method: "POST" });
       expect(unauth.status).toBe(403);
       expect(instance.isLegacyLoaded()).toBe(false);
 
       // Authenticated Phase 5 route triggers lazy load
-      const whisperRes = await fetch(`${srv.baseUrl}/api/auto-captions/whisper-models`, {
-        headers: { "x-catcut-session": token },
+      const legacyRes = await fetch(`${srv.baseUrl}/api/export/sticker-cache-check`, {
+        method: "POST",
+        headers: { "x-catcut-session": token, "content-type": "application/json" },
+        body: "{}",
       });
-      expect(whisperRes.status).toBe(200);
+      expect(legacyRes.status).toBe(200);
       expect(instance.isLegacyLoaded()).toBe(true);
 
       // Raw binary upload stream passes through intact without JSON body parser interception
