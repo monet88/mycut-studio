@@ -36,6 +36,7 @@ import { ExportStillFrameModal } from "../editor-modals/ExportStillFrameModal";
 import { ReverseModal, type ReverseStatus } from "../editor-modals/ReverseModal";
 import type { SubtitleCue, SubtitleFormat } from "../editor-modals/subtitleParser";
 import { EditorPlayer } from "./player/EditorPlayer";
+import { EditorInspector } from "./inspector/EditorInspector";
 import {
   ProjectSettingsModal,
   type UpdateProjectSettingsCommand,
@@ -1202,10 +1203,11 @@ export function EditorWorkspace({
           {renderInspector ? (
             renderInspector()
           ) : (
-            <>
-              <h2 className="editor-slot-heading">{tEditor("editor.inspectorTitle", undefined, locale)}</h2>
-              <p className="editor-slot-muted">{tEditor("editor.inspectorEmpty", undefined, locale)}</p>
-            </>
+            <EditorInspector
+              api={api}
+              locale={locale}
+              onOpenProjectSettings={() => setProjectSettingsOpen(true)}
+            />
           )}
         </aside>
       </div>

@@ -32,9 +32,17 @@ interface DragSession {
   startMaskH: number;
 }
 
+function getActiveMaskIndex(clip: OverlayClip): number {
+  const masks = Array.isArray(clip.masks) ? clip.masks : [];
+  if (masks.length === 0) return 0;
+  const idx = masks.findIndex((m) => (m as Record<string, unknown>).id === clip.activeMaskId);
+  return idx >= 0 ? idx : 0;
+}
+
 function resolveMaskShape(clip: OverlayClip): MaskShape {
-  const firstMask = Array.isArray(clip.masks) ? (clip.masks[0] as Record<string, unknown> | undefined) : undefined;
-  const raw = typeof firstMask?.shape === "string" ? firstMask.shape : "rectangle";
+  const masks = Array.isArray(clip.masks) ? clip.masks : [];
+  const activeMask = masks[getActiveMaskIndex(clip)] as Record<string, unknown> | undefined;
+  const raw = typeof activeMask?.shape === "string" ? activeMask.shape : "rectangle";
   return (MASK_SHAPES as readonly string[]).includes(raw) ? (raw as MaskShape) : "rectangle";
 }
 
@@ -112,17 +120,19 @@ export function StageOverlay({
         editorStore.applyCommand((curr) => ({
           overlayClips: curr.overlayClips.map((c) => {
             if (c.id !== session.clipId) return c;
-            const prevMasks = Array.isArray(c.masks) ? c.masks : [];
-            const prevMask = prevMasks[0] as Record<string, unknown> | undefined;
-            const restMasks = prevMasks.slice(1);
+            const prevMasks = Array.isArray(c.masks) ? [...c.masks] : [];
+            const activeIdx = getActiveMaskIndex(c);
+            const prevMask = prevMasks[activeIdx] as Record<string, unknown> | undefined;
             if (session.mode === "mask-move") {
               const x = Math.max(0, Math.min(1, session.startMaskX + dxNorm));
               const y = Math.max(0, Math.min(1, session.startMaskY + dyNorm));
-              return { ...c, masks: [{ ...prevMask, x, y }, ...restMasks] };
+              prevMasks[activeIdx] = { ...prevMask, x, y };
+              return { ...c, masks: prevMasks };
             }
             const width = Math.max(0.05, Math.min(1, session.startMaskW + dxNorm));
             const height = Math.max(0.05, Math.min(1, session.startMaskH + dyNorm));
-            return { ...c, masks: [{ ...prevMask, width, height }, ...restMasks] };
+            prevMasks[activeIdx] = { ...prevMask, width, height };
+            return { ...c, masks: prevMasks };
           }),
         }));
       }
@@ -169,7 +179,9 @@ export function StageOverlay({
     e.stopPropagation();
     editorStore.beginTransaction(`stage-${mode}`);
     editorStore.applyCommand(() => ({ selectedClipIds: [clip.id!] }));
-    const firstMask = (Array.isArray(clip.masks) ? clip.masks[0] : undefined) as Record<string, unknown> | undefined;
+    const activeMask = (
+      Array.isArray(clip.masks) ? clip.masks[getActiveMaskIndex(clip)] : undefined
+    ) as Record<string, unknown> | undefined;
     dragRef.current = {
       clipId: clip.id,
       mode,
@@ -179,10 +191,10 @@ export function StageOverlay({
       startPosY: evaluated.positionY,
       startScale: evaluated.scale,
       startRotate: evaluated.rotate,
-      startMaskX: typeof firstMask?.x === "number" ? firstMask.x : evaluated.maskX,
-      startMaskY: typeof firstMask?.y === "number" ? firstMask.y : evaluated.maskY,
-      startMaskW: typeof firstMask?.width === "number" ? firstMask.width : evaluated.maskWidth,
-      startMaskH: typeof firstMask?.height === "number" ? firstMask.height : evaluated.maskHeight,
+      startMaskX: typeof activeMask?.x === "number" ? activeMask.x : evaluated.maskX,
+      startMaskY: typeof activeMask?.y === "number" ? activeMask.y : evaluated.maskY,
+      startMaskW: typeof activeMask?.width === "number" ? activeMask.width : evaluated.maskWidth,
+      startMaskH: typeof activeMask?.height === "number" ? activeMask.height : evaluated.maskHeight,
     };
   };
 
@@ -207,11 +219,33 @@ export function StageOverlay({
         const evaluated = evaluateClipAtTime(clip, Math.max(0, playheadSec - start));
         const isSelected = selectedSet.has(clip.id);
         const maskShape = resolveMaskShape(clip);
-        const firstMask = (Array.isArray(clip.masks) ? clip.masks[0] : undefined) as Record<string, unknown> | undefined;
-        const maskX = typeof firstMask?.x === "number" ? firstMask.x : evaluated.maskX;
-        const maskY = typeof firstMask?.y === "number" ? firstMask.y : evaluated.maskY;
-        const maskW = typeof firstMask?.width === "number" ? firstMask.width : evaluated.maskWidth;
-        const maskH = typeof firstMask?.height === "number" ? firstMask.height : evaluated.maskHeight;
+        const activeMask =
+          (Array.isArray(clip.masks)
+            ? clip.masks.find((m) => (m as Record<string, unknown>).id === clip.activeMaskId) ?? clip.masks[0]
+            : undefined) as Record<string, unknown> | undefined;
+        const hasMaskKf = (prop: string) =>
+          Array.isArray(clip.keyframes) &&
+          clip.keyframes.some((kf) => typeof (kf as Record<string, unknown>)[prop] === "number");
+        const maskX = hasMaskKf("maskX")
+          ? evaluated.maskX
+          : typeof activeMask?.x === "number"
+            ? activeMask.x
+            : evaluated.maskX;
+        const maskY = hasMaskKf("maskY")
+          ? evaluated.maskY
+          : typeof activeMask?.y === "number"
+            ? activeMask.y
+            : evaluated.maskY;
+        const maskW = hasMaskKf("maskWidth")
+          ? evaluated.maskWidth
+          : typeof activeMask?.width === "number"
+            ? activeMask.width
+            : evaluated.maskWidth;
+        const maskH = hasMaskKf("maskHeight")
+          ? evaluated.maskHeight
+          : typeof activeMask?.height === "number"
+            ? activeMask.height
+            : evaluated.maskHeight;
 
         return (
           <div
@@ -223,6 +257,7 @@ export function StageOverlay({
               top: `${50 + evaluated.positionY}%`,
               transform: `translate(-50%, -50%) scale(${evaluated.scale * evaluated.scaleX}, ${evaluated.scale * evaluated.scaleY}) rotate(${evaluated.rotate}deg)`,
               opacity: Math.max(0, Math.min(1, evaluated.opacity)),
+              mixBlendMode: (clip.blendMode || "normal") as React.CSSProperties["mixBlendMode"],
               minWidth: clip.type === "text" ? "120px" : "45%",
               minHeight: clip.type === "text" ? "40px" : "45%",
             }}
@@ -261,6 +296,8 @@ export function StageOverlay({
                   style={{
                     fontFamily: clip.fontFamily ? `"${clip.fontFamily}", sans-serif` : undefined,
                     fontSize: `${Math.max(12, evaluated.fontSize * 0.45)}px`,
+                    lineHeight: evaluated.lineHeight,
+                    letterSpacing: `${evaluated.letterSpacing}px`,
                     color: clip.textColor || "#ffffff",
                     textAlign: (clip.textAlign as "left" | "center" | "right") || "center",
                     backgroundColor: clip.textBgColor || undefined,
@@ -276,15 +313,21 @@ export function StageOverlay({
                 className="ep-mask-overlay"
                 data-testid={`stage-mask-${clip.id}`}
                 data-mask-shape={maskShape}
-                style={{
-                  left: `${maskX * 100}%`,
-                  top: `${maskY * 100}%`,
-                  width: `${maskW * 100}%`,
-                  height: `${maskH * 100}%`,
-                  transform: "translate(-50%, -50%)",
-                  clipPath: getMaskClipPath(maskShape),
-                  borderRadius: maskShape === "circle" ? "50%" : undefined,
-                }}
+                  style={{
+                    left: `${maskX * 100}%`,
+                    top: `${maskY * 100}%`,
+                    width: `${maskW * 100}%`,
+                    height: `${maskH * 100}%`,
+                    transform: `translate(-50%, -50%) rotate(${evaluated.maskRotation}deg)`,
+                    clipPath: getMaskClipPath(maskShape),
+                    borderRadius:
+                      maskShape === "circle"
+                        ? "50%"
+                        : evaluated.maskRoundness > 0
+                          ? `${evaluated.maskRoundness}px`
+                          : undefined,
+                    filter: evaluated.maskFeather > 0 ? `blur(${evaluated.maskFeather * 0.2}px)` : undefined,
+                  }}
                 onPointerDown={(e) => startDrag(e, clip, "mask-move", evaluated)}
               >
                 <div
