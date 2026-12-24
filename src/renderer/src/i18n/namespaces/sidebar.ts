@@ -16,7 +16,7 @@ export const sidebarEn = {
   "sidebar.accountLoading": "Checking account...",
   "sidebar.accountUnconfigured": "Local offline mode",
   "sidebar.promoBadgeDefault": "NEW",
-  "sidebar.legacyBadge": "Legacy",
+  "sidebar.legacyBadge": "Classic",
 } as const;
 
 export const sidebarVi: Record<keyof typeof sidebarEn, string> = {
@@ -37,5 +37,5 @@ export const sidebarVi: Record<keyof typeof sidebarEn, string> = {
   "sidebar.accountLoading": "Đang kiểm tra tài khoản...",
   "sidebar.accountUnconfigured": "Chế độ cục bộ ngoại tuyến",
   "sidebar.promoBadgeDefault": "MỚI",
-  "sidebar.legacyBadge": "Cũ",
+  "sidebar.legacyBadge": "Cơ bản",
 };

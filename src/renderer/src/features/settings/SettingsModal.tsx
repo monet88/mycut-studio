@@ -81,6 +81,7 @@ interface SettingsFormState {
   audioDraftsDir: string;
   footageDraftsDir: string;
   footageExportDir: string;
+  r2PublicDomain: string;
 }
 
 function formFromSettings(raw: Settings, fallbackLocale: Locale): SettingsFormState {
@@ -97,6 +98,7 @@ function formFromSettings(raw: Settings, fallbackLocale: Locale): SettingsFormSt
     audioDraftsDir: typeof raw.audioDraftsDir === "string" ? raw.audioDraftsDir : "",
     footageDraftsDir: typeof raw.footageDraftsDir === "string" ? raw.footageDraftsDir : "",
     footageExportDir: typeof raw.footageExportDir === "string" ? raw.footageExportDir : "",
+    r2PublicDomain: typeof raw.r2PublicDomain === "string" ? raw.r2PublicDomain : "",
   };
 }
 
@@ -343,6 +345,7 @@ export function SettingsModal({
       audioDraftsDir: form.audioDraftsDir,
       footageDraftsDir: form.footageDraftsDir,
       footageExportDir: form.footageExportDir,
+      r2PublicDomain: form.r2PublicDomain.trim().replace(/\/+$/, ""),
     };
 
     try {
@@ -654,6 +657,30 @@ export function SettingsModal({
                     <div className="notice-box" data-testid="settings-telemetry-notice">
                       {t("settings.telemetryNotice", undefined, locale)}
                     </div>
+                  </div>
+                </div>
+
+                <hr className="settings-divider" />
+
+                <div className="settings-row settings-row-top">
+                  <label htmlFor="settings-r2-domain-input" className="settings-label">
+                    {t("settings.r2PublicDomainLabel", undefined, locale)}
+                  </label>
+                  <div className="settings-field-stack">
+                    <input
+                      id="settings-r2-domain-input"
+                      type="url"
+                      className="form-input"
+                      value={form.r2PublicDomain}
+                      placeholder={t("settings.r2PublicDomainPlaceholder", undefined, locale)}
+                      data-testid="settings-r2-domain-input"
+                      onChange={(event) =>
+                        setForm((prev) => ({ ...prev, r2PublicDomain: event.target.value }))
+                      }
+                    />
+                    <p className="settings-help">
+                      {t("settings.r2PublicDomainDesc", undefined, locale)}
+                    </p>
                   </div>
                 </div>
               </div>

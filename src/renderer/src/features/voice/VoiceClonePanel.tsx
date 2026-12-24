@@ -32,6 +32,23 @@ import {
 import "./voice.css";
 
 const VIENEU_LANGUAGES = ["Vietnamese", "English"] as const;
+const CLONE_ENGINE_CARDS = [
+  { id: "vieneu", backendEngine: "vieneu", titleKey: "voice.cloneEngineVieNeuTitle", descKey: "voice.cloneEngineVieNeuDesc" },
+  { id: "zerotts", backendEngine: "audio8", titleKey: "voice.cloneEngineZeroTtsTitle", descKey: "voice.cloneEngineZeroTtsDesc" },
+  { id: "cosyvoice", backendEngine: "audio8", titleKey: "voice.cloneEngineCosyVoiceTitle", descKey: "voice.cloneEngineCosyVoiceDesc" },
+  { id: "kokoro", backendEngine: "audio8", titleKey: "voice.cloneEngineKokoroTitle", descKey: "voice.cloneEngineKokoroDesc" },
+] as const;
+
+const CLONE_FILTER_CHIPS = [
+  { id: "All", labelKey: "voice.cloneFilterAll" },
+  { id: "Vietnamese", labelKey: "voice.cloneFilterVi" },
+  { id: "English", labelKey: "voice.cloneFilterEn" },
+  { id: "Female", labelKey: "voice.cloneFilterFemale" },
+  { id: "Male", labelKey: "voice.cloneFilterMale" },
+] as const;
+
+type CloneEngineCardId = (typeof CLONE_ENGINE_CARDS)[number]["id"];
+type CloneFilterId = (typeof CLONE_FILTER_CHIPS)[number]["id"];
 const AUDIO8_LANGUAGES = [
   "English",
   "Japanese",
@@ -123,6 +140,8 @@ export function VoiceClonePanel({
   const clonedVoices = store.useStore((s) => s.clonedVoices);
 
   const [engineId, setEngineId] = useState<"vieneu" | "audio8">("vieneu");
+  const [selectedCardId, setSelectedCardId] = useState<CloneEngineCardId>("vieneu");
+  const [cloneFilter, setCloneFilter] = useState<CloneFilterId>("All");
   const [voiceName, setVoiceName] = useState("");
   const [language, setLanguage] = useState<string>("Vietnamese");
   const [category, setCategory] = useState("Narration");
@@ -915,6 +934,35 @@ export function VoiceClonePanel({
             </div>
           </div>
 
+          <div className="voice-clone-engine-cards" role="radiogroup" aria-label={t("voice.cloneEngineCardsLabel", undefined, locale)} data-testid="clone-engine-cards">
+            {CLONE_ENGINE_CARDS.map((card) => {
+              const active = selectedCardId === card.id;
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  disabled={isRecording || countdownSec !== null || isUploading}
+                  className={`voice-clone-engine-card${active ? " voice-clone-engine-card-active" : ""}`}
+                  data-testid={`clone-engine-card-${card.id}`}
+                  onClick={() => {
+                    setSelectedCardId(card.id);
+                    setEngineId(card.backendEngine);
+                    if (card.backendEngine === "vieneu" && language !== "Vietnamese" && language !== "English") {
+                      setLanguage("Vietnamese");
+                    } else if (card.backendEngine === "audio8" && language === "Vietnamese") {
+                      setLanguage("English");
+                    }
+                  }}
+                >
+                  <span className="voice-clone-engine-card-title">{t(card.titleKey, undefined, locale)}</span>
+                  <span className="voice-clone-engine-card-desc">{t(card.descKey, undefined, locale)}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="voice-grid-2">
             <div className="form-field">
               <label htmlFor="clone-engine-select" className="form-label">
@@ -929,6 +977,7 @@ export function VoiceClonePanel({
                 onChange={(event) => {
                   const next = event.target.value === "audio8" ? "audio8" : "vieneu";
                   setEngineId(next);
+                  setSelectedCardId(next === "vieneu" ? "vieneu" : "zerotts");
                   if (next === "vieneu" && language !== "Vietnamese" && language !== "English") {
                     setLanguage("Vietnamese");
                   } else if (next === "audio8" && language === "Vietnamese") {
@@ -1230,13 +1279,40 @@ export function VoiceClonePanel({
             <span className="voice-tag">{clonedVoices.length}</span>
           </div>
 
-          {clonedVoices.length === 0 ? (
+          <div className="voice-clone-filter-chips" role="tablist" data-testid="clone-filter-chips">
+            {CLONE_FILTER_CHIPS.map((chip) => {
+              const active = cloneFilter === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`voice-chip-btn${active ? " voice-chip-btn-active" : ""}`}
+                  data-testid={`clone-filter-chip-${chip.id}`}
+                  onClick={() => setCloneFilter(chip.id)}
+                >
+                  {t(chip.labelKey, undefined, locale)}
+                </button>
+              );
+            })}
+          </div>
+
+          {(() => {
+            const filteredClones = clonedVoices.filter((v) => {
+              if (cloneFilter === "All") return true;
+              if (cloneFilter === "Vietnamese" || cloneFilter === "English") {
+                return (v.language ?? "").toLowerCase() === cloneFilter.toLowerCase();
+              }
+              return (v.gender ?? "").toLowerCase() === cloneFilter.toLowerCase();
+            });
+            return filteredClones.length === 0 ? (
             <div className="voice-empty-center">
               <p className="muted-text">{t("voice.clonedListEmpty", undefined, locale)}</p>
             </div>
           ) : (
             <div className="voice-list">
-              {clonedVoices.map((voice, index) => {
+              {filteredClones.map((voice, index) => {
                 const id = voice.id ?? `clone-${index}`;
                 const name = voice.name ?? id;
                 const playKey = `cloned:${id}`;
@@ -1320,7 +1396,8 @@ export function VoiceClonePanel({
                 );
               })}
             </div>
-          )}
+          );
+          })()}
         </section>
       </div>
     </div>

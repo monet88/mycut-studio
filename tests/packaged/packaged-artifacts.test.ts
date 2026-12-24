@@ -67,6 +67,14 @@ const REQUIRED_UI_NEXT_JS_PREFIXES = [
   "VoiceModelsTab-",
   "FootageFinderWorkspace-",
   "EditorShell-",
+  "ExportModalShell-",
+  "CatalogShell-",
+  "AudioCatalogPanel-",
+  "FiltersCatalogPanel-",
+  "StickersCatalogPanel-",
+  "TextPresetsPanel-",
+  "TransitionsCatalogPanel-",
+  "VideoEffectsCatalogPanel-",
 ];
 
 const REQUIRED_UI_NEXT_CSS_PREFIXES = [
@@ -75,7 +83,10 @@ const REQUIRED_UI_NEXT_CSS_PREFIXES = [
   "settings-",
   "FootageFinderWorkspace-",
   "EditorShell-",
+  "CatalogShell-",
 ];
+
+const REQUIRED_ANIMATION_PREVIEW_PREFIXES = ["in-", "out-", "combo-"];
 
 function normalizeAsarEntry(entry: string): string {
   return entry.replace(/\\/g, "/").replace(/^\/+/, "");
@@ -186,6 +197,22 @@ describe("Packaged Windows artifacts (ADR 0004)", () => {
       expect(
         asarV2Files.filter((file) => file.startsWith(prefix) && file.endsWith(".css")).length,
         `Expected exactly one packed CSS chunk matching ${prefix}*.css in app.asar/ui-next/v2-assets`,
+      ).toBe(1);
+    }
+
+    const stagedWebps = stagedFiles.filter((file) => file.endsWith(".webp"));
+    const asarWebps = asarV2Files.filter((file) => file.endsWith(".webp"));
+    expect(stagedWebps.length).toBeGreaterThanOrEqual(40);
+    expect(asarWebps.length).toBe(stagedWebps.length);
+
+    for (const prefix of REQUIRED_ANIMATION_PREVIEW_PREFIXES) {
+      expect(
+        stagedFiles.filter((file) => file.startsWith(prefix) && file.endsWith(".jpg")).length,
+        `Expected animation preview ${prefix}*.jpg in out/runtime/ui-next/v2-assets`,
+      ).toBe(1);
+      expect(
+        asarV2Files.filter((file) => file.startsWith(prefix) && file.endsWith(".jpg")).length,
+        `Expected animation preview ${prefix}*.jpg in app.asar/ui-next/v2-assets`,
       ).toBe(1);
     }
   });
