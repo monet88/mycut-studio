@@ -333,3 +333,598 @@ export const R2PromoResponseSchema = z.looseObject({
   updatedAt: z.string().nullable(),
 });
 export type R2PromoResponse = z.infer<typeof R2PromoResponseSchema>;
+
+// Phase 4: System & Settings
+export const SystemCacheProjectEntrySchema = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  folderName: z.string(),
+  bytes: z.number(),
+  formattedSize: z.string(),
+});
+export type SystemCacheProjectEntry = z.infer<typeof SystemCacheProjectEntrySchema>;
+
+export const SystemCacheInfoResponseSchema = z.looseObject({
+  totalBytes: z.number(),
+  formattedSize: z.string(),
+  projectCount: z.number(),
+  projects: z.array(SystemCacheProjectEntrySchema),
+  appCache: z.looseObject({
+    bytes: z.number(),
+    formattedSize: z.string(),
+  }),
+});
+export type SystemCacheInfoResponse = z.infer<typeof SystemCacheInfoResponseSchema>;
+
+export const SystemClearCacheRequestSchema = z.looseObject({
+  olderThanDays: z.number().min(0).optional(),
+  scope: z.string().optional(),
+});
+export type SystemClearCacheRequest = z.infer<typeof SystemClearCacheRequestSchema>;
+
+export const SystemClearCacheResponseSchema = z.looseObject({
+  success: z.literal(true),
+  freedBytes: z.number(),
+  freedFormatted: z.string(),
+});
+export type SystemClearCacheResponse = z.infer<typeof SystemClearCacheResponseSchema>;
+
+export const SettingsResetResponseSchema = z.looseObject({
+  success: z.literal(true),
+  // Backend POST /api/settings/reset returns { success, config }, not { success, settings }.
+  config: SettingsSchema,
+});
+export type SettingsResetResponse = z.infer<typeof SettingsResetResponseSchema>;
+
+export const DiagnosticInfoResponseSchema = z.looseObject({
+  cpu: z.looseObject({
+    model: z.string(),
+    cores: z.number(),
+    speedMhz: z.number(),
+  }),
+  ram: z.looseObject({
+    totalMb: z.number(),
+    freeMb: z.number(),
+    usedPercent: z.number(),
+  }),
+  process: z.looseObject({
+    rssMb: z.number(),
+    heapUsedMb: z.number(),
+    heapTotalMb: z.number(),
+    externalMb: z.number(),
+    nodeVersion: z.string(),
+    platform: z.string(),
+    arch: z.string(),
+  }),
+  encoder: z.looseObject({
+    name: z.string(),
+    isGpu: z.boolean(),
+  }),
+});
+export type DiagnosticInfoResponse = z.infer<typeof DiagnosticInfoResponseSchema>;
+
+export const VerifyModelEntrySchema = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+});
+export type VerifyModelEntry = z.infer<typeof VerifyModelEntrySchema>;
+
+export const VerifyModelsRequestSchema = z.looseObject({
+  apiKey: z.string().min(1),
+  provider: z.string().optional(),
+  baseUrl: z.string().optional(),
+});
+export type VerifyModelsRequest = z.infer<typeof VerifyModelsRequestSchema>;
+
+export const VerifyModelsResponseSchema = z.union([
+  z.looseObject({
+    success: z.literal(true),
+    models: z.array(VerifyModelEntrySchema),
+  }),
+  z.looseObject({
+    success: z.literal(false).optional(),
+    error: z.string(),
+  }),
+]);
+export type VerifyModelsResponse = z.infer<typeof VerifyModelsResponseSchema>;
+
+// Phase 4: Favorites & R2 Catalogs
+export const AppFavoritesSchema = z.looseObject({
+  effects: z.array(z.string()).optional(),
+  transitions: z.array(z.string()).optional(),
+  stickers: z.array(z.string()).optional(),
+  videoAnimations: z.array(z.string()).optional(),
+  textAnimations: z.array(z.string()).optional(),
+  textEffects: z.array(z.string()).optional(),
+  textTemplates: z.array(z.string()).optional(),
+  voices: z.array(z.string()).nullable().optional(),
+  updatedAt: z.string().optional(),
+});
+export type AppFavorites = z.infer<typeof AppFavoritesSchema>;
+
+export const AppFavoritesSaveResponseSchema = z.looseObject({
+  success: z.literal(true),
+  favorites: AppFavoritesSchema,
+});
+export type AppFavoritesSaveResponse = z.infer<typeof AppFavoritesSaveResponseSchema>;
+
+export const FontFavoritesSchema = z.looseObject({
+  favorites: z.array(z.string()),
+});
+export type FontFavorites = z.infer<typeof FontFavoritesSchema>;
+
+export const FontFavoritesSaveResponseSchema = z.looseObject({
+  success: z.literal(true),
+  favorites: z.array(z.string()),
+});
+export type FontFavoritesSaveResponse = z.infer<typeof FontFavoritesSaveResponseSchema>;
+
+export const R2CatalogResponseSchema = z.looseObject({
+  source: z.string(),
+  updatedAt: z.string().nullable(),
+  categories: z.array(z.unknown()).optional(),
+  items: z.array(z.unknown()).optional(),
+  music: z.array(z.unknown()).optional(),
+  sfx: z.array(z.unknown()).optional(),
+  voices: z.array(z.unknown()).optional(),
+  models: z.record(z.string(), z.unknown()).optional(),
+});
+export type R2CatalogResponse = z.infer<typeof R2CatalogResponseSchema>;
+
+export const R2CatalogStatusResponseSchema = z.looseObject({
+  configured: z.boolean(),
+  publicBaseUrl: z.string().nullable(),
+  cachedCatalogs: z.array(z.string()),
+  localPublicCacheDir: z.string(),
+});
+export type R2CatalogStatusResponse = z.infer<typeof R2CatalogStatusResponseSchema>;
+
+export const R2CacheStatusResponseSchema = z.looseObject({
+  audio: z.array(z.string()),
+  stickers: z.array(z.string()),
+});
+export type R2CacheStatusResponse = z.infer<typeof R2CacheStatusResponseSchema>;
+
+export const R2PrefetchRequestSchema = z.looseObject({
+  url: z.string().optional(),
+  relPath: z.string().optional(),
+});
+export type R2PrefetchRequest = z.infer<typeof R2PrefetchRequestSchema>;
+
+export const R2PrefetchResponseSchema = z.union([
+  z.looseObject({
+    ok: z.literal(true),
+    cached: z.boolean(),
+    fromRemote: z.boolean(),
+    relPath: z.string(),
+    url: z.string(),
+  }),
+  z.looseObject({
+    ok: z.literal(false),
+    error: z.string(),
+  }),
+]);
+export type R2PrefetchResponse = z.infer<typeof R2PrefetchResponseSchema>;
+
+// Phase 4: Media & Project Upload/Asset Helpers
+export const MediaCheckFileExistsRequestSchema = z.looseObject({
+  filePath: z.string().optional(),
+  url: z.string().optional(),
+  projectId: z.string().optional(),
+});
+export type MediaCheckFileExistsRequest = z.infer<typeof MediaCheckFileExistsRequestSchema>;
+
+export const MediaCheckFileExistsResponseSchema = z.looseObject({
+  exists: z.boolean(),
+  path: z.string().nullable().optional(),
+  error: z.string().optional(),
+});
+export type MediaCheckFileExistsResponse = z.infer<typeof MediaCheckFileExistsResponseSchema>;
+
+export const MediaRevealInFolderRequestSchema = z.looseObject({
+  filePath: z.string().optional(),
+  url: z.string().optional(),
+  projectId: z.string().optional(),
+});
+export type MediaRevealInFolderRequest = z.infer<typeof MediaRevealInFolderRequestSchema>;
+
+export const MediaRevealInFolderResponseSchema = z.looseObject({
+  success: z.literal(true),
+  path: z.string(),
+});
+export type MediaRevealInFolderResponse = z.infer<typeof MediaRevealInFolderResponseSchema>;
+
+export const ProjectUploadStreamResponseSchema = z.looseObject({
+  success: z.literal(true),
+  asset: z.looseObject({}),
+  mediaAssets: z.array(z.unknown()),
+});
+export type ProjectUploadStreamResponse = z.infer<typeof ProjectUploadStreamResponseSchema>;
+
+export const ProjectDeleteAssetResponseSchema = z.looseObject({
+  success: z.literal(true),
+});
+export type ProjectDeleteAssetResponse = z.infer<typeof ProjectDeleteAssetResponseSchema>;
+
+// Phase 4: Voice Studio & Voice Clone
+export const VoiceEngineSchema = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  displayName: z.string().optional(),
+  description: z.string().optional(),
+  badge: z.string().optional(),
+  canUseCloned: z.boolean().optional(),
+  isOnline: z.boolean().optional(),
+  mode: z.string().optional(),
+  sizeLabel: z.string().optional(),
+  voiceCount: z.number().optional(),
+  languageSummary: z.string().optional(),
+  supportsClone: z.boolean().optional(),
+  downloaded: z.boolean().optional(),
+  enabled: z.boolean().optional(),
+});
+export type VoiceEngine = z.infer<typeof VoiceEngineSchema>;
+
+export const VoiceEnginesResponseSchema = z.looseObject({
+  engines: z.array(VoiceEngineSchema),
+  modelPromptDismissed: z.boolean().optional(),
+});
+export type VoiceEnginesResponse = z.infer<typeof VoiceEnginesResponseSchema>;
+
+export const VoiceModelStatusEntrySchema = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  state: z.string(),
+  progress: z.number(),
+  settingsKey: z.string().optional(),
+  languageSummary: z.string().optional(),
+  supportsClone: z.boolean().optional(),
+  voiceCount: z.number().optional(),
+  downloaded: z.boolean().optional(),
+  sizeLabel: z.string().optional(),
+  error: z.string().optional(),
+});
+export type VoiceModelStatusEntry = z.infer<typeof VoiceModelStatusEntrySchema>;
+
+export const VoiceModelStatusResponseSchema = z.looseObject({
+  models: z.record(z.string(), VoiceModelStatusEntrySchema),
+  modelsList: z.array(VoiceModelStatusEntrySchema),
+  edgeVoiceCount: z.number().optional(),
+});
+export type VoiceModelStatusResponse = z.infer<typeof VoiceModelStatusResponseSchema>;
+
+export const VoiceDraftStateSchema = z.looseObject({
+  success: z.boolean(),
+  state: z.looseObject({}).nullable(),
+  error: z.string().optional(),
+});
+export type VoiceDraftState = z.infer<typeof VoiceDraftStateSchema>;
+
+export const VoiceHistoryItemSchema = z.looseObject({
+  id: z.string(),
+  textSnippet: z.string().optional(),
+  fullText: z.string().optional(),
+  voiceId: z.string().optional(),
+  voiceName: z.string().optional(),
+  engineId: z.string().optional(),
+  modelId: z.string().optional(),
+  modelTag: z.string().optional(),
+  langGender: z.string().optional(),
+  timestamp: z.string().optional(),
+  durationSec: z.number().optional(),
+  audioUrl: z.string().optional(),
+  filePath: z.string().optional(),
+  processingDevice: z.string().optional(),
+  resolvedDevice: z.string().optional(),
+  settings: z.looseObject({}).optional(),
+});
+export type VoiceHistoryItem = z.infer<typeof VoiceHistoryItemSchema>;
+
+export const VoiceHistoryResponseSchema = z.looseObject({
+  success: z.boolean(),
+  history: z.array(VoiceHistoryItemSchema),
+  error: z.string().optional(),
+});
+export type VoiceHistoryResponse = z.infer<typeof VoiceHistoryResponseSchema>;
+
+export const ClonedVoiceSchema = z.looseObject({
+  id: z.string().optional(),
+  name: z.string().optional(),
+  language: z.string().optional(),
+  gender: z.string().optional(),
+  age: z.string().optional(),
+  category: z.string().optional(),
+  description: z.string().optional(),
+  engineId: z.string().optional(),
+  refText: z.string().optional(),
+  sampleUrl: z.string().optional(),
+  previewUrl: z.string().optional(),
+  createdAt: z.union([z.number(), z.string()]).optional(),
+});
+export type ClonedVoice = z.infer<typeof ClonedVoiceSchema>;
+
+export const ClonedVoicesResponseSchema = z.looseObject({
+  voices: z.array(ClonedVoiceSchema),
+  error: z.string().optional(),
+});
+export type ClonedVoicesResponse = z.infer<typeof ClonedVoicesResponseSchema>;
+
+export const ClonedVoiceMutationResponseSchema = z.looseObject({
+  success: z.boolean(),
+  voice: ClonedVoiceSchema.optional(),
+  voices: z.array(ClonedVoiceSchema).optional(),
+  error: z.string().optional(),
+});
+export type ClonedVoiceMutationResponse = z.infer<typeof ClonedVoiceMutationResponseSchema>;
+
+export const TtsVoiceSchema = z.looseObject({
+  id: z.string().optional(),
+  name: z.string().optional(),
+  label: z.string().optional(),
+  gender: z.string().optional(),
+  lang: z.string().optional(),
+  language: z.string().optional(),
+  desc: z.string().optional(),
+  description: z.string().optional(),
+  engineId: z.string().optional(),
+  previewUrl: z.string().optional(),
+  audioPreviewUrl: z.string().optional(),
+});
+export type TtsVoice = z.infer<typeof TtsVoiceSchema>;
+
+export const TtsVoicesResponseSchema = z.looseObject({
+  voices: z.array(TtsVoiceSchema),
+  isPreset: z.boolean().optional(),
+  error: z.string().optional(),
+});
+export type TtsVoicesResponse = z.infer<typeof TtsVoicesResponseSchema>;
+
+export const VoiceGenerateRequestSchema = z.looseObject({
+  text: z.string().min(1),
+  engine: z.string().optional(),
+  engineName: z.string().optional(),
+  voice: z.string().optional(),
+  voiceName: z.string().optional(),
+  speed: z.number().optional(),
+  pauseMs: z.number().optional(),
+  pitch: z.number().optional(),
+  speakerDb: z.number().optional(),
+  stability: z.number().optional(),
+  similarity: z.number().optional(),
+  styleExaggeration: z.number().optional(),
+  speakerBoost: z.boolean().optional(),
+  modelId: z.string().optional(),
+});
+export type VoiceGenerateRequest = z.infer<typeof VoiceGenerateRequestSchema>;
+
+export const VoiceGenerateResponseSchema = z.union([
+  z.looseObject({
+    success: z.literal(true),
+    audioUrl: z.string(),
+    duration: z.number(),
+    voiceName: z.string().optional(),
+    engine: z.string().optional(),
+    textSnippet: z.string().optional(),
+    historyItem: VoiceHistoryItemSchema.optional(),
+  }),
+  z.looseObject({
+    success: z.literal(false),
+    error: z.string(),
+  }),
+]);
+export type VoiceGenerateResponse = z.infer<typeof VoiceGenerateResponseSchema>;
+
+export const VoiceSimpleSuccessResponseSchema = z.looseObject({
+  success: z.boolean(),
+  started: z.boolean().optional(),
+  alreadyInProgress: z.boolean().optional(),
+  source: z.string().optional(),
+  error: z.string().optional(),
+});
+export type VoiceSimpleSuccessResponse = z.infer<typeof VoiceSimpleSuccessResponseSchema>;
+
+export const VoiceAddToEditorResponseSchema = z.looseObject({
+  success: z.literal(true),
+  projectId: z.string(),
+  placedOnTimeline: z.boolean(),
+});
+export type VoiceAddToEditorResponse = z.infer<typeof VoiceAddToEditorResponseSchema>;
+
+export const VoicePreviewScriptResponseSchema = z.looseObject({
+  text: z.string(),
+  poolSize: z.number(),
+});
+export type VoicePreviewScriptResponse = z.infer<typeof VoicePreviewScriptResponseSchema>;
+
+export const VoicePreviewPoolsResponseSchema = z.looseObject({
+  pools: z.record(z.string(), z.record(z.string(), z.array(z.string()))),
+});
+export type VoicePreviewPoolsResponse = z.infer<typeof VoicePreviewPoolsResponseSchema>;
+
+// Phase 4: Footage Finder
+export const FootageProjectSummarySchema = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  projectDir: z.string().optional(),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+  clipCount: z.number().optional(),
+  cutsCount: z.number().optional(),
+  duration: z.number().optional(),
+  thumbnail: z.string().optional(),
+  sizeBytes: z.number().optional(),
+});
+export type FootageProjectSummary = z.infer<typeof FootageProjectSummarySchema>;
+
+export const FootageProjectsResponseSchema = z.looseObject({
+  success: z.literal(true),
+  projects: z.array(FootageProjectSummarySchema),
+});
+export type FootageProjectsResponse = z.infer<typeof FootageProjectsResponseSchema>;
+
+export const FootageProjectDetailSchema = z.looseObject({
+  id: z.string(),
+  name: z.string().optional(),
+  projectDir: z.string().optional(),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+  searchHistory: z.array(z.unknown()).optional(),
+  videos: z.array(z.unknown()).optional(),
+  cuts: z.array(z.unknown()).optional(),
+  extractedKeywords: z.array(z.unknown()).optional(),
+});
+export type FootageProjectDetail = z.infer<typeof FootageProjectDetailSchema>;
+
+export const FootageProjectDetailResponseSchema = z.looseObject({
+  success: z.literal(true),
+  project: FootageProjectDetailSchema,
+});
+export type FootageProjectDetailResponse = z.infer<typeof FootageProjectDetailResponseSchema>;
+
+export const FootageDeleteResponseSchema = z.looseObject({
+  success: z.boolean(),
+  error: z.string().optional(),
+});
+export type FootageDeleteResponse = z.infer<typeof FootageDeleteResponseSchema>;
+
+export const FootageBatchDeleteResponseSchema = z.looseObject({
+  success: z.boolean(),
+  deletedIds: z.array(z.string()),
+  failedIds: z.array(z.string()),
+  error: z.string().optional(),
+});
+export type FootageBatchDeleteResponse = z.infer<typeof FootageBatchDeleteResponseSchema>;
+
+export const FootageSearchRequestSchema = z.looseObject({
+  keyword: z.string(),
+  videoType: z.string().optional(),
+  limit: z.number().optional(),
+  videoCount: z.number().optional(),
+  shortsCount: z.number().optional(),
+  offset: z.number().optional(),
+  existingIds: z.array(z.string()).optional(),
+  filterLatest: z.boolean().optional(),
+  filterMostViewed: z.boolean().optional(),
+  filterLongVideo: z.boolean().optional(),
+  filterDurationActive: z.boolean().optional(),
+  durationRange: z.string().optional(),
+  durationMin: z.union([z.number(), z.string()]).optional(),
+  durationMax: z.union([z.number(), z.string()]).optional(),
+  timeRange: z.string().optional(),
+  yearFrom: z.string().optional(),
+  yearTo: z.string().optional(),
+  channelLink: z.string().optional(),
+});
+export type FootageSearchRequest = z.infer<typeof FootageSearchRequestSchema>;
+
+export const FootageSearchResultItemSchema = z.looseObject({
+  id: z.string().optional(),
+  videoId: z.string().optional(),
+  title: z.string().optional(),
+  channelTitle: z.string().optional(),
+  duration: z.union([z.string(), z.number()]).optional(),
+  durationSec: z.number().optional(),
+  thumbnail: z.string().optional(),
+  viewCount: z.union([z.number(), z.string()]).optional(),
+  publishedAt: z.union([z.number(), z.string()]).nullable().optional(),
+  resolutionBadge: z.string().optional(),
+  isShort: z.boolean().optional(),
+  viralScore: z.number().optional(),
+  selected: z.boolean().optional(),
+  cutScenes: z.array(z.unknown()).optional(),
+});
+export type FootageSearchResultItem = z.infer<typeof FootageSearchResultItemSchema>;
+
+export const FootageSearchResponseSchema = z.looseObject({
+  success: z.literal(true),
+  results: z.array(FootageSearchResultItemSchema),
+});
+export type FootageSearchResponse = z.infer<typeof FootageSearchResponseSchema>;
+
+export const FootageCutJobSchema = z.looseObject({
+  id: z.string(),
+  cutId: z.string().optional(),
+  cutIndex: z.number().optional(),
+  videoId: z.string().optional(),
+  videoTitle: z.string().optional(),
+  projectId: z.string().optional(),
+  startTime: z.number().optional(),
+  endTime: z.number().optional(),
+  duration: z.number().optional(),
+  qualityHeight: z.number().optional(),
+  status: z.string(),
+  progress: z.number(),
+  stage: z.string().optional(),
+  filePath: z.string().optional(),
+  error: z.string().optional(),
+  createdAt: z.number().optional(),
+  updatedAt: z.number().optional(),
+});
+export type FootageCutJob = z.infer<typeof FootageCutJobSchema>;
+
+export const FootageCutJobsResponseSchema = z.looseObject({
+  success: z.literal(true),
+  jobs: z.array(FootageCutJobSchema),
+});
+export type FootageCutJobsResponse = z.infer<typeof FootageCutJobsResponseSchema>;
+
+export const FootageCutJobEventSchema = z.union([
+  z.looseObject({
+    type: z.literal("initial"),
+    jobs: z.array(FootageCutJobSchema),
+  }),
+  z.looseObject({
+    type: z.literal("update"),
+    job: FootageCutJobSchema,
+  }),
+]);
+export type FootageCutJobEvent = z.infer<typeof FootageCutJobEventSchema>;
+
+// Phase 4: Action Modals (Export / Reverse / Auto-Captions)
+export const ExportCheckUniqueNameRequestSchema = z.looseObject({
+  dir: z.string().optional(),
+  name: z.string().optional(),
+  format: z.string().optional(),
+});
+export type ExportCheckUniqueNameRequest = z.infer<typeof ExportCheckUniqueNameRequestSchema>;
+
+export const ExportCheckUniqueNameResponseSchema = z.looseObject({
+  exists: z.boolean(),
+  suggestedName: z.string(),
+  fullPath: z.string(),
+});
+export type ExportCheckUniqueNameResponse = z.infer<typeof ExportCheckUniqueNameResponseSchema>;
+
+export const ExportCaptionsRequestSchema = z.looseObject({
+  dir: z.string().optional(),
+  name: z.string().optional(),
+  format: z.enum(["srt", "txt"]).optional(),
+  content: z.string().min(1),
+});
+export type ExportCaptionsRequest = z.infer<typeof ExportCaptionsRequestSchema>;
+
+export const ExportCaptionsResponseSchema = z.looseObject({
+  success: z.literal(true),
+  savedPath: z.string(),
+  fileName: z.string(),
+});
+export type ExportCaptionsResponse = z.infer<typeof ExportCaptionsResponseSchema>;
+
+export const ReverseProgressResponseSchema = z.looseObject({
+  progress: z.number(),
+  stage: z.string(),
+  updatedAt: z.number().optional(),
+});
+export type ReverseProgressResponse = z.infer<typeof ReverseProgressResponseSchema>;
+
+export const AutoCaptionsProgressResponseSchema = z.looseObject({
+  success: z.literal(true),
+  active: z.boolean(),
+  phase: z.string(),
+  progress: z.number(),
+  message: z.string(),
+  modelTier: z.string().optional(),
+  device: z.string().optional(),
+  updatedAt: z.number().optional(),
+});
+export type AutoCaptionsProgressResponse = z.infer<typeof AutoCaptionsProgressResponseSchema>;

@@ -2,13 +2,33 @@ import "../csp-init";
 import type { z } from "zod";
 import { SettingsSchema } from "../../../shared/contracts/domain/settings";
 import {
+  AppFavoritesSaveResponseSchema,
+  AppFavoritesSchema,
   AuthGoogleStartResponseSchema,
   AuthSessionResponseSchema,
   AuthSignOutResponseSchema,
+  AutoCaptionsProgressResponseSchema,
+  ClonedVoiceMutationResponseSchema,
+  ClonedVoicesResponseSchema,
+  DiagnosticInfoResponseSchema,
+  ExportCaptionsResponseSchema,
+  ExportCheckUniqueNameResponseSchema,
+  ExportStillFrameResponseSchema,
   FeedbackResponseSchema,
+  FontFavoritesSaveResponseSchema,
+  FontFavoritesSchema,
+  FootageBatchDeleteResponseSchema,
+  FootageCutJobsResponseSchema,
+  FootageDeleteResponseSchema,
+  FootageProjectDetailResponseSchema,
+  FootageProjectsResponseSchema,
+  FootageSearchResponseSchema,
+  MediaCheckFileExistsResponseSchema,
+  MediaRevealInFolderResponseSchema,
   ProjectCacheInfoResponseSchema,
   ProjectClearCacheResponseSchema,
   ProjectCreateResponseSchema,
+  ProjectDeleteAssetResponseSchema,
   ProjectDeleteResponseSchema,
   ProjectDuplicateResponseSchema,
   ProjectGetResponseSchema,
@@ -16,18 +36,51 @@ import {
   ProjectListResponseSchema,
   ProjectSaveResponseSchema,
   ProjectTouchOpenResponseSchema,
+  ProjectUploadStreamResponseSchema,
+  R2CacheStatusResponseSchema,
+  R2CatalogResponseSchema,
+  R2CatalogStatusResponseSchema,
   R2CommunityResponseSchema,
   R2LegalResponseSchema,
   R2NotificationsReadResponseSchema,
   R2NotificationsResponseSchema,
+  R2PrefetchResponseSchema,
   R2PromoResponseSchema,
   R2SupportResponseSchema,
+  ReverseProgressResponseSchema,
+  SettingsResetResponseSchema,
   SettingsSaveResponseSchema,
+  SystemCacheInfoResponseSchema,
+  SystemClearCacheResponseSchema,
+  SystemPathsResponseSchema,
+  TtsVoicesResponseSchema,
+  VerifyModelsResponseSchema,
+  VoiceAddToEditorResponseSchema,
+  VoiceDraftStateSchema,
+  VoiceEnginesResponseSchema,
+  VoiceGenerateResponseSchema,
+  VoiceHistoryResponseSchema,
+  VoiceModelStatusResponseSchema,
+  VoicePreviewPoolsResponseSchema,
+  VoicePreviewScriptResponseSchema,
+  VoiceSimpleSuccessResponseSchema,
+  type AppFavorites,
+  type ExportCaptionsRequest,
+  type ExportCheckUniqueNameRequest,
+  type ExportStillFrameRequest,
   type FeedbackRequest,
+  type FootageSearchRequest,
+  type MediaCheckFileExistsRequest,
+  type MediaRevealInFolderRequest,
   type ProjectCreateRequest,
+  type ProjectDeleteAssetRequest,
   type ProjectSaveRequest,
   type R2NotificationsReadRequest,
+  type R2PrefetchRequest,
   type SettingsSaveRequest,
+  type SystemClearCacheRequest,
+  type VerifyModelsRequest,
+  type VoiceGenerateRequest,
 } from "../../../shared/contracts/http/schemas";
 import { UpdateManifestSchema } from "../../../shared/contracts/ipc/schemas";
 
@@ -62,6 +115,36 @@ export interface ImportProjectZipOptions {
   signal?: AbortSignal;
 }
 
+export interface UploadProjectStreamOptions {
+  fileName: string;
+  type?: string;
+  source?: string;
+  duration?: number;
+  projectName?: string;
+  resolution?: string;
+  isProxyEnabled?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface PreviewScriptParams {
+  language?: string;
+  description?: string;
+  category?: string;
+  exclude?: string;
+}
+
+export type R2AssetCatalogName =
+  | "audio"
+  | "models"
+  | "stickers"
+  | "filters"
+  | "transitions"
+  | "effects"
+  | "text-effects"
+  | "text-animations"
+  | "animations"
+  | "voices";
+
 function assertSameOriginPath(path: string): string {
   if (!path.startsWith("/") || path.startsWith("//")) {
     throw new ApiClientError(0, `Refused non-relative API path: ${path}`, {
@@ -69,6 +152,18 @@ function assertSameOriginPath(path: string): string {
     });
   }
   return path;
+}
+
+function assertSafeHeaderValue(name: string, value: string): string {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 32 || code === 127) {
+      throw new ApiClientError(0, `Invalid control character in header ${name}`, {
+        code: "INVALID_HEADER",
+      });
+    }
+  }
+  return value;
 }
 
 function extractErrorMessage(rawText: string, status: number): string {
@@ -87,10 +182,15 @@ function extractErrorMessage(rawText: string, status: number): string {
 }
 
 export function createApiClient(fetchImpl?: typeof globalThis.fetch) {
+  function errorCodeForStatus(status: number): string | undefined {
+    return status === 503 ? "SERVICE_UNAVAILABLE" : undefined;
+  }
+
   async function request<T>(
     path: string,
     schema: z.ZodType<T>,
     init?: RequestInit,
+    options?: { allowOkFalseStatuses?: readonly number[] },
   ): Promise<T> {
     const safePath = assertSameOriginPath(path);
     let response: Response;
@@ -109,19 +209,33 @@ export function createApiClient(fetchImpl?: typeof globalThis.fetch) {
     }
 
     const rawText = await response.text();
-    if (!response.ok) {
-      throw new ApiClientError(response.status, extractErrorMessage(rawText, response.status));
+    const canInspectBody =
+      response.ok || Boolean(options?.allowOkFalseStatuses?.includes(response.status));
+    if (!canInspectBody) {
+      throw new ApiClientError(response.status, extractErrorMessage(rawText, response.status), {
+        code: errorCodeForStatus(response.status),
+      });
     }
 
     let payload: unknown;
     try {
       payload = JSON.parse(rawText);
     } catch {
+      if (!response.ok) {
+        throw new ApiClientError(response.status, extractErrorMessage(rawText, response.status), {
+          code: errorCodeForStatus(response.status),
+        });
+      }
       throw new ApiClientError(response.status, "Invalid JSON response", { code: "INVALID_JSON" });
     }
 
     const parsed = schema.safeParse(payload);
     if (!parsed.success) {
+      if (!response.ok) {
+        throw new ApiClientError(response.status, extractErrorMessage(rawText, response.status), {
+          code: errorCodeForStatus(response.status),
+        });
+      }
       const issues = parsed.error.issues.map((issue) => ({
         path: issue.path.join("."),
         message: issue.message,
@@ -129,6 +243,11 @@ export function createApiClient(fetchImpl?: typeof globalThis.fetch) {
       throw new ApiClientError(response.status, "Response validation failed", {
         code: "INVALID_RESPONSE",
         issues,
+      });
+    }
+    if (!response.ok && (parsed.data as { ok?: unknown })?.ok !== false) {
+      throw new ApiClientError(response.status, extractErrorMessage(rawText, response.status), {
+        code: errorCodeForStatus(response.status),
       });
     }
     return parsed.data;
@@ -242,6 +361,210 @@ export function createApiClient(fetchImpl?: typeof globalThis.fetch) {
 
     getUpdateManifest: (signal?: AbortSignal) =>
       request("/api/update/manifest", UpdateManifestSchema, { cache: "no-store", signal }),
+
+    // Phase 4: System & Settings
+    getSystemPaths: (signal?: AbortSignal) =>
+      request("/api/system/paths", SystemPathsResponseSchema, { signal }),
+    getSystemCacheInfo: (signal?: AbortSignal) =>
+      request("/api/system/cache-info", SystemCacheInfoResponseSchema, { cache: "no-store", signal }),
+    clearSystemCache: (options?: SystemClearCacheRequest, signal?: AbortSignal) =>
+      request("/api/system/clear-cache", SystemClearCacheResponseSchema, jsonPostInit(options ?? {}, signal)),
+    clearAppCache: (signal?: AbortSignal) =>
+      request("/api/system/clear-app-cache", SystemClearCacheResponseSchema, jsonPostInit({}, signal)),
+    resetSettings: (signal?: AbortSignal) =>
+      request("/api/settings/reset", SettingsResetResponseSchema, jsonPostInit({}, signal)),
+    getDiagnosticInfo: (signal?: AbortSignal) =>
+      request("/api/system/diagnostic-info", DiagnosticInfoResponseSchema, { cache: "no-store", signal }),
+    verifyAndListModels: (payload: VerifyModelsRequest, signal?: AbortSignal) =>
+      request("/api/verify-and-list-models", VerifyModelsResponseSchema, jsonPostInit(payload, signal)),
+
+    // Phase 4: Favorites & R2 Catalogs
+    getFavorites: (signal?: AbortSignal) =>
+      request("/api/favorites", AppFavoritesSchema, { cache: "no-store", signal }),
+    saveFavorites: (patch: AppFavorites, signal?: AbortSignal) =>
+      request("/api/favorites", AppFavoritesSaveResponseSchema, jsonPostInit(patch, signal)),
+    getFontFavorites: (signal?: AbortSignal) =>
+      request("/api/font-favorites", FontFavoritesSchema, { cache: "no-store", signal }),
+    saveFontFavorites: (favorites: string[], signal?: AbortSignal) =>
+      request("/api/font-favorites", FontFavoritesSaveResponseSchema, jsonPostInit({ favorites }, signal)),
+    getR2Catalog: (catalog: R2AssetCatalogName, refresh?: boolean, signal?: AbortSignal) =>
+      request(withRefresh(`/api/r2/catalog/${catalog}`, refresh), R2CatalogResponseSchema, {
+        cache: "no-store",
+        signal,
+      }),
+    getR2CatalogStatus: (signal?: AbortSignal) =>
+      request("/api/r2/catalog/status", R2CatalogStatusResponseSchema, { cache: "no-store", signal }),
+    getR2CacheStatus: (signal?: AbortSignal) =>
+      request("/api/r2/cache-status", R2CacheStatusResponseSchema, { cache: "no-store", signal }),
+    r2Prefetch: (payload: R2PrefetchRequest, signal?: AbortSignal) =>
+      request(
+        "/api/r2/prefetch",
+        R2PrefetchResponseSchema,
+        jsonPostInit(payload, signal),
+        { allowOkFalseStatuses: [400, 404] },
+      ),
+
+    // Phase 4: Media, Upload/Delete Asset & Action Modals
+    exportStillFrame: (payload: ExportStillFrameRequest, signal?: AbortSignal) =>
+      request("/api/export-still-frame", ExportStillFrameResponseSchema, jsonPostInit(payload, signal)),
+    revealInFolder: (payload: MediaRevealInFolderRequest, signal?: AbortSignal) =>
+      request("/api/media/reveal-in-folder", MediaRevealInFolderResponseSchema, jsonPostInit(payload, signal)),
+    checkFileExists: (payload: MediaCheckFileExistsRequest, signal?: AbortSignal) =>
+      request("/api/media/check-file-exists", MediaCheckFileExistsResponseSchema, jsonPostInit(payload, signal)),
+    uploadProjectStream: async (projectId: string, body: BodyInit, options: UploadProjectStreamOptions) => {
+      const headers: Record<string, string> = {
+        "x-file-name": encodeURIComponent(options.fileName),
+      };
+      if (options.type) headers["x-file-type"] = assertSafeHeaderValue("x-file-type", options.type);
+      if (options.source) headers["x-file-source"] = assertSafeHeaderValue("x-file-source", options.source);
+      if (Number.isFinite(options.duration)) {
+        headers["x-file-duration"] = String(options.duration);
+      }
+      if (options.resolution) {
+        headers["x-proxy-resolution"] = assertSafeHeaderValue("x-proxy-resolution", options.resolution);
+      }
+      const params = new URLSearchParams();
+      if (options.projectName) params.set("projectName", options.projectName);
+      if (options.isProxyEnabled !== undefined) {
+        params.set("isProxyEnabled", options.isProxyEnabled ? "true" : "false");
+      }
+      const query = params.toString();
+      return request(
+        `/api/projects/${encodeURIComponent(projectId)}/upload-stream${query ? `?${query}` : ""}`,
+        ProjectUploadStreamResponseSchema,
+        { method: "POST", headers, body, signal: options.signal },
+      );
+    },
+    deleteProjectAsset: (projectId: string, payload: ProjectDeleteAssetRequest, signal?: AbortSignal) =>
+      request(`/api/projects/${encodeURIComponent(projectId)}/delete-asset`, ProjectDeleteAssetResponseSchema, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal,
+      }),
+    checkUniqueExportName: (payload: ExportCheckUniqueNameRequest, signal?: AbortSignal) =>
+      request("/api/export/check-unique-name", ExportCheckUniqueNameResponseSchema, jsonPostInit(payload, signal)),
+    exportCaptions: (payload: ExportCaptionsRequest, signal?: AbortSignal) =>
+      request("/api/export/captions", ExportCaptionsResponseSchema, jsonPostInit(payload, signal)),
+    getReverseProgress: (jobId: string, signal?: AbortSignal) =>
+      request(`/api/video/reverse/progress/${encodeURIComponent(jobId)}`, ReverseProgressResponseSchema, {
+        cache: "no-store",
+        signal,
+      }),
+    getAutoCaptionsProgress: (signal?: AbortSignal) =>
+      request("/api/auto-captions/progress", AutoCaptionsProgressResponseSchema, {
+        cache: "no-store",
+        signal,
+      }),
+
+    // Phase 4: Voice Studio & Voice Clone
+    getVoiceEngines: (signal?: AbortSignal) =>
+      request("/api/voice-studio/engines", VoiceEnginesResponseSchema, { cache: "no-store", signal }),
+    getVoiceModelsStatus: (signal?: AbortSignal) =>
+      request("/api/voice-studio/models/status", VoiceModelStatusResponseSchema, { cache: "no-store", signal }),
+    dismissVoiceModelPrompt: (signal?: AbortSignal) =>
+      request("/api/voice-studio/dismiss-model-prompt", VoiceSimpleSuccessResponseSchema, jsonPostInit({}, signal)),
+    downloadVoiceModel: (engineId: string, signal?: AbortSignal) =>
+      request("/api/voice-studio/models/download", VoiceSimpleSuccessResponseSchema, jsonPostInit({ engineId }, signal)),
+    cancelVoiceModelDownload: (engineId: string, signal?: AbortSignal) =>
+      request("/api/voice-studio/models/cancel", VoiceSimpleSuccessResponseSchema, jsonPostInit({ engineId }, signal)),
+    deleteVoiceModel: (engineId: string, signal?: AbortSignal) =>
+      request(`/api/voice-studio/models/${encodeURIComponent(engineId)}`, VoiceSimpleSuccessResponseSchema, {
+        method: "DELETE",
+        signal,
+      }),
+    getVoiceDraftState: (signal?: AbortSignal) =>
+      request("/api/voice-studio/draft-state", VoiceDraftStateSchema, { cache: "no-store", signal }),
+    saveVoiceDraftState: (state: Record<string, unknown>, signal?: AbortSignal) =>
+      request("/api/voice-studio/draft-state", VoiceDraftStateSchema, jsonPostInit(state, signal)),
+    getVoiceHistory: (signal?: AbortSignal) =>
+      request("/api/voice-studio/history", VoiceHistoryResponseSchema, { cache: "no-store", signal }),
+    deleteVoiceHistoryItem: (id: string, signal?: AbortSignal) =>
+      request(`/api/voice-studio/history/${encodeURIComponent(id)}`, VoiceHistoryResponseSchema, {
+        method: "DELETE",
+        signal,
+      }),
+    clearVoiceHistory: (signal?: AbortSignal) =>
+      request("/api/voice-studio/history", VoiceHistoryResponseSchema, { method: "DELETE", signal }),
+    generateVoice: (payload: VoiceGenerateRequest, signal?: AbortSignal) =>
+      request("/api/voice-studio/generate", VoiceGenerateResponseSchema, jsonPostInit(payload, signal)),
+    addVoiceToEditor: (payload: Record<string, unknown>, signal?: AbortSignal) =>
+      request("/api/voice-studio/add-to-editor", VoiceAddToEditorResponseSchema, jsonPostInit(payload, signal)),
+    getTtsVoices: (engine?: string, signal?: AbortSignal) =>
+      request(
+        engine ? `/api/tts/voices?engine=${encodeURIComponent(engine)}` : "/api/tts/voices",
+        TtsVoicesResponseSchema,
+        { cache: "no-store", signal },
+      ),
+    getClonedVoices: (signal?: AbortSignal) =>
+      request("/api/cloned-voices", ClonedVoicesResponseSchema, { cache: "no-store", signal }),
+    createClonedVoice: (payload: Record<string, unknown>, signal?: AbortSignal) =>
+      request("/api/cloned-voices", ClonedVoiceMutationResponseSchema, jsonPostInit(payload, signal)),
+    deleteClonedVoice: (id: string, signal?: AbortSignal) =>
+      request(`/api/cloned-voices/${encodeURIComponent(id)}`, ClonedVoiceMutationResponseSchema, {
+        method: "DELETE",
+        signal,
+      }),
+    getPreviewPools: (signal?: AbortSignal) =>
+      request("/api/cloned-voices/preview-pools", VoicePreviewPoolsResponseSchema, { signal }),
+    getPreviewScript: (params?: PreviewScriptParams, signal?: AbortSignal) => {
+      const search = new URLSearchParams();
+      if (params?.language) search.set("language", params.language);
+      if (params?.description) search.set("description", params.description);
+      if (params?.category) search.set("category", params.category);
+      if (params?.exclude) search.set("exclude", params.exclude);
+      const qs = search.toString();
+      return request(
+        qs ? `/api/cloned-voices/preview-script?${qs}` : "/api/cloned-voices/preview-script",
+        VoicePreviewScriptResponseSchema,
+        { signal },
+      );
+    },
+
+    // Phase 4: Footage Finder
+    listFootageProjects: (signal?: AbortSignal) =>
+      request("/api/footage/projects", FootageProjectsResponseSchema, { cache: "no-store", signal }),
+    getFootageProject: (id: string, signal?: AbortSignal) =>
+      request(`/api/footage/projects/${encodeURIComponent(id)}`, FootageProjectDetailResponseSchema, {
+        cache: "no-store",
+        signal,
+      }),
+    createFootageProject: (name?: string, signal?: AbortSignal) =>
+      request("/api/footage/projects/create", FootageProjectDetailResponseSchema, jsonPostInit({ name }, signal)),
+    saveFootageProject: (id: string, patch: Record<string, unknown>, signal?: AbortSignal) =>
+      request(
+        `/api/footage/projects/${encodeURIComponent(id)}/save`,
+        FootageProjectDetailResponseSchema,
+        jsonPostInit(patch, signal),
+      ),
+    renameFootageProject: (id: string, name: string, signal?: AbortSignal) =>
+      request(
+        `/api/footage/projects/${encodeURIComponent(id)}/rename`,
+        FootageProjectDetailResponseSchema,
+        jsonPostInit({ name }, signal),
+      ),
+    deleteFootageProject: (id: string, signal?: AbortSignal) =>
+      request(`/api/footage/projects/${encodeURIComponent(id)}`, FootageDeleteResponseSchema, {
+        method: "DELETE",
+        signal,
+      }),
+    duplicateFootageProject: (id: string, signal?: AbortSignal) =>
+      request(
+        `/api/footage/projects/${encodeURIComponent(id)}/duplicate`,
+        FootageProjectDetailResponseSchema,
+        jsonPostInit({}, signal),
+      ),
+    batchDeleteFootageProjects: (projectIds: string[], signal?: AbortSignal) =>
+      request("/api/footage/projects/batch-delete", FootageBatchDeleteResponseSchema, jsonPostInit({ projectIds }, signal)),
+    searchFootage: (payload: FootageSearchRequest, signal?: AbortSignal) =>
+      request("/api/footage/search", FootageSearchResponseSchema, jsonPostInit(payload, signal)),
+    getFootageProjectCutJobs: (projectId: string, signal?: AbortSignal) =>
+      request(`/api/footage/cuts/project/${encodeURIComponent(projectId)}`, FootageCutJobsResponseSchema, {
+        cache: "no-store",
+        signal,
+      }),
+    cancelFootageCutJob: (jobId: string, signal?: AbortSignal) =>
+      request(`/api/footage/cuts/${encodeURIComponent(jobId)}/cancel`, FootageDeleteResponseSchema, jsonPostInit({}, signal)),
   };
 }
 

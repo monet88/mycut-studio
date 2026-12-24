@@ -35,6 +35,7 @@ export function Sidebar({ api, locale, onNavigateLegacy }: SidebarProps) {
   const authStatus = settingsAuthStore.useStore((s) => s.authStatus);
   const authUser = settingsAuthStore.useStore((s) => s.authUser);
   const authError = settingsAuthStore.useStore((s) => s.authError);
+  const activeTab = uiStore.useStore((s) => s.activeTab);
 
   const [hour, setHour] = useState(() => new Date().getHours());
   const [avatarFailed, setAvatarFailed] = useState(false);
@@ -206,9 +207,10 @@ export function Sidebar({ api, locale, onNavigateLegacy }: SidebarProps) {
         <p className="dash-nav-heading">{t("sidebar.videoEditing", undefined, locale)}</p>
         <button
           type="button"
-          className="dash-nav-item dash-nav-item-active"
-          aria-current="page"
+          className={activeTab === "video_home" ? "dash-nav-item dash-nav-item-active" : "dash-nav-item"}
+          aria-current={activeTab === "video_home" ? "page" : undefined}
           data-testid="nav-video-home"
+          onClick={() => uiStore.dispatch({ type: "set_active_tab", tab: "video_home" })}
         >
           <span className="dash-nav-item-main">
             <HomeIcon />
@@ -221,7 +223,8 @@ export function Sidebar({ api, locale, onNavigateLegacy }: SidebarProps) {
         <p className="dash-nav-heading">{t("sidebar.voiceStudio", undefined, locale)}</p>
         <button
           type="button"
-          className="dash-nav-item"
+          className={activeTab === "tts" ? "dash-nav-item dash-nav-item-active" : "dash-nav-item"}
+          aria-current={activeTab === "tts" ? "page" : undefined}
           data-testid="nav-tts"
           onClick={onNavigateLegacy}
         >
@@ -233,7 +236,8 @@ export function Sidebar({ api, locale, onNavigateLegacy }: SidebarProps) {
         </button>
         <button
           type="button"
-          className="dash-nav-item"
+          className={activeTab === "clone_voices" ? "dash-nav-item dash-nav-item-active" : "dash-nav-item"}
+          aria-current={activeTab === "clone_voices" ? "page" : undefined}
           data-testid="nav-clone-voices"
           onClick={onNavigateLegacy}
         >
@@ -249,7 +253,8 @@ export function Sidebar({ api, locale, onNavigateLegacy }: SidebarProps) {
         <p className="dash-nav-heading">{t("sidebar.otherTools", undefined, locale)}</p>
         <button
           type="button"
-          className="dash-nav-item"
+          className={activeTab === "footage_finder" ? "dash-nav-item dash-nav-item-active" : "dash-nav-item"}
+          aria-current={activeTab === "footage_finder" ? "page" : undefined}
           data-testid="nav-footage-finder"
           onClick={onNavigateLegacy}
         >

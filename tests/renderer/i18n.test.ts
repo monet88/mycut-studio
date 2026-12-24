@@ -18,16 +18,22 @@ describe("Renderer i18n registry (vi/en)", () => {
     delete window.__CATCUT_BOOT_PREFS__;
   });
 
-  it("includes all 8 required namespaces with exact en/vi key parity, non-empty strings, and matching placeholders", () => {
+  it("includes all 13 namespaces (8 populated + 5 Phase 4 stubs) with exact en/vi key parity, non-empty strings, and matching placeholders", () => {
+    const stubNamespaces = new Set(["settings", "catalog", "editorModals", "voice", "footage"]);
     expect([...I18N_NAMESPACES].sort()).toEqual([
       "auth",
+      "catalog",
       "common",
+      "editorModals",
       "errors",
+      "footage",
       "header",
       "hero",
       "modal",
       "projects",
+      "settings",
       "sidebar",
+      "voice",
     ]);
 
     const en = getLocaleCatalog("en");
@@ -37,6 +43,7 @@ describe("Renderer i18n registry (vi/en)", () => {
 
     expect(viKeys).toEqual(enKeys);
     for (const ns of I18N_NAMESPACES) {
+      if (stubNamespaces.has(ns)) continue;
       expect(enKeys.some((k) => k.startsWith(`${ns}.`)), `namespace ${ns} missing keys`).toBe(true);
     }
 
