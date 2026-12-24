@@ -370,11 +370,11 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
     try {
       expect(app1.isLegacyLoaded()).toBe(false);
       const tsRoutes = app1.getRegisteredRoutes({ loadLegacy: false });
-      expect(tsRoutes).toHaveLength(128);
+      expect(tsRoutes).toHaveLength(149);
       const routes = app1.getRegisteredRoutes({ loadLegacy: true });
       expect(app1.isLegacyLoaded()).toBe(true);
       expect(routes).toHaveLength(177);
-      expect(routes.length - tsRoutes.length).toBe(49);
+      expect(routes.length - tsRoutes.length).toBe(28);
       expect(routes).toEqual(snapshot.routes);
 
       const apiRoutes = routes.filter((r) => r.path.startsWith("/api"));

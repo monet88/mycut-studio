@@ -23,6 +23,7 @@ import { createExportProgressRouter } from "../export/progress-router";
 import { createExportReportStore, type ExportReportStore } from "../export/runner";
 import { createExportStillFrameRouter } from "../export/still-frame-router";
 import { createFeedbackRouter } from "../feedback/router";
+import { createFootageRouter } from "../footage/router";
 import { createDirectLinkRegistry, type DirectLinkRegistry } from "../media/direct-links";
 import { createMediaProbeService, type MediaProbeService } from "../media/ffprobe";
 import { createProxyJobQueue, type ProxyJobQueue, type ProxyTask } from "../media/proxy";
@@ -395,6 +396,18 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
     }),
   );
   app.use(createFeedbackRouter({ paths, settings, fetch: deps.fetch }));
+  const footageRouterHandle = createFootageRouter({
+    paths,
+    settings,
+    projectStore,
+    directLinks,
+    shellAdapter,
+    runtime,
+    mediaProbe,
+    env: deps.env,
+    fetch: deps.fetch,
+  });
+  app.use(footageRouterHandle.router);
 
   // 4. Lazy legacy fallback for unextracted Phase 5 API & asset routes.
   app.use((req, res, next) => {
@@ -561,6 +574,7 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
     dispose: () => {
       projectStoreRef = null;
       projectsRouterHandle.dispose();
+      footageRouterHandle.dispose();
       projectStore.dispose();
       proxyQueue.dispose();
       r2Catalog.dispose();

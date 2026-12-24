@@ -25,6 +25,7 @@ import {
   type ProxyJobQueue,
 } from "../media/proxy";
 import { authorizeMediaPath, isUnsafeRawPath } from "../media/router";
+import { resolveProjectMediaPath } from "./media-path";
 import { resolveMediaFilePath, type MediaAssetLike } from "../media/url";
 import type { RuntimeService } from "../platform/runtime";
 import type { FilmstripTelemetryStore } from "../telemetry/router";
@@ -352,67 +353,19 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
     rawUrl: string,
     assetId?: string,
     mediaAssets: MediaAssetLike[] = [],
-  ): string | null => {
-    const rawStreamMatch = /[?&]path=([^&#]+)/.exec(rawUrl);
-    if (rawStreamMatch?.[1]) {
-      const decodedParam = safeDecode(rawStreamMatch[1]);
-      if (isUnsafeRawPath(decodedParam)) {
-        throw new HttpError(403, "Access denied: unsafe media path");
-      }
-    } else if (!/^https?:\/\//i.test(rawUrl) && isUnsafeRawPath(rawUrl)) {
-      throw new HttpError(403, "Access denied: unsafe media path");
-    }
-
-    const safeAssets = mediaAssets.filter((asset) => !asset?.filePath || !isUnsafeRawPath(asset.filePath));
-    let resolved = resolveMediaFilePath({ url: rawUrl, assetId }, safeAssets, {
+  ): string | null =>
+    resolveProjectMediaPath({
       projectId,
+      projectDir,
+      rawUrl,
+      assetId,
+      mediaAssets,
+      paths: deps.paths,
+      directLinks: deps.directLinks,
+      approvedExportDirs: deps.approvedExportDirs,
       resolveProjectDir: (id) => deps.projectStore.findExistingProjectDir(id),
       fs: fsImpl,
     });
-    if (resolved) {
-      const canonical = authorizeMediaPath(resolved, deps, fsImpl);
-      if (!canonical) {
-        throw new HttpError(403, "Access denied: unauthorized media path");
-      }
-      return canonical;
-    }
-
-    const cleanName = sanitizeSafeFileName(rawUrl.split("?")[0] ?? "");
-    if (!cleanName) return null;
-    for (const sub of ["videos", "audio"]) {
-      const subDir = path.join(projectDir, sub);
-      const direct = path.join(subDir, cleanName);
-      if (isPathInsideRoot(subDir, direct) && fsImpl.existsSync(direct)) {
-        const canonical = authorizeMediaPath(direct, deps, fsImpl);
-        if (!canonical) {
-          throw new HttpError(403, "Access denied: unauthorized media path");
-        }
-        return canonical;
-      }
-    }
-    const videosDir = path.join(projectDir, "videos");
-    if (fsImpl.existsSync(videosDir)) {
-      try {
-        const match = fsImpl
-          .readdirSync(videosDir)
-          .find((entry) => entry === cleanName || entry.includes(cleanName) || cleanName.includes(entry));
-        if (match) {
-          resolved = path.join(videosDir, match);
-          if (isPathInsideRoot(videosDir, resolved)) {
-            const canonical = authorizeMediaPath(resolved, deps, fsImpl);
-            if (!canonical) {
-              throw new HttpError(403, "Access denied: unauthorized media path");
-            }
-            return canonical;
-          }
-        }
-      } catch (err) {
-        if (err instanceof HttpError) throw err;
-        // Ignore directory scan errors.
-      }
-    }
-    return null;
-  };
 
   const registerUploadedAsset = async (opts: {
     projectId: string;
