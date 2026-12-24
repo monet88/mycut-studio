@@ -767,10 +767,10 @@ test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab h
     expect(diagnostics.pageErrors).toEqual([]);
     expect(cspViolations).toEqual([]);
 
-    // 3. In-place Dashboard v2 Voice Studio & Clone tabs (zero 503, zero CSP/external requests).
+    // 3. In-place Dashboard v2 Voice Studio, Clone & Footage Finder tabs (zero 503, zero CSP/external requests).
     await expect(mainWindow.getByTestId("nav-tts").locator(".dash-legacy-pill")).toHaveCount(0);
     await expect(mainWindow.getByTestId("nav-clone-voices").locator(".dash-legacy-pill")).toHaveCount(0);
-    await expect(mainWindow.getByTestId("nav-footage-finder").locator(".dash-legacy-pill")).toHaveCount(1);
+    await expect(mainWindow.getByTestId("nav-footage-finder").locator(".dash-legacy-pill")).toHaveCount(0);
 
     blockedExternalRequests.length = 0;
     const ttsEnginesPromise = mainWindow.waitForResponse(
@@ -833,17 +833,23 @@ test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab h
     expect(diagnostics.consoleErrors).toEqual([]);
     expect(diagnostics.pageErrors).toEqual([]);
 
-    // Deferred legacy handoff remains active for unmigrated Footage Finder tab (/#53).
-    const legacyNavPromise = mainWindow.waitForResponse(
-      (res) => res.request().isNavigationRequest() && new URL(res.url()).searchParams.get("legacy") === "1",
+    // In-place Footage Finder tab (#53): GET /api/footage/projects returns 200, zero /?legacy=1 redirect, zero 503.
+    const footageProjectsPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/footage/projects",
     );
     await mainWindow.getByTestId("nav-footage-finder").click();
-    const legacyNavRes = await legacyNavPromise;
-    expect(legacyNavRes.status()).toBe(200);
-    expect(legacyNavRes.headers()["content-security-policy"]).toBeUndefined();
-    await mainWindow.waitForURL((url) => url.searchParams.get("legacy") === "1", {
-      waitUntil: "domcontentloaded",
-    });
+    await expect(mainWindow.getByTestId("footage-finder-workspace")).toBeVisible();
+    const footageProjectsRes = await footageProjectsPromise;
+    expect(footageProjectsRes.status()).toBe(200);
+    await expect(mainWindow.getByTestId("footage-project-list")).toBeVisible();
+    await expect(mainWindow.getByTestId("footage-loading")).toHaveCount(0);
+    expect(new URL(mainWindow.url()).searchParams.get("legacy")).toBeNull();
+    expect(blockedExternalRequests).toEqual([]);
+    assertNoUnexpectedExternalRequests(blockedExternalRequests, { allowGoogleFonts: false });
+    expect(api503Responses).toEqual([]);
+    expect(cspViolations).toEqual([]);
+    expect(diagnostics.consoleErrors).toEqual([]);
+    expect(diagnostics.pageErrors).toEqual([]);
 
     // 4. ErrorBoundary recovery: splash dismissed + /?legacy=1 escape link serves legacy HTML.
     assertNoUnexpectedExternalRequests(blockedExternalRequests);

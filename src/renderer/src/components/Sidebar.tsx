@@ -28,10 +28,9 @@ function resolveGreetingKey(hour: number) {
 export interface SidebarProps {
   api: ApiClient;
   locale: Locale;
-  onNavigateLegacy: () => void;
 }
 
-export function Sidebar({ api, locale, onNavigateLegacy }: SidebarProps) {
+export function Sidebar({ api, locale }: SidebarProps) {
   const authStatus = settingsAuthStore.useStore((s) => s.authStatus);
   const authUser = settingsAuthStore.useStore((s) => s.authUser);
   const authError = settingsAuthStore.useStore((s) => s.authError);
@@ -254,13 +253,12 @@ export function Sidebar({ api, locale, onNavigateLegacy }: SidebarProps) {
           className={activeTab === "footage_finder" ? "dash-nav-item dash-nav-item-active" : "dash-nav-item"}
           aria-current={activeTab === "footage_finder" ? "page" : undefined}
           data-testid="nav-footage-finder"
-          onClick={onNavigateLegacy}
+          onClick={() => uiStore.dispatch({ type: "set_active_tab", tab: "footage_finder" })}
         >
           <span className="dash-nav-item-main">
             <SearchFilmIcon />
             <span>{t("sidebar.footageFinder", undefined, locale)}</span>
           </span>
-          <span className="dash-legacy-pill">{t("sidebar.legacyBadge", undefined, locale)}</span>
         </button>
       </nav>
 

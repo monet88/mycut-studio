@@ -529,13 +529,17 @@ describe("Dashboard shell (Phase 3.3)", () => {
       await act(async () => {
         container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!.click();
       });
+      expect(uiStore.getState().activeTab).toBe("footage_finder");
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[data-testid="nav-video-home"]')!.click();
+      });
     }
-    expect(onNavigateLegacy).toHaveBeenCalledTimes(2);
+    expect(onNavigateLegacy).not.toHaveBeenCalled();
 
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="settings-button"]')!.click();
     });
-    expect(onNavigateLegacy).toHaveBeenCalledTimes(2);
+    expect(onNavigateLegacy).not.toHaveBeenCalled();
     expect(uiStore.getState().modals).toEqual([{ type: "settings" }]);
     await act(async () => {
       uiStore.dispatch({ type: "pop" });
@@ -1354,7 +1358,7 @@ describe("Dashboard shell (Phase 3.3)", () => {
     expect(ttsBtn.getAttribute("aria-current")).toBeNull();
     expect(ttsBtn.querySelector(".dash-legacy-pill")).toBeNull();
     expect(cloneBtn.querySelector(".dash-legacy-pill")).toBeNull();
-    expect(footageBtn.querySelector(".dash-legacy-pill")).not.toBeNull();
+    expect(footageBtn.querySelector(".dash-legacy-pill")).toBeNull();
     expect(container.querySelector('[data-testid="hero-create-project"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="projects-slot"]')).not.toBeNull();
 

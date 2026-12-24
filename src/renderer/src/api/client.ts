@@ -17,9 +17,14 @@ import {
   FeedbackResponseSchema,
   FontFavoritesSaveResponseSchema,
   FontFavoritesSchema,
+  FootageAddToEditorResponseSchema,
   FootageBatchDeleteResponseSchema,
   FootageCutJobsResponseSchema,
   FootageDeleteResponseSchema,
+  FootageDownloadCutResponseSchema,
+  FootageExportZipResponseSchema,
+  FootageFormatsResponseSchema,
+  FootageHeatmapResponseSchema,
   FootageProjectDetailResponseSchema,
   FootageProjectsResponseSchema,
   FootageSearchResponseSchema,
@@ -69,6 +74,11 @@ import {
   type ExportCheckUniqueNameRequest,
   type ExportStillFrameRequest,
   type FeedbackRequest,
+  type FootageAddToEditorRequest,
+  type FootageCutsBatchRequest,
+  type FootageDownloadCutRequest,
+  type FootageExportZipRequest,
+  type FootageOpenExportFolderRequest,
   type FootageSearchRequest,
   type MediaCheckFileExistsRequest,
   type MediaRevealInFolderRequest,
@@ -558,6 +568,29 @@ export function createApiClient(fetchImpl?: typeof globalThis.fetch) {
       request("/api/footage/projects/batch-delete", FootageBatchDeleteResponseSchema, jsonPostInit({ projectIds }, signal)),
     searchFootage: (payload: FootageSearchRequest, signal?: AbortSignal) =>
       request("/api/footage/search", FootageSearchResponseSchema, jsonPostInit(payload, signal)),
+    getFootageHeatmap: (videoId: string, refresh?: boolean, signal?: AbortSignal) =>
+      request(
+        withRefresh(`/api/footage/heatmap/${encodeURIComponent(videoId)}`, refresh),
+        FootageHeatmapResponseSchema,
+        { cache: "no-store", signal },
+      ),
+    getFootageFormats: (videoId: string, signal?: AbortSignal) =>
+      request(`/api/footage/formats/${encodeURIComponent(videoId)}`, FootageFormatsResponseSchema, {
+        cache: "no-store",
+        signal,
+      }),
+    startFootageCutsBatch: (payload: FootageCutsBatchRequest, signal?: AbortSignal) =>
+      request("/api/footage/cuts/batch", FootageCutJobsResponseSchema, jsonPostInit(payload, signal)),
+    downloadFootageCut: (payload: FootageDownloadCutRequest, signal?: AbortSignal) =>
+      request("/api/footage/download-cut", FootageDownloadCutResponseSchema, jsonPostInit(payload, signal)),
+    downloadAllFootageCuts: (payload: FootageCutsBatchRequest, signal?: AbortSignal) =>
+      request("/api/footage/download-all-cuts", FootageCutJobsResponseSchema, jsonPostInit(payload, signal)),
+    openFootageExportFolder: (payload: FootageOpenExportFolderRequest, signal?: AbortSignal) =>
+      request("/api/footage/open-export-folder", FootageDeleteResponseSchema, jsonPostInit(payload, signal)),
+    exportFootageCutsZip: (payload: FootageExportZipRequest, signal?: AbortSignal) =>
+      request("/api/footage/cuts/export-zip", FootageExportZipResponseSchema, jsonPostInit(payload, signal)),
+    addFootageToEditor: (payload: FootageAddToEditorRequest, signal?: AbortSignal) =>
+      request("/api/footage/add-to-editor", FootageAddToEditorResponseSchema, jsonPostInit(payload, signal)),
     getFootageProjectCutJobs: (projectId: string, signal?: AbortSignal) =>
       request(`/api/footage/cuts/project/${encodeURIComponent(projectId)}`, FootageCutJobsResponseSchema, {
         cache: "no-store",

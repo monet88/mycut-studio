@@ -2,7 +2,6 @@ import { Suspense, useCallback, useEffect, useState, type ReactNode } from "reac
 import { apiClient, type ApiClient } from "../api/client";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { t } from "../i18n";
-import { navigateToLegacyDashboard } from "../platform/bridge";
 import { dismissAppSplash } from "../splash";
 import { settingsAuthStore } from "../state/settings";
 import { uiStore, type DashboardTab, type ModalDescriptor } from "../state/ui";
@@ -40,7 +39,6 @@ function getModalEntityKey(modal: ModalDescriptor): string {
 
 export function AppShell({
   api = apiClient,
-  onNavigateLegacy = navigateToLegacyDashboard,
   renderModal,
   renderTab,
   children,
@@ -140,11 +138,11 @@ export function AppShell({
         locale={locale}
         onVersionChange={setAppVersion}
       />
-      <Sidebar api={api} locale={locale} onNavigateLegacy={onNavigateLegacy} />
+      <Sidebar api={api} locale={locale} />
       <main className="dash-main">
         {activeTab === "video_home" ? (
           <>
-            <HeroSection locale={locale} onNavigateLegacy={onNavigateLegacy} />
+            <HeroSection locale={locale} />
             <div className="dash-workspace-slot" data-testid="workspace-slot" data-active-tab="video_home">
               {children}
             </div>

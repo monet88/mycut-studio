@@ -20,6 +20,7 @@ import type { DashboardTab, ModalDescriptor } from "./state/ui";
 
 const LazySettingsModal = lazy(() => import("./features/settings/SettingsModal"));
 const LazyVoiceStudioWorkspace = lazy(() => import("./features/voice/VoiceStudioWorkspace"));
+const LazyFootageFinderWorkspace = lazy(() => import("./features/footage/FootageFinderWorkspace"));
 
 installAppSplashHelper();
 
@@ -95,6 +96,9 @@ function DashboardApp() {
   const renderTab = (tab: Exclude<DashboardTab, "video_home">) => {
     if (tab === "tts" || tab === "clone_voices") {
       return <LazyVoiceStudioWorkspace api={apiClient} locale={locale} />;
+    }
+    if (tab === "footage_finder") {
+      return <LazyFootageFinderWorkspace api={apiClient} locale={locale} />;
     }
     return null;
   };

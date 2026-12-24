@@ -4,10 +4,9 @@ import { MicIcon, PlusIcon, SearchFilmIcon } from "./icons";
 
 export interface HeroSectionProps {
   locale: Locale;
-  onNavigateLegacy: () => void;
 }
 
-export function HeroSection({ locale, onNavigateLegacy }: HeroSectionProps) {
+export function HeroSection({ locale }: HeroSectionProps) {
   return (
     <section className="hero-section">
       <div className="hero-banner">
@@ -48,7 +47,7 @@ export function HeroSection({ locale, onNavigateLegacy }: HeroSectionProps) {
             type="button"
             className="hero-tool-card"
             data-testid="hero-tool-footage"
-            onClick={onNavigateLegacy}
+            onClick={() => uiStore.dispatch({ type: "set_active_tab", tab: "footage_finder" })}
           >
             <span className="hero-tool-icon">
               <SearchFilmIcon />

@@ -880,6 +880,111 @@ export const FootageCutJobEventSchema = z.union([
 ]);
 export type FootageCutJobEvent = z.infer<typeof FootageCutJobEventSchema>;
 
+export const FootageHeatmapPointSchema = z.looseObject({
+  start_time: z.number().optional(),
+  end_time: z.number().optional(),
+  value: z.number().optional(),
+});
+export type FootageHeatmapPoint = z.infer<typeof FootageHeatmapPointSchema>;
+
+export const FootageHeatmapResponseSchema = z.looseObject({
+  success: z.literal(true),
+  heatmap: z.array(FootageHeatmapPointSchema),
+});
+export type FootageHeatmapResponse = z.infer<typeof FootageHeatmapResponseSchema>;
+
+export const FootageFormatSchema = z.looseObject({
+  height: z.number(),
+  width: z.number(),
+  label: z.string(),
+  qualityBadge: z.string().optional(),
+  resolution: z.string().optional(),
+  formatId: z.string().optional(),
+  fps: z.number().optional(),
+});
+export type FootageFormat = z.infer<typeof FootageFormatSchema>;
+
+export const FootageFormatsResponseSchema = z.looseObject({
+  success: z.literal(true),
+  formats: z.array(FootageFormatSchema),
+});
+export type FootageFormatsResponse = z.infer<typeof FootageFormatsResponseSchema>;
+
+export const FootageCutInputSchema = z.looseObject({
+  id: z.string().optional(),
+  videoId: z.string(),
+  videoTitle: z.string().optional(),
+  title: z.string().optional(),
+  startTime: z.number(),
+  endTime: z.number(),
+  duration: z.number().optional(),
+  cutIndex: z.number().optional(),
+  qualityHeight: z.number().optional(),
+  filePath: z.string().optional(),
+  thumbnail: z.string().optional(),
+});
+export type FootageCutInput = z.infer<typeof FootageCutInputSchema>;
+
+export const FootageCutsBatchRequestSchema = z.looseObject({
+  projectId: z.string(),
+  cuts: z.array(FootageCutInputSchema),
+  qualityHeight: z.number().optional(),
+});
+export type FootageCutsBatchRequest = z.infer<typeof FootageCutsBatchRequestSchema>;
+
+export const FootageDownloadCutRequestSchema = z.looseObject({
+  projectId: z.string(),
+  cut: FootageCutInputSchema,
+  qualityHeight: z.number().optional(),
+});
+export type FootageDownloadCutRequest = z.infer<typeof FootageDownloadCutRequestSchema>;
+
+export const FootageDownloadCutResponseSchema = z.looseObject({
+  success: z.boolean(),
+  filePath: z.string().optional(),
+  error: z.string().optional(),
+  jobId: z.string().optional(),
+});
+export type FootageDownloadCutResponse = z.infer<typeof FootageDownloadCutResponseSchema>;
+
+export const FootageOpenExportFolderRequestSchema = z.looseObject({
+  folderPath: z.string().optional(),
+  projectId: z.string().optional(),
+});
+export type FootageOpenExportFolderRequest = z.infer<typeof FootageOpenExportFolderRequestSchema>;
+
+export const FootageExportZipRequestSchema = z.looseObject({
+  projectId: z.string(),
+  projectName: z.string().optional(),
+});
+export type FootageExportZipRequest = z.infer<typeof FootageExportZipRequestSchema>;
+
+export const FootageExportZipResponseSchema = z.looseObject({
+  success: z.literal(true),
+  downloadUrl: z.string(),
+  zipName: z.string(),
+  totalFiles: z.number(),
+});
+export type FootageExportZipResponse = z.infer<typeof FootageExportZipResponseSchema>;
+
+export const FootageAddToEditorRequestSchema = z.looseObject({
+  mode: z.enum(["new", "existing"]),
+  footageProjectId: z.string().optional(),
+  newProjectName: z.string().optional(),
+  targetProjectId: z.string().optional(),
+  placeOnTimeline: z.boolean().optional(),
+  cuts: z.array(FootageCutInputSchema),
+});
+export type FootageAddToEditorRequest = z.infer<typeof FootageAddToEditorRequestSchema>;
+
+export const FootageAddToEditorResponseSchema = z.looseObject({
+  success: z.literal(true),
+  projectId: z.string(),
+  addedAssetsCount: z.number(),
+  placedOnTimeline: z.boolean(),
+});
+export type FootageAddToEditorResponse = z.infer<typeof FootageAddToEditorResponseSchema>;
+
 // Phase 4: Action Modals (Export / Reverse / Auto-Captions)
 export const ExportCheckUniqueNameRequestSchema = z.looseObject({
   dir: z.string().optional(),
