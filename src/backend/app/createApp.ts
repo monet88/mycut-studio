@@ -11,7 +11,7 @@ import { createCatalogRouter } from "../catalog/router";
 import { createSealedCatalogLoader, type SealedCatalogLoader } from "../catalog/sealed";
 import { createDashboardReadsRouter } from "../dashboard-reads/router";
 import { createHttpAuthMiddleware, normalizeRequestPath } from "../core/http-auth";
-import { createPathResolver, resolveContainedPath, type BackendPaths } from "../core/paths";
+import { createPathResolver, resolveCanonicalPath, resolveContainedPath, type BackendPaths } from "../core/paths";
 import { createSettingsService, type SettingsService } from "../core/settings";
 import { createDebugLogRouter } from "../debug-log/router";
 import {
@@ -230,8 +230,8 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
     const store = projectStoreRef;
     if (!store || !task.projectId || !task.assetId) return;
     const sameFile = (a: string, b: string) => {
-      const ra = path.resolve(a);
-      const rb = path.resolve(b);
+      const ra = resolveCanonicalPath(a) ?? path.resolve(a);
+      const rb = resolveCanonicalPath(b) ?? path.resolve(b);
       return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
     };
     try {

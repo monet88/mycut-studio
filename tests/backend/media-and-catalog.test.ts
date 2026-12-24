@@ -313,8 +313,8 @@ describe("media/direct-links", () => {
     expect(registry.isAllowed(externalB.toLowerCase())).toBe(true);
 
     // Refcount: removing projA leaves externalA allowed because projB still owns it.
-    const ownerA = realpathSync(projA).toLowerCase();
-    const ownerB = realpathSync(projB).toLowerCase();
+    const ownerA = realpathSync.native(projA).toLowerCase();
+    const ownerB = realpathSync.native(projB).toLowerCase();
     registry.remove(externalA, ownerA);
     expect(registry.isAllowed(externalA)).toBe(true);
     registry.remove(externalA.toUpperCase(), ownerB);
