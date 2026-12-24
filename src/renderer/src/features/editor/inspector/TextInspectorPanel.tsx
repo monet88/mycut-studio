@@ -7,11 +7,8 @@ import type { OverlayClip } from "../../../../../shared/contracts/domain/project
 import type { ApiClient } from "../../../api/client";
 import type { Locale } from "../../../i18n";
 import { tEditor } from "../../../i18n/namespaces/editor";
-import { ScrubSlider } from "./InspectorControls";
+import { AnimationControlsSection, ScrubSlider } from "./InspectorControls";
 import {
-  ANIMATION_COMBO_PRESETS,
-  ANIMATION_IN_PRESETS,
-  ANIMATION_OUT_PRESETS,
   applyNumericPropertyChange,
   BUNDLED_FONT_VARIANTS,
   CAPTION_TEMPLATES,
@@ -94,9 +91,6 @@ export function TextInspectorPanel({
   };
 
   const words = Array.isArray(clip.words) ? clip.words : [];
-  const animIn = (clip.animationIn ?? {}) as { id?: string; duration?: number };
-  const animOut = (clip.animationOut ?? {}) as { id?: string; duration?: number };
-  const animCombo = (clip.animationCombo ?? {}) as { id?: string; duration?: number };
 
   return (
     <div className="ei-root" data-testid={isCaption ? "inspector-caption" : "inspector-text"}>
@@ -312,6 +306,22 @@ export function TextInspectorPanel({
 
           {textSubTab === "basic" ? (
             <div className="ei-section" data-testid="inspector-text-basic">
+              <div
+                className="ei-text-preview"
+                data-testid="inspector-text-preview"
+                style={{
+                  fontFamily: clip.fontFamily || "Montserrat",
+                  fontWeight: clip.fontWeight ?? 400,
+                  fontStyle: clip.fontStyle || "normal",
+                  textDecoration: clip.underline ? "underline" : "none",
+                  color: clip.textColor || "#ffffff",
+                  backgroundColor:
+                    evaluated.textBgOpacity > 0 && clip.textBgColor ? clip.textBgColor : undefined,
+                  textAlign: (clip.textAlign as "left" | "center" | "right") || "center",
+                }}
+              >
+                {clip.textContent || "—"}
+              </div>
               <textarea
                 className="ei-textarea"
                 data-testid="inspector-text-content"
@@ -451,7 +461,7 @@ export function TextInspectorPanel({
                       className={`ei-btn${(clip.textAlign || "center") === align ? " ei-active" : ""}`}
                       onClick={() => applyStyleUpdate((prev) => ({ ...prev, textAlign: align }))}
                     >
-                      {align}
+                      {tEditor(`editor.inspector.textAlign.${align}`, undefined, locale)}
                     </button>
                   ))}
                 </div>
@@ -632,35 +642,12 @@ export function TextInspectorPanel({
       ) : null}
 
       {tab === "animation" ? (
-        <div className="ei-section" data-testid="inspector-text-animation">
-          {(
-            [
-              ["animationIn", "editor.inspector.animIn", ANIMATION_IN_PRESETS, animIn],
-              ["animationOut", "editor.inspector.animOut", ANIMATION_OUT_PRESETS, animOut],
-              ["animationCombo", "editor.inspector.animCombo", ANIMATION_COMBO_PRESETS, animCombo],
-            ] as const
-          ).map(([field, labelKey, presets, current]) => (
-            <div key={field} className="ei-row-inline">
-              <span className="ei-field-label">{tEditor(labelKey, undefined, locale)}</span>
-              <select
-                className="ei-select"
-                value={current.id || "none"}
-                onChange={(e) =>
-                  applyStyleUpdate((prev) => ({
-                    ...prev,
-                    [field]: { id: e.target.value, duration: current.duration ?? 0.5 },
-                  }))
-                }
-              >
-                {presets.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ))}
-        </div>
+        <AnimationControlsSection
+          clip={clip}
+          locale={locale}
+          testId="inspector-text-animation"
+          onApply={applyStyleUpdate}
+        />
       ) : null}
 
       {tab === "tracking" && !isCaption ? (
