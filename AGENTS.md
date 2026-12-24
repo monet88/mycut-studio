@@ -1,7 +1,7 @@
 ## Agent skills
 
 ### Issue tracker
-Issues and specs live in GitHub Issues of `monet88/catcut` via `gh`. See `docs/agents/issue-tracker.md`.
+Issues and specs live in GitHub Issues of `monet88/mycut-studio` via `gh`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 Use the five canonical triage labels. See `docs/agents/triage-labels.md`.

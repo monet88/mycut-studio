@@ -2,7 +2,7 @@
 
 - **Trạng thái:** Accepted
 - **Ngày:** 2026-12-23
-- **Ticket quyết định:** [Chốt cách xử lý export clip có mask khi thiếu render_mask_matte.py](https://github.com/monet88/catcut/issues/11)
+- **Ticket quyết định:** [Chốt cách xử lý export clip có mask khi thiếu render_mask_matte.py](https://github.com/monet88/mycut-studio/issues/11)
 - **Bằng chứng:** `research/parity-baseline` (commit `43bdc4b`) và khảo sát `src/backend/server.cjs` các nhánh export overlay/mask
 
 ## Bối cảnh

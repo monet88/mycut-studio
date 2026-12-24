@@ -2,7 +2,7 @@
 
 - **Trạng thái:** Accepted
 - **Ngày:** 2026-12-23
-- **Ticket quyết định:** [Chốt kiến trúc UI đích: chiến lược port, CSS/design tokens, state và i18n](https://github.com/monet88/catcut/issues/14)
+- **Ticket quyết định:** [Chốt kiến trúc UI đích: chiến lược port, CSS/design tokens, state và i18n](https://github.com/monet88/mycut-studio/issues/14)
 - **Bằng chứng:** `prototype/ui-screen-prototype` (commit `7f0863b`), báo cáo `docs/wayfinder/prototypes/ui-screen-prototype.md`
 
 ## Bối cảnh

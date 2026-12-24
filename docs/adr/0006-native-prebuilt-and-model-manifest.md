@@ -2,7 +2,7 @@
 
 - **Trạng thái:** Accepted
 - **Ngày:** 2026-12-23
-- **Ticket quyết định:** [Chốt chiến lược cung cấp native prebuilt và model có checksum](https://github.com/monet88/catcut/issues/8)
+- **Ticket quyết định:** [Chốt chiến lược cung cấp native prebuilt và model có checksum](https://github.com/monet88/mycut-studio/issues/8)
 - **Tài liệu nghiên cứu:** nhánh `research/native-assets`, `docs/wayfinder/research/native-assets.md` (commit `b78e8d3`)
 
 ## Bối cảnh

@@ -6,7 +6,7 @@ Sổ tay thao tác hằng ngày cho workspace CatCut 1.0.3. Kiến trúc tổng 
 
 - **Hệ điều hành:** Windows 10/11 x64, PowerShell.
 - **Node.js & pnpm:** Node 24.x và pnpm `12.30.1` (dùng `corepack pnpm` nếu `pnpm` global khác phiên bản).
-- **Quyền tải artifact private:** chạy `gh auth login` hoặc đặt `GH_TOKEN`/`GITHUB_TOKEN` (quyền `contents: read`) để `pnpm native:fetch` tải release `native-assets-v1` từ `monet88/catcut`.
+- **Quyền tải artifact:** chạy `gh auth login` hoặc đặt `GH_TOKEN`/`GITHUB_TOKEN` (quyền `contents: read`) để `pnpm native:fetch` tải release `native-assets-v1` từ `monet88/mycut-studio`.
 - **Electron 45.5.0:** tự động tải qua `postinstall` (`install-electron` với `allowBuilds.electron: true` trong `pnpm-workspace.yaml`) và kiểm tra bằng `corepack pnpm run verify:electron`.
 - **Native assets:** FFmpeg/ffprobe bắt buộc được `corepack pnpm native:fetch` tải vào `native/bin/` và `stage-runtime.mjs` copy sang `out/runtime/bin/`. Python `.pyd` đã track trong `catcut-clone/server/` và `catcut-clone/scripts/`; model AI và Python 3.12 runtime tải theo nhu cầu (xem [NATIVE-RUNTIME.md](NATIVE-RUNTIME.md)).
 

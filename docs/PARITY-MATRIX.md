@@ -1,6 +1,6 @@
 # Ma trận parity tính năng CatCut 1.0.3 (Windows x64)
 
-- **Nguồn gốc:** Kế thừa từ baseline `research/parity-baseline` (monet88/catcut#2) và cập nhật cho Phase 0 (monet88/catcut#23).
+- **Nguồn gốc:** Kế thừa từ baseline `research/parity-baseline` (monet88/mycut-studio#2) và cập nhật cho Phase 0 (monet88/mycut-studio#23).
 - **Ngày cập nhật:** 2026-12-24.
 - **Phạm vi:** bản cài CatCut 1.0.3 Windows x64. Không chạy GUI, không đọc/ghi dữ liệu người dùng trong `%LOCALAPPDATA%\CatCut\User Data`, không sửa mã ứng dụng. Chỉ đọc tên file resource đã cài và hash `app.asar` theo chế độ read-only để xác nhận danh tính bản cài.
 
