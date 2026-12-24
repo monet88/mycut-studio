@@ -48,6 +48,22 @@ const REQUIRED_ASAR_ENTRIES = [
   "ui-next/index.html",
 ];
 
+const REQUIRED_UI_NEXT_JS_PREFIXES = [
+  "index-",
+  "boot-",
+  "SettingsModal-",
+  "VoiceStudioWorkspace-",
+  "VoiceModelsTab-",
+  "FootageFinderWorkspace-",
+];
+
+const REQUIRED_UI_NEXT_CSS_PREFIXES = [
+  "index-",
+  "VoiceStudioWorkspace-",
+  "VoiceModelsTab-",
+  "FootageFinderWorkspace-",
+];
+
 function normalizeAsarEntry(entry: string): string {
   return entry.replace(/\\/g, "/").replace(/^\/+/, "");
 }
@@ -97,6 +113,36 @@ describe("Packaged Windows artifacts (ADR 0004)", () => {
       "ui-next/favicon.png",
     ]) {
       expect(entrySet.has(sharedAsset), `Unexpected duplicate ASAR entry: ${sharedAsset}`).toBe(false);
+    }
+
+    const stagedAssetsDir = path.join(ROOT, "out", "runtime", "ui-next", "v2-assets");
+    expect(existsSync(stagedAssetsDir), `Missing staged directory: ${stagedAssetsDir}`).toBe(true);
+    const stagedFiles = readdirSync(stagedAssetsDir);
+    const asarV2Files = entries
+      .filter((entry) => /^ui-next\/v2-assets\/[^/]+$/.test(entry))
+      .map((entry) => entry.slice("ui-next/v2-assets/".length));
+
+    expect([...asarV2Files].sort()).toEqual([...stagedFiles].sort());
+
+    for (const prefix of REQUIRED_UI_NEXT_JS_PREFIXES) {
+      expect(
+        stagedFiles.filter((file) => file.startsWith(prefix) && file.endsWith(".js")).length,
+        `Expected exactly one staged JS chunk matching ${prefix}*.js in out/runtime/ui-next/v2-assets`,
+      ).toBe(1);
+      expect(
+        asarV2Files.filter((file) => file.startsWith(prefix) && file.endsWith(".js")).length,
+        `Expected exactly one packed JS chunk matching ${prefix}*.js in app.asar/ui-next/v2-assets`,
+      ).toBe(1);
+    }
+    for (const prefix of REQUIRED_UI_NEXT_CSS_PREFIXES) {
+      expect(
+        stagedFiles.filter((file) => file.startsWith(prefix) && file.endsWith(".css")).length,
+        `Expected exactly one staged CSS chunk matching ${prefix}*.css in out/runtime/ui-next/v2-assets`,
+      ).toBe(1);
+      expect(
+        asarV2Files.filter((file) => file.startsWith(prefix) && file.endsWith(".css")).length,
+        `Expected exactly one packed CSS chunk matching ${prefix}*.css in app.asar/ui-next/v2-assets`,
+      ).toBe(1);
     }
   });
 

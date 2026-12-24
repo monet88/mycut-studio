@@ -11,8 +11,9 @@ Màn hình Dashboard mặc định (`/`, `/index.html`) chạy trên **Dashboard
 - Backend chèn `<script nonce="...">window.__CATCUT_BOOT_PREFS__=...</script>` trước `</head>` và áp header `Content-Security-Policy` strict nonce trên `ui-next/index.html`.
 - `src/renderer/src/platform/bridge.ts` điều hướng toàn trang khi rời Dashboard v2:
   - `navigateToEditor(projectId)` → `/project/:projectId` (legacy Editor).
-  - `navigateToLegacyDashboard()` → `/?legacy=1` (dùng cho tab `tts`, `clone_voices`, `footage_finder`, settings và liên kết thoát trên `ErrorBoundary`).
+  - `navigateToLegacyDashboard()` → `/?legacy=1` (chỉ dùng cho liên kết thoát trên `ErrorBoundary` và luồng debug/rollback thủ công).
   - `/trdemo` tiếp tục đi thẳng tới legacy `TransitionDemoPage`.
+- Cả 4 tab sidebar (`video_home`, `tts`, `clone_voices`, `footage_finder`) và `SettingsModal` đều mở trực tiếp trên Dashboard v2 bằng `React.lazy(...)` với zero `.dash-legacy-pill` trên sidebar.
 
 ### 1.2 Cây component
 
@@ -22,9 +23,9 @@ Màn hình Dashboard mặc định (`/`, `/index.html`) chạy trên **Dashboard
 | `src/renderer/src/main.tsx` | Khởi tạo splash helper, hydrate `__CATCUT_BOOT_PREFS__`, bọc `ErrorBoundary` và `DashboardApp` (truyền `renderModal` cho các modal project). |
 | `src/renderer/src/ErrorBoundary.tsx` | Fallback khi render lỗi: tắt splash, hiển thị `[role="alert"]` và liên kết thoát `href="/?legacy=1"`. |
 | `src/renderer/src/components/AppShell.tsx` | Khung ứng dụng: `Header`, `Sidebar`, `HeroSection`, vùng `[data-testid="workspace-slot"]`, đồng bộ `<html lang>` và render modal stack. |
-| `src/renderer/src/components/Header.tsx` | Phiên bản app, banner kiểm tra cập nhật (`window.catcut.*`), thông báo, cộng đồng, nút mở modal `feedback`/`support` tại chỗ trên Dashboard v2, đổi ngôn ngữ `en`/`vi` (`data-testid="language-toggle"`), nút `settings` (`/?legacy=1`) và điều khiển cửa sổ. |
-| `src/renderer/src/components/Sidebar.tsx` | Lời chào theo giờ, điều hướng tab (`video_home` tại chỗ; `tts`, `clone_voices`, `footage_finder` handoff `/?legacy=1`), promo card và thẻ auth/đăng nhập. |
-| `src/renderer/src/components/HeroSection.tsx` | Nút tạo project (`create_project` modal) cùng lối tắt TTS và Footage Finder (`/?legacy=1`). |
+| `src/renderer/src/components/Header.tsx` | Phiên bản app, banner kiểm tra cập nhật (`window.catcut.*`), thông báo, cộng đồng, nút mở modal `feedback`/`support`/`settings` tại chỗ trên Dashboard v2, đổi ngôn ngữ `en`/`vi` (`data-testid="language-toggle"`), và điều khiển cửa sổ. |
+| `src/renderer/src/components/Sidebar.tsx` | Lời chào theo giờ, điều hướng 4 tab nội bộ (`video_home`, `tts`, `clone_voices`, `footage_finder`; zero `.dash-legacy-pill`), promo card và thẻ auth/đăng nhập. |
+| `src/renderer/src/components/HeroSection.tsx` | Nút tạo project (`create_project` modal) cùng lối tắt chuyển tab `tts` và `footage_finder` nội bộ. |
 | `src/renderer/src/components/ProjectsSection.tsx` | Workspace project: tìm kiếm, 4 chế độ sort, toggle `grid`/`list`, chọn nhiều (`Ctrl/Cmd/Shift+Click`, `Ctrl/Cmd+A`, `Escape`), menu `...` không clip/auto-flip, duplicate, clear cache, trigger rename/delete/batch delete. |
 | `src/renderer/src/components/CreateProjectModal.tsx` | Modal tạo project mới (mặc định `MMDD`) và tab nhập ZIP (`POST /api/projects/import-zip`). |
 | `src/renderer/src/components/RenameProjectModal.tsx` | Đổi tên project (`POST /api/projects/:id/save`). |
@@ -35,6 +36,11 @@ Màn hình Dashboard mặc định (`/`, `/index.html`) chạy trên **Dashboard
 | `src/renderer/src/components/SupportModal.tsx` | Nội dung hỗ trợ từ `/api/r2/catalog/support`. |
 | `src/renderer/src/components/LegalModal.tsx` | Tab Terms/Privacy từ `/api/r2/catalog/legal`. |
 | `src/renderer/src/components/ModalDialog.tsx`, `icons.tsx` | Khung dialog dùng chung (focus/`Escape` theo `isTopmost`) và bộ SVG icon nội bộ. |
+| `src/renderer/src/features/settings/` | Chunk lazy `SettingsModal.tsx` (8 tab: `general`, `draft`, `ai` placeholder, `performance` kèm `diagnostic-info`, `cache`, `voice_draft`, `voice` → `VoiceModelsTab.tsx`, `footage_finder` gồm `footageDraftsDir`/`footageExportDir`) và module standalone `ProjectSettingsModal.tsx` cho Phase 5 Editor. |
+| `src/renderer/src/features/voice/` | Chunk lazy `VoiceStudioWorkspace.tsx` phục vụ hai tab `tts` (`TtsPanel.tsx`) và `clone_voices` (`VoiceClonePanel.tsx`), quản lý trạng thái tại `voiceStore.ts` (kèm guard `isSafeVoiceAudioUrl` và header `x-file-name` khi upload sample). |
+| `src/renderer/src/features/footage/` | Chunk lazy `FootageFinderWorkspace.tsx` (`FootageProjectList.tsx`, `FootageEditorView.tsx`, `footageStore.ts`) phục vụ tab `footage_finder` (guard `isSafeLocalImageUrl`, `isSafeStreamCutUrl`, `isSafeZipDownloadUrl`; language filter disabled; giữ `?t=<mtimeMs>`). |
+| `src/renderer/src/features/catalogs/` | 6 panel catalog standalone sẵn sàng gắn vào Phase 5 Editor (`AudioCatalogPanel`, `FiltersCatalogPanel`, `StickersCatalogPanel`, `TextPresetsPanel`, `TransitionsCatalogPanel`, `VideoEffectsCatalogPanel`) cùng `CatalogShell.tsx` và `r2AssetCache.ts`. |
+| `src/renderer/src/features/editor-modals/` | 6 modal/panel thao tác editor standalone sẵn sàng gắn vào Phase 5 Editor (`AutoCaptionsPanel`, `CropModal`, `ExportModalShell` gửi `bitrateKbps: 320` cho MP3, `ExportStillFrameModal`, `ReplaceMediaModal`, `ReverseModal`) cùng `cropMath.ts`, `helpers.ts`, `subtitleParser.ts`. |
 
 ### 1.3 State, API client, Design Tokens và `i18n`
 
@@ -45,7 +51,7 @@ Màn hình Dashboard mặc định (`/`, `/index.html`) chạy trên **Dashboard
   - `projects.ts`: danh sách project, `searchQuery`, `sortBy` (`modified_desc`, `modified_asc`, `name_asc`, `duration_desc`), `viewMode` (`grid`/`list`), `selectedIds`, `anchorIndex` (giữ trong bộ nhớ để tránh xoá `localStorage`).
   - `ui.ts`: modal stack reducer (`push`, `pop`, `replace`, `close_by_type`, `clear`) trên union `ModalDescriptor` (`create_project`, `rename_project`, `delete_project`, `batch_delete_projects`, `auth_login`, `feedback`, `settings`, `legal`, `support`, `notifications`, `update`); `AppShell` truyền `isTopmost` để phím `Escape` chỉ đóng modal trên cùng.
 - **Design tokens (`src/renderer/src/styles/tokens.css`, `base.css`, `dashboard.css`):** Khai báo `@font-face` cục bộ `Inter` (`inter-vi.woff2`, `inter-latin.woff2`), palette `--ui-*`/`--glass-*`/`--surface-*`/`--text-*`/`--danger*`, radius, spacing `--space-*`, z-index `--z-*`, motion `--ease-out`/`--transition-*`, và `--hairline` theo mật độ pixel (`1.5dppx`, `2dppx`).
-- **`i18n` (`src/renderer/src/i18n/index.ts`):** 8 namespace (`auth`, `sidebar`, `header`, `hero`, `projects`, `modal`, `common`, `errors`) hỗ trợ `en`/`vi`, khởi tạo từ `window.__CATCUT_BOOT_PREFS__.language` với fallback `en`.
+- **`i18n` (`src/renderer/src/i18n/index.ts`):** 13 namespace (`auth`, `catalog`, `common`, `editorModals`, `errors`, `footage`, `header`, `hero`, `modal`, `projects`, `settings`, `sidebar`, `voice`) hỗ trợ `en`/`vi`, khởi tạo từ `window.__CATCUT_BOOT_PREFS__.language` với fallback `en`.
 - **AST hard-coded UI string guard:** Hàm `findHardcodedUiStrings` trong `scripts/check-invariants.mjs` (được kiểm tra bởi `tests/scaffold/invariants-ui-strings.test.ts` và chạy trong `pnpm lint`) chặn JSX text và thuộc tính `title`/`placeholder`/`aria-label` hard-code trong `src/renderer/src/**/*.tsx` (cho phép brand `CatCut`, semver, ký tự số/dấu câu và lời gọi `t(...)`).
 
 ## 2. Legacy SPA (`catcut-clone/dist/`)
