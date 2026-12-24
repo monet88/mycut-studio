@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../../src/renderer/src/api/client";
 import { EditorWorkspace } from "../../src/renderer/src/features/editor/EditorWorkspace";
+import { EditorPlayer } from "../../src/renderer/src/features/editor/player/EditorPlayer";
 import { editorStore } from "../../src/renderer/src/features/editor/editorStore";
 import {
   ASPECT_RATIO_PRESETS,
@@ -456,5 +457,53 @@ describe("Phase 5.9: EditorPlayer, WebGL2 Compositor, Interactive Stage & Functi
       expect(source).not.toContain("<style");
       expect(findHardcodedUiStrings(`src/renderer/src/features/editor/player/${file}`, source)).toEqual([]);
     }
+  });
+
+  it("prefers ready proxyUrl for video playback when proxy playback is enabled", () => {
+    editorStore.loadProject(
+      makeProject({
+        id: "proj_proxy_play",
+        name: "Proxy Play",
+        timelines: [],
+        mediaAssets: [
+          {
+            id: "asset_v1",
+            type: "video",
+            url: "/projects/proj_proxy_play/videos/orig.mp4",
+            proxyUrl: "/projects/proj_proxy_play/cache/proxies/asset_v1_proxy720p.mp4",
+            proxyStatus: "ready",
+          },
+        ],
+        overlayClips: [
+          {
+            id: "clip_v1",
+            type: "video",
+            assetId: "asset_v1",
+            url: "/projects/proj_proxy_play/videos/orig.mp4",
+            duration: 5,
+            timelineStart: 0,
+          },
+        ],
+      }),
+    );
+    editorStore.setProxyEnabled(true);
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root!.render(<EditorPlayer locale="en" previewAsset={null} />);
+    });
+
+    const video = container.querySelector<HTMLVideoElement>('[data-testid="player-video-slot-a"]');
+    expect(video?.getAttribute("src")).toBe(
+      "/projects/proj_proxy_play/cache/proxies/asset_v1_proxy720p.mp4",
+    );
+
+    act(() => {
+      editorStore.setProxyEnabled(false);
+    });
+    expect(video?.getAttribute("src")).toBe("/projects/proj_proxy_play/videos/orig.mp4");
+    editorStore.setProxyEnabled(true);
   });
 });

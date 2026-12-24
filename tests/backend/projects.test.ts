@@ -1501,4 +1501,114 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
       await ctx.close();
     }
   });
+
+  it("probes video and audio metadata asynchronously on upload-stream and link-media without probeVideoSync", async () => {
+    const h = makeHarness();
+    const proj = h.store.createProject("AsyncProbeProj");
+    const syncCalls: string[] = [];
+    const videoProbeCalls: string[] = [];
+    const durationProbeCalls: string[] = [];
+    const handle = createProjectsRouter({
+      paths: h.paths,
+      settings: h.settings,
+      projectStore: h.store,
+      directLinks: h.directLinks,
+      mediaProbe: {
+        probeVideo: async (filePath) => {
+          videoProbeCalls.push(filePath);
+          return {
+            codedW: 1920,
+            codedH: 1080,
+            displayW: 1920,
+            displayH: 1080,
+            rotation: 0,
+            sar: "1:1",
+            codec: "h264",
+            profile: "high",
+            pixFmt: "yuv420p",
+            fps: 60,
+            avgFps: 60,
+            fpsNum: 60,
+            fpsDen: 1,
+            nbFrames: 240,
+            isVfr: false,
+            fieldOrder: "progressive",
+            bitrate: 1_000_000,
+            startTime: 0,
+            duration: 4.25,
+            formatName: "mp4",
+          };
+        },
+        probeVideoSync: (filePath) => {
+          syncCalls.push(filePath);
+          throw new Error("probeVideoSync must not be called during upload");
+        },
+        probeDuration: async (filePath) => {
+          durationProbeCalls.push(filePath);
+          return 7.5;
+        },
+        probeTiming: async () => null,
+      },
+    });
+    const srv = http.createServer(express().use(handle.router));
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      const upVideo = await fetch(
+        `http://127.0.0.1:${port}/api/projects/${proj.id}/upload-stream?name=clip.mp4&type=video`,
+        { method: "POST", body: Buffer.from("fake-mp4") },
+      );
+      expect(upVideo.status).toBe(200);
+      const upVideoJson = (await upVideo.json()) as { asset: Record<string, unknown> };
+      expect(syncCalls).toEqual([]);
+      expect(videoProbeCalls).toHaveLength(1);
+      expect(upVideoJson.asset.duration).toBe(4.25);
+      expect(upVideoJson.asset.width).toBe(1920);
+      expect(upVideoJson.asset.height).toBe(1080);
+      expect(upVideoJson.asset.fps).toBe(60);
+
+      const upAudio = await fetch(
+        `http://127.0.0.1:${port}/api/projects/${proj.id}/upload-stream?name=bgm.mp3&type=audio`,
+        { method: "POST", body: Buffer.from("fake-mp3") },
+      );
+      expect(upAudio.status).toBe(200);
+      const upAudioJson = (await upAudio.json()) as { asset: Record<string, unknown> };
+      expect(durationProbeCalls).toHaveLength(1);
+      expect(upAudioJson.asset.duration).toBe(7.5);
+
+      const externalAudio = path.join(h.root, "ext-audio.wav");
+      writeFileSync(externalAudio, "fake-wav");
+      const linkAudio = await fetch(`http://127.0.0.1:${port}/api/projects/${proj.id}/link-media`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filePath: externalAudio }),
+      });
+      expect(linkAudio.status).toBe(200);
+      const linkAudioJson = (await linkAudio.json()) as { asset: Record<string, unknown> };
+      expect(durationProbeCalls).toHaveLength(2);
+      expect(videoProbeCalls).toHaveLength(1);
+      expect(linkAudioJson.asset.duration).toBe(7.5);
+
+      const externalVideo = path.join(h.root, "ext-video.mp4");
+      writeFileSync(externalVideo, "fake-mp4");
+      const linkVideo = await fetch(`http://127.0.0.1:${port}/api/projects/${proj.id}/link-media`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filePath: externalVideo }),
+      });
+      expect(linkVideo.status).toBe(200);
+      const linkVideoJson = (await linkVideo.json()) as { asset: Record<string, unknown> };
+      expect(linkVideoJson.asset.duration).toBe(4.25);
+      expect(linkVideoJson.asset.width).toBe(1920);
+      expect(linkVideoJson.asset.height).toBe(1080);
+      expect(linkVideoJson.asset.fps).toBe(60);
+    } finally {
+      await new Promise<void>((resolve) => {
+        srv.closeAllConnections?.();
+        srv.close(() => resolve());
+      });
+      handle.dispose();
+      h.store.dispose();
+    }
+  });
 });

@@ -39,6 +39,7 @@ export interface EditorState {
   saveError: string | null;
   loading: boolean;
   loadError: string | null;
+  isProxyEnabled: boolean;
   undoStack: EditorHistorySnapshot[];
   redoStack: EditorHistorySnapshot[];
   activeTransaction: {
@@ -243,6 +244,7 @@ export function createInitialEditorState(): EditorState {
     saveError: null,
     loading: false,
     loadError: null,
+    isProxyEnabled: true,
     undoStack: [],
     redoStack: [],
     activeTransaction: null,
@@ -541,6 +543,7 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}) {
         height?: number;
         proxyUrl?: string;
         proxyStatus?: string;
+        thumbnailUrl?: string;
       },
     ) {
       applyMutation((curr) => {
@@ -652,6 +655,9 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}) {
                 ...(newDur !== null ? { duration: newDur } : {}),
                 ...(replacement.width !== undefined ? { width: replacement.width } : {}),
                 ...(replacement.height !== undefined ? { height: replacement.height } : {}),
+                ...(replacement.thumbnailUrl !== undefined
+                  ? { thumbnailUrl: replacement.thumbnailUrl }
+                  : {}),
                 proxyUrl: replacement.proxyUrl ?? undefined,
                 proxyStatus: replacement.proxyStatus ?? "none",
                 isMissing: false,
@@ -702,6 +708,67 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}) {
           duration: maxEnd,
         };
       });
+    },
+
+    setProxyEnabled(enabled: boolean) {
+      store.setState((prev) =>
+        prev.isProxyEnabled === enabled ? prev : { ...prev, isProxyEnabled: enabled },
+      );
+    },
+
+    patchMediaAssetProxyStatuses(
+      updates: Array<{ id: string; proxyStatus?: string; proxyUrl?: string }>,
+    ) {
+      if (updates.length === 0) return;
+      const byId = new Map(updates.map((u) => [u.id, u]));
+      applyMutation(
+        (curr) => {
+          if (!curr.project?.mediaAssets) return {};
+          let changed = false;
+          const urlToUpdate = new Map<string, { proxyStatus?: string; proxyUrl?: string }>();
+          const nextMediaAssets = curr.project.mediaAssets.map((asset) => {
+            const u = byId.get(asset.id);
+            if (!u) return asset;
+            const nextStatus = u.proxyStatus ?? asset.proxyStatus;
+            const nextUrl = u.proxyUrl ?? asset.proxyUrl;
+            if (nextStatus === asset.proxyStatus && nextUrl === asset.proxyUrl) return asset;
+            changed = true;
+            for (const candidate of [asset.url, asset.originalUrl, asset.localUrl]) {
+              if (typeof candidate === "string" && candidate) {
+                urlToUpdate.set(candidate, { proxyStatus: nextStatus, proxyUrl: nextUrl });
+              }
+            }
+            return { ...asset, proxyStatus: nextStatus, proxyUrl: nextUrl };
+          });
+          if (!changed) return {};
+          const patchClip = <
+            T extends { assetId?: string; url?: string; originalUrl?: string; proxyStatus?: string | null; proxyUrl?: string | null },
+          >(
+            clip: T,
+          ): T => {
+            const u =
+              (clip.assetId ? byId.get(clip.assetId) : undefined) ??
+              (clip.url ? urlToUpdate.get(clip.url) : undefined) ??
+              (clip.originalUrl ? urlToUpdate.get(clip.originalUrl) : undefined);
+            if (!u) return clip;
+            const nextStatus = u.proxyStatus ?? clip.proxyStatus;
+            const nextUrl = u.proxyUrl ?? clip.proxyUrl;
+            if (nextStatus === clip.proxyStatus && nextUrl === clip.proxyUrl) return clip;
+            return { ...clip, proxyStatus: nextStatus, proxyUrl: nextUrl };
+          };
+          const nextOverlayClips = curr.overlayClips.map(patchClip);
+          const nextTimelines = curr.timelines.map((tl) => ({
+            ...tl,
+            overlayClips: (tl.overlayClips ?? []).map(patchClip),
+          }));
+          return {
+            project: { ...curr.project, mediaAssets: nextMediaAssets },
+            overlayClips: nextOverlayClips,
+            timelines: nextTimelines,
+          };
+        },
+        { skipHistory: true, skipAutosave: true },
+      );
     },
 
     async mergeAddToEditor<T>(

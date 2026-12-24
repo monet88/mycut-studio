@@ -367,6 +367,61 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
       fs: fsImpl,
     });
 
+  let posterRevCounter = 0;
+  const extractPosterThumbnail = async (opts: {
+    projectId: string;
+    projectDir: string;
+    assetId: string;
+    inputPath: string;
+    isVideo: boolean;
+    isImage: boolean;
+    duration?: number;
+  }): Promise<string | undefined> => {
+    if (!opts.isVideo && !opts.isImage) return undefined;
+    if (!deps.runtime && !deps.execFile) return undefined;
+    const safeId = sanitizeSafeFileName(opts.assetId);
+    if (!safeId) return undefined;
+    const thumbsDir = path.join(opts.projectDir, "thumbnails");
+    if (!fsImpl.existsSync(thumbsDir)) fsImpl.mkdirSync(thumbsDir, { recursive: true });
+    const posterName = `${safeId}_poster.jpg`;
+    const posterPath = path.join(thumbsDir, posterName);
+    const ffmpegBin = deps.runtime?.getFFmpegBin() ?? "ffmpeg";
+    const seekArgs = opts.isVideo ? ["-ss", opts.duration && opts.duration > 0.2 ? "0.1" : "0"] : [];
+    const args = [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      ...seekArgs,
+      "-i",
+      opts.inputPath,
+      "-frames:v",
+      "1",
+      "-vf",
+      "scale='min(480,iw)':-2",
+      "-q:v",
+      "5",
+      posterPath,
+    ];
+    try {
+      await new Promise<void>((resolve, reject) => {
+        execFileFn(
+          ffmpegBin,
+          args,
+          { timeout: 10_000, windowsHide: true, env: deps.runtime?.getSpawnEnv() ?? process.env },
+          (err) => (err ? reject(err) : resolve()),
+        );
+      });
+      if (!fsImpl.existsSync(posterPath)) return undefined;
+      const stat = fsImpl.statSync(posterPath);
+      if (stat.size <= 0) return undefined;
+      posterRevCounter += 1;
+      return `/projects/${encodeURIComponent(opts.projectId)}/thumbnails/${encodeURIComponent(posterName)}?t=${Math.round(stat.mtimeMs)}_${posterRevCounter}`;
+    } catch {
+      return undefined;
+    }
+  };
+
   const registerUploadedAsset = async (opts: {
     projectId: string;
     projectDir: string;
@@ -390,11 +445,46 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
     const preset = getProxyPreset(proxyRes);
     const proxyEnabled = opts.isProxyEnabled !== undefined ? opts.isProxyEnabled : settings.isProxyEnabled;
     const isLegacy = isVideo && isLegacyContainerFormat(opts.storedPath);
-    const sourceHeight = isVideo ? (deps.mediaProbe?.probeVideoSync(opts.storedPath)?.displayH ?? 0) : 0;
+    const probedVideo =
+      (isVideo || isImage) && deps.mediaProbe
+        ? await deps.mediaProbe.probeVideo(opts.storedPath).catch(() => null)
+        : null;
+    const probedAudioDuration =
+      isAudio && deps.mediaProbe
+        ? await deps.mediaProbe.probeDuration(opts.storedPath).catch(() => null)
+        : null;
+    const probedWidth = probedVideo && probedVideo.displayW > 0 ? probedVideo.displayW : 0;
+    const probedHeight = probedVideo && probedVideo.displayH > 0 ? probedVideo.displayH : 0;
+    const probedFps = isVideo && probedVideo && probedVideo.fps > 0 ? probedVideo.fps : 0;
+    const probedDuration = isVideo
+      ? (probedVideo && probedVideo.duration > 0 ? probedVideo.duration : 0)
+      : isAudio
+        ? (probedAudioDuration && probedAudioDuration > 0 ? probedAudioDuration : 0)
+        : 0;
+    const effectiveDuration = opts.duration && opts.duration > 0 ? opts.duration : probedDuration;
+    const sourceHeight = isVideo ? probedHeight : 0;
     const shouldQueue = isVideo && (isLegacy || (proxyEnabled && (!sourceHeight || sourceHeight >= preset.height)));
     const proxyFileName = `${opts.storedName.replace(/\.[^/.]+$/, "")}_${preset.tag}.mp4`;
     const proxyPath = path.join(opts.projectDir, opts.subdir, proxyFileName);
     const proxyUrl = `/projects/${encodedProjectId}/${opts.subdir}/${encodeURIComponent(proxyFileName)}`;
+    const existingCfg = opts.source !== "audio_tab" ? deps.projectStore.readProjectConfig(opts.projectId) : null;
+    const existingMedia = existingCfg?.mediaAssets?.find(
+      (item) => item.name === opts.origName || item.name === opts.safeName,
+    );
+    const targetAssetId =
+      existingMedia?.id || `proj_media_${now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const posterUrl =
+      opts.source !== "audio_tab"
+        ? await extractPosterThumbnail({
+            projectId: opts.projectId,
+            projectDir: opts.projectDir,
+            assetId: targetAssetId,
+            inputPath: opts.storedPath,
+            isVideo,
+            isImage,
+            duration: effectiveDuration,
+          })
+        : undefined;
 
     let savedAsset: Record<string, unknown> = {};
     let mediaAssets: unknown[] = [];
@@ -412,7 +502,7 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
             name: opts.safeName,
             url,
             filePath: opts.storedPath,
-            duration: opts.duration || Number(prev.duration) || 3,
+            duration: effectiveDuration || Number(prev.duration) || 3,
             category: "Imported",
           };
           list[existingIdx] = savedAsset;
@@ -422,7 +512,7 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
             name: opts.safeName,
             url,
             filePath: opts.storedPath,
-            duration: opts.duration || 3,
+            duration: effectiveDuration || 3,
             category: "Imported",
           };
           list.push(savedAsset);
@@ -458,12 +548,16 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
           originalUrl: url,
           proxyUrl: undefined,
           proxyStatus: shouldQueue ? "generating" : "none",
-          duration: opts.duration || prev.duration,
+          duration: effectiveDuration || prev.duration,
+          width: probedWidth || prev.width,
+          height: probedHeight || prev.height,
+          fps: probedFps || (typeof prev.fps === "number" ? prev.fps : undefined),
+          ...(posterUrl ? { thumbnailUrl: posterUrl } : {}),
         };
         list[existingIdx] = nextAsset;
       } else {
         nextAsset = {
-          id: `proj_media_${now()}_${Math.random().toString(36).slice(2, 6)}`,
+          id: targetAssetId,
           name: opts.origName,
           type: mediaType,
           source: opts.source || "media_tab",
@@ -472,7 +566,11 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
           originalUrl: url,
           proxyUrl: undefined,
           proxyStatus: shouldQueue ? "generating" : "none",
-          duration: opts.duration || (isAudio ? 20 : 10),
+          duration: effectiveDuration || (isAudio ? 20 : 10),
+          width: probedWidth || undefined,
+          height: probedHeight || undefined,
+          fps: probedFps || undefined,
+          ...(posterUrl ? { thumbnailUrl: posterUrl } : {}),
         };
         list.push(nextAsset);
       }
@@ -1601,12 +1699,21 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
       let duration = Number(data.duration) || 0;
       let width = Number(data.width) || 0;
       let height = Number(data.height) || 0;
-      if ((duration <= 0 || width <= 0 || height <= 0) && !isImage && deps.mediaProbe) {
-        const meta = await deps.mediaProbe.probeVideo(canonicalFile);
-        if (meta) {
-          if (duration <= 0 && meta.duration > 0) duration = meta.duration;
-          if (width <= 0 && meta.displayW > 0) width = meta.displayW;
-          if (height <= 0 && meta.displayH > 0) height = meta.displayH;
+      let fps = 0;
+      if (deps.mediaProbe) {
+        if (isAudio) {
+          if (duration <= 0) {
+            const probed = await deps.mediaProbe.probeDuration(canonicalFile).catch(() => null);
+            if (probed && probed > 0) duration = probed;
+          }
+        } else if (duration <= 0 || width <= 0 || height <= 0 || (isVideo && fps <= 0)) {
+          const meta = await deps.mediaProbe.probeVideo(canonicalFile).catch(() => null);
+          if (meta) {
+            if (!isImage && duration <= 0 && meta.duration > 0) duration = meta.duration;
+            if (width <= 0 && meta.displayW > 0) width = meta.displayW;
+            if (height <= 0 && meta.displayH > 0) height = meta.displayH;
+            if (isVideo && fps <= 0 && meta.fps > 0) fps = meta.fps;
+          }
         }
       }
 
@@ -1647,6 +1754,16 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
         }
       }
 
+      const posterUrl = await extractPosterThumbnail({
+        projectId,
+        projectDir,
+        assetId,
+        inputPath: canonicalFile,
+        isVideo,
+        isImage,
+        duration,
+      });
+
       const asset: MediaAsset = {
         id: assetId,
         name: assetName,
@@ -1659,6 +1776,8 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
         duration: duration || (isImage ? 5 : isAudio ? 20 : 10),
         width: width || undefined,
         height: height || undefined,
+        fps: fps || undefined,
+        ...(posterUrl ? { thumbnailUrl: posterUrl } : {}),
         isDirectLink: true,
       };
 

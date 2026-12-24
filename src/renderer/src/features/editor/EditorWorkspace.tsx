@@ -217,6 +217,64 @@ export function EditorWorkspace({
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    void api
+      .getSettings?.()
+      .then((res) => {
+        if (cancelled) return;
+        const val =
+          (res as { settings?: { isProxyEnabled?: boolean }; isProxyEnabled?: boolean })?.settings
+            ?.isProxyEnabled ?? (res as { isProxyEnabled?: boolean })?.isProxyEnabled;
+        if (typeof val === "boolean") {
+          editorStore.setProxyEnabled(val);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  const hasGeneratingProxy = Boolean(
+    project?.id &&
+      (project.mediaAssets ?? []).some((asset) => asset.proxyStatus === "generating"),
+  );
+
+  useEffect(() => {
+    if (!hasGeneratingProxy || !project?.id || typeof api.getProxyStatus !== "function") {
+      return;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    const projectId = project.id;
+    const poll = async () => {
+      try {
+        const res = await api.getProxyStatus(projectId, controller.signal);
+        if (cancelled || !res?.mediaAssets) return;
+        editorStore.patchMediaAssetProxyStatuses(
+          res.mediaAssets
+            .filter((a): a is typeof a & { id: string } => typeof a.id === "string" && a.id.length > 0)
+            .map((a) => ({
+              id: a.id,
+              proxyStatus: typeof a.proxyStatus === "string" ? a.proxyStatus : undefined,
+              proxyUrl: typeof a.proxyUrl === "string" ? a.proxyUrl : undefined,
+            })),
+        );
+      } catch {
+        // Ignore transient poll/abort errors.
+      }
+    };
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 1500);
+    return () => {
+      cancelled = true;
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [api, hasGeneratingProxy, project?.id]);
+
+  useEffect(() => {
     if (!menuOpen) return;
     const onMouseDown = (event: MouseEvent) => {
       if (menuWrapRef.current && !menuWrapRef.current.contains(event.target as Node)) {

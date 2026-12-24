@@ -3,6 +3,7 @@ import type { ExportOptions, Project } from "../../../../../shared/contracts/dom
 import type { ApiClient } from "../../../api/client";
 import type { Locale } from "../../../i18n";
 import { tEditor } from "../../../i18n/namespaces/editor";
+import { editorStore } from "../editorStore";
 
 export interface ProjectDetailsPanelProps {
   api: ApiClient;
@@ -33,6 +34,7 @@ export function ProjectDetailsPanel({
           ?.settings?.isProxyEnabled ?? (res as { isProxyEnabled?: boolean })?.isProxyEnabled;
         if (typeof val === "boolean") {
           setProxyEnabled(val);
+          editorStore.setProxyEnabled(val);
         }
       })
       .catch(() => {});
@@ -44,6 +46,7 @@ export function ProjectDetailsPanel({
   const handleToggleProxy = () => {
     const next = !proxyEnabled;
     setProxyEnabled(next);
+    editorStore.setProxyEnabled(next);
     void api.saveSettings?.({ isProxyEnabled: next }).catch(() => {});
   };
 

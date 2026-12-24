@@ -31,8 +31,29 @@ function formatTimecode(seconds: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${String(frames).padStart(2, "0")}`;
 }
 
-function resolveClipMediaSrc(clip: OverlayClip | undefined): string | null {
+function resolveClipMediaSrc(
+  clip: OverlayClip | undefined,
+  isProxyEnabled = true,
+  mediaAssets?: MediaAsset[],
+): string | null {
   if (!clip) return null;
+  if (isProxyEnabled) {
+    if (clip.proxyStatus === "ready" && clip.proxyUrl && isSafeLocalImageUrl(clip.proxyUrl)) {
+      return clip.proxyUrl;
+    }
+    const matchedAsset = mediaAssets?.find(
+      (asset) =>
+        (clip.assetId && asset.id === clip.assetId) ||
+        (clip.url && (asset.url === clip.url || asset.originalUrl === clip.url)),
+    );
+    if (
+      matchedAsset?.proxyStatus === "ready" &&
+      matchedAsset.proxyUrl &&
+      isSafeLocalImageUrl(matchedAsset.proxyUrl)
+    ) {
+      return matchedAsset.proxyUrl;
+    }
+  }
   const candidate = clip.url || clip.localUrl || clip.originalUrl;
   return candidate && isSafeLocalImageUrl(candidate) ? candidate : null;
 }
@@ -113,12 +134,20 @@ export function EditorPlayer({
   }, [activeVisualClips]);
 
   const primarySrc = previewAsset
-    ? previewAsset.type === "video" && isSafeLocalImageUrl(previewAsset.url)
-      ? previewAsset.url
+    ? previewAsset.type === "video"
+      ? state.isProxyEnabled &&
+        previewAsset.proxyStatus === "ready" &&
+        isSafeLocalImageUrl(previewAsset.proxyUrl)
+        ? previewAsset.proxyUrl
+        : isSafeLocalImageUrl(previewAsset.url)
+          ? previewAsset.url
+          : null
       : null
-    : resolveClipMediaSrc(videoSlots.primary);
+    : resolveClipMediaSrc(videoSlots.primary, state.isProxyEnabled, state.project?.mediaAssets);
 
-  const secondarySrc = previewAsset ? null : resolveClipMediaSrc(videoSlots.secondary);
+  const secondarySrc = previewAsset
+    ? null
+    : resolveClipMediaSrc(videoSlots.secondary, state.isProxyEnabled, state.project?.mediaAssets);
 
   const primaryEval = useMemo(() => {
     if (!videoSlots.primary) return null;

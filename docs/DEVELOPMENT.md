@@ -84,7 +84,7 @@ Cổng backend là cổng trống đầu tiên trong dải `6500..6599` (bản g
 
 ### Sửa UI
 
-- Dashboard v2 và Editor v2 nằm hoàn toàn trong `src/renderer/src/` (React 19 + TypeScript + `i18n` 14 namespace `en`/`vi` + token CSS tại `src/renderer/src/styles/`).
+- Dashboard v2 và Editor v2 nằm hoàn toàn trong `src/renderer/src/` (React 19 + TypeScript + `i18n` 14 namespace [13 core trong `I18N_NAMESPACES` + `editor` standalone] `en`/`vi` + token CSS tại `src/renderer/src/styles/`).
 - Mọi chuỗi hiển thị trong `src/renderer/src/**/*.tsx` phải đi qua hàm dịch `t(...)`; `pnpm lint` kiểm tra tự động qua `findHardcodedUiStrings` trong `scripts/check-invariants.mjs`.
 - Chạy unit test UI nhanh bằng `pnpm exec vitest run tests/renderer/` và kiểm tra ngân sách bundle bằng `pnpm exec vitest run tests/scaffold/renderer-bundle-budget.test.ts`.
 - Khi cần đối chiếu hoặc chỉnh UI legacy fallback (chỉ dùng cho unpackaged `/?legacy=1` / `/trdemo`), mở `catcut-clone/dist/assets/index-JcJKhAqs.js` và kiểm tra cú pháp ESM bằng `node --check`.

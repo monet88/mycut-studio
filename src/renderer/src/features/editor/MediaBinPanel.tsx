@@ -673,6 +673,8 @@ export function MediaBinPanel({
               url: res.asset.url,
               filePath: res.asset.filePath ?? filePath,
               proxyUrl: res.asset.proxyUrl,
+              proxyStatus: typeof linked.proxyStatus === "string" ? linked.proxyStatus : undefined,
+              thumbnailUrl: typeof linked.thumbnailUrl === "string" ? linked.thumbnailUrl : undefined,
               duration: typeof linked.duration === "number" ? linked.duration : undefined,
               width: typeof linked.width === "number" ? linked.width : undefined,
               height: typeof linked.height === "number" ? linked.height : undefined,

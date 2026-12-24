@@ -456,4 +456,74 @@ describe("Phase 5.7 EditorWorkspace & MediaBinPanel", () => {
       expect(findHardcodedUiStrings(`src/renderer/src/features/editor/${file}`, source)).toEqual([]);
     }
   });
+
+  it("polls getProxyStatus while any MediaAsset is generating and patches state without dirtying undo or autosave", async () => {
+    vi.useFakeTimers();
+    try {
+      const saveProject = vi.fn().mockResolvedValue({ success: true });
+      const getProxyStatus = vi.fn().mockResolvedValue({
+        success: true,
+        mediaAssets: [
+          {
+            id: "asset_gen",
+            type: "video",
+            url: "/projects/p_poll/videos/raw.mp4",
+            proxyStatus: "ready",
+            proxyUrl: "/projects/p_poll/cache/proxies/asset_gen_proxy720p.mp4",
+          },
+        ],
+      });
+      const api = makeMockApi({
+        saveProject,
+        getProxyStatus,
+      });
+
+      editorStore.loadProject(
+        makeProject({
+          id: "p_poll",
+          mediaAssets: [
+            {
+              id: "asset_gen",
+              type: "video",
+              url: "/projects/p_poll/videos/raw.mp4",
+              proxyStatus: "generating",
+            },
+          ],
+        }),
+      );
+
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      root = createRoot(container);
+      await act(async () => {
+        root!.render(<EditorWorkspace api={api} locale="en" />);
+      });
+
+      expect(editorStore.getState().revision).toBe(0);
+      expect(editorStore.getState().undoStack).toHaveLength(0);
+
+      await act(async () => {
+        vi.advanceTimersByTime(1600);
+        await Promise.resolve();
+      });
+
+      expect(getProxyStatus).toHaveBeenCalledTimes(1);
+      expect(editorStore.getState().project?.mediaAssets?.[0]?.proxyStatus).toBe("ready");
+      expect(editorStore.getState().project?.mediaAssets?.[0]?.proxyUrl).toBe(
+        "/projects/p_poll/cache/proxies/asset_gen_proxy720p.mp4",
+      );
+      expect(editorStore.getState().revision).toBe(0);
+      expect(editorStore.getState().undoStack).toHaveLength(0);
+
+      // Polling stops once no asset is generating.
+      await act(async () => {
+        vi.advanceTimersByTime(3200);
+        await Promise.resolve();
+      });
+      expect(getProxyStatus).toHaveBeenCalledTimes(1);
+      expect(saveProject).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
