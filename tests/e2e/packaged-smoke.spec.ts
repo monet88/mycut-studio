@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { PRELOAD_GLOBALS } from "../../src/shared/contracts/ipc/channels";
@@ -60,6 +60,9 @@ test("Packaged CatCut.exe smoke: ASAR boot, preload, catalogs, auth, project cre
     const defaultRootRes = await mainWindow.goto(`${origin}/`, { waitUntil: "load" });
     expect(defaultRootRes?.status()).toBe(200);
     assertStrictCspHeader(defaultRootRes?.headers()["content-security-policy"]);
+    expect(defaultRootRes?.headers()["x-content-type-options"]).toBe("nosniff");
+    expect(defaultRootRes?.headers()["referrer-policy"]).toBe("no-referrer");
+    expect(defaultRootRes?.headers()["x-frame-options"]).toBe("DENY");
     await waitForDashboardReady(mainWindow);
     await expect(mainWindow.getByTestId("workspace-slot")).toBeVisible();
 
@@ -213,6 +216,60 @@ test("Packaged CatCut.exe smoke: ASAR boot, preload, catalogs, auth, project cre
       return res.status;
     });
     expect(unknownApiStatus).toBe(404);
+
+    // Pre-seed sanitized CatCut 1.0.3 legacy fixture, open in packaged Editor V2, edit, save, export PNG, and verify unknown fields preserved.
+    const legacyFixturePath = path.join(ROOT, "tests", "fixtures", "projects", "legacy-unknown-fields.json");
+    const legacyProjectDir = path.join(userDataDir, "Projects", "Legacy Unknown Fields");
+    const legacyConfigPath = path.join(legacyProjectDir, "project_config.json");
+    mkdirSync(legacyProjectDir, { recursive: true });
+    writeFileSync(legacyConfigPath, readFileSync(legacyFixturePath, "utf8"), "utf8");
+
+    const editorNavRes = await mainWindow.goto(`${origin}/project/cc_fixture_legacy_unknown`, { waitUntil: "load" });
+    expect(editorNavRes?.status()).toBe(200);
+    assertStrictCspHeader(editorNavRes?.headers()["content-security-policy"]);
+    expect(editorNavRes?.headers()["x-content-type-options"]).toBe("nosniff");
+    expect(editorNavRes?.headers()["referrer-policy"]).toBe("no-referrer");
+    expect(editorNavRes?.headers()["x-frame-options"]).toBe("DENY");
+    await expect(mainWindow.getByTestId("editor-rail-tab-text")).toBeVisible({ timeout: 20_000 });
+
+    await mainWindow.getByTestId("editor-rail-tab-text").click();
+    await mainWindow.getByTestId("editor-quick-add-text").click();
+
+    await expect
+      .poll(
+        () => {
+          const saved = JSON.parse(readFileSync(legacyConfigPath, "utf8")) as {
+            legacyCustomFlag?: unknown;
+            recapMasterData?: { notes?: unknown[] };
+            exportOptions?: { legacyEncoderPreset?: unknown };
+            segments?: Array<{ legacySceneScore?: unknown }>;
+            overlayClips?: Array<{ nestedPluginMeta?: { plugin?: unknown } }>;
+          };
+          return (
+            saved.legacyCustomFlag === true &&
+            Array.isArray(saved.recapMasterData?.notes) &&
+            saved.recapMasterData.notes.includes("preserve-me") &&
+            saved.exportOptions?.legacyEncoderPreset === "medium" &&
+            saved.segments?.[0]?.legacySceneScore === 0.91 &&
+            saved.overlayClips?.[0]?.nestedPluginMeta?.plugin === "recap-v0" &&
+            (saved.overlayClips?.length ?? 0) >= 2
+          );
+        },
+        { timeout: 15_000, intervals: [250] },
+      )
+      .toBe(true);
+
+    const legacyExportsDir = path.join(legacyProjectDir, "exports");
+    mkdirSync(legacyExportsDir, { recursive: true });
+    await mainWindow.getByTestId("player-capture-still-btn").click();
+    await expect(mainWindow.getByTestId("still-name-input")).toBeVisible();
+    await mainWindow.getByTestId("still-folder-input").fill(legacyExportsDir);
+    await mainWindow.getByTestId("still-name-input").fill("pkg_legacy_still");
+    await mainWindow.getByTestId("still-export-btn").click();
+    await expect(mainWindow.getByTestId("still-success")).toBeVisible({ timeout: 20_000 });
+    const stillOut = path.join(legacyExportsDir, "pkg_legacy_still.png");
+    expect(existsSync(stillOut)).toBe(true);
+    expect(statSync(stillOut).size).toBeGreaterThan(0);
 
     const closeStart = Date.now();
     closed = true;

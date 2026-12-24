@@ -305,7 +305,13 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
 
   const app = express();
 
-  // 1. Auth strictly before any body parser so unextracted routes receive intact raw streams.
+  // 1. Defensive security headers + auth strictly before body parsers.
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Frame-Options", "DENY");
+    next();
+  });
   app.use(createHttpAuthMiddleware(sessionToken));
 
   // 2. Block sensitive bundle/source-map/env files (including percent-encoded & NTFS variants) before legacy or static serving.
@@ -574,23 +580,24 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
       return;
     }
 
+    const serveUiNextHtml = (uiNextDir: string): boolean => {
+      const uiNextIndexPath = path.join(uiNextDir, "index.html");
+      const v2Html = uiNextHtmlCache.read(uiNextIndexPath);
+      if (v2Html === null) return false;
+      const nonce = createCspNonce();
+      const prefs = settings.readBootPrefs();
+      res.setHeader("Content-Security-Policy", buildStrictCspHeader(nonce));
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache");
+      res.send(injectBootPrefsScript(v2Html, prefs, nonce));
+      return true;
+    };
+
+    const uiNextDir = resolveUiNextDir(activeDistDir);
     const serveV2Dashboard = env.CATCUT_UI_DASHBOARD_V2 !== "0" && isDashboardV2Request(req);
     const serveV2Editor = env.CATCUT_UI_EDITOR_V2 !== "0" && isEditorV2Request(req);
-    if (serveV2Dashboard || serveV2Editor) {
-      const uiNextDir = resolveUiNextDir(activeDistDir);
-      if (uiNextDir) {
-        const uiNextIndexPath = path.join(uiNextDir, "index.html");
-        const v2Html = uiNextHtmlCache.read(uiNextIndexPath);
-        if (v2Html !== null) {
-          const nonce = createCspNonce();
-          const prefs = settings.readBootPrefs();
-          res.setHeader("Content-Security-Policy", buildStrictCspHeader(nonce));
-          res.setHeader("Content-Type", "text/html; charset=utf-8");
-          res.setHeader("Cache-Control", "no-cache");
-          res.send(injectBootPrefsScript(v2Html, prefs, nonce));
-          return;
-        }
-      }
+    if ((serveV2Dashboard || serveV2Editor) && uiNextDir && serveUiNextHtml(uiNextDir)) {
+      return;
     }
 
     const indexHtmlPath = path.join(activeDistDir, "index.html");
@@ -604,6 +611,9 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
     }
     if (fs.existsSync(indexHtmlPath)) {
       res.sendFile(indexHtmlPath);
+      return;
+    }
+    if (uiNextDir && serveUiNextHtml(uiNextDir)) {
       return;
     }
     next();

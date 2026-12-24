@@ -108,6 +108,22 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               {t("common.close")}
             </button>
           ) : null}
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            style={{
+              padding: "8px 16px",
+              borderRadius: "6px",
+              border: "var(--hairline, 1px) solid var(--glass-border, rgba(255, 255, 255, 0.16))",
+              background: "transparent",
+              color: "var(--text-primary, #e2e8f0)",
+              fontSize: "14px",
+              fontWeight: 500,
+              cursor: "pointer",
+            }}
+          >
+            {t("errors.reload")}
+          </button>
           <a
             href={buildLegacyEscapeUrl()}
             style={{

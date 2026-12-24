@@ -13,12 +13,11 @@ Electron main process  (src/main/** → out/main/index.js)
 │       ├─ IPC invoke/send ───────────────→ main process (Zod + origin guard)
 │       └─ fetch("/api/...") ── same-origin ─→ backend
 │
-├─ utilityProcess ──→ Hybrid Express backend (out/backend/server.cjs, esbuild + Express 4.22.3)
-│  ├─ HTTP 127.0.0.1:<cổng 6500..6599>
-│  ├─ TypeScript routers: core, projects, media, catalog, export helpers, system, debug-log, broll, update, auth, dashboard-reads, feedback, telemetry
+├─ utilityProcess ──→ Backend Express TypeScript (out/backend/server.cjs, 2.89 MiB, 177 routes)
+│  ├─ HTTP 127.0.0.1:<cổng 6500..6599> + HTTP security headers + strict nonce CSP
+│  ├─ 100% TypeScript routers: core, projects, media, catalog, export, system, debug-log, broll, update, auth, dashboard-reads, feedback, telemetry, voice, footage, captions, reverse, ai
 │  ├─ parentPort RPC: duyệt thư mục export & ủy quyền safeStorage từ main process
-│  ├─ Lazy fallback: nạp lười backend/legacy-server.cjs (src/backend/server.cjs) chỉ khi gọi route Phase 5 chưa tách
-│  └─ static UI + API + project files + FFmpeg / Python wrappers
+│  └─ static UI + API + project files + FFmpeg / Python wrappers (legacy-server.cjs chỉ có ở unpackaged opt-in)
 │
 └─ HotUpdater (src/main/updater/) ──→ state.json, Apps\<version>, manifest + gói cập nhật
 ```
@@ -31,10 +30,10 @@ Runtime đang dùng: Electron `45.5.0`, Chromium `156.0.8078.109`, Node `24.22.3
 | --- | --- | --- |
 | Main process | `src/main/index.ts`, `src/main/{bootstrap,backend,ipc,logging,paths,updater,window}/**` | Tạo cửa sổ, chọn cổng, sinh session token, chạy backend (`utilityProcess` mặc định), inject header xác thực, IPC có Zod + origin guard, cấp quyền thư mục export và `safeStorage` qua `parentPort`, hot-update và dọn tiến trình con. |
 | Preload | `src/preload/index.ts`, `src/preload/{api,bridge}/**` | `contextBridge` expose API an toàn cho renderer; không bật `nodeIntegration`, không giữ session token. |
-| Backend (TypeScript) | `src/backend/{app,auth,broll,catalog,core,dashboard-reads,debug-log,export,feedback,jobs,media,platform,projects,system,telemetry,update}/**` | Biên dịch thành một file `out/backend/server.cjs` (không kèm `node_modules` trong `app.asar`), phục vụ toàn bộ luồng khởi động, Dashboard, projects, media/proxy, catalog `.dat`/R2, export helpers, và các router vệ tinh. |
-| Backend fallback (Phase 5) | `src/backend/server.cjs` → `legacy-server.cjs` | Nạp lười trong cùng tiến trình chỉ khi nhận request thuộc các route chưa tách (render video đầy đủ, TTS/voice clone/voice studio native, AI clipping/recap, auto captions, footage finder, video reverse, gl-seam). |
+| Backend (TypeScript) | `src/backend/{app,auth,broll,catalog,core,dashboard-reads,debug-log,export,feedback,footage,jobs,media,platform,projects,reverse,system,telemetry,update,voice}/**` | Biên dịch thành một file `out/backend/server.cjs` (`2.89 MiB`, 177/177 routes, không kèm `node_modules` trong `app.asar`). |
+| Backend fallback (unpackaged only) | `src/backend/server.cjs` → `out/runtime/dist-server/legacy-server.cjs` | Nạp lười chỉ khi bật opt-in `CATCUT_ALLOW_LEGACY_FALLBACK=1` ở môi trường dev unpackaged; không đóng gói vào `app.asar`. |
 | UI (Dashboard v2 & Editor v2) | `src/renderer/` → `out/renderer/` | React 19 + TypeScript UI mặc định cho `/`, `/index.html` và `/project/:projectId`, chạy dưới strict per-response nonce CSP; đóng gói vào `out/runtime/ui-next` và `resources/app.asar/ui-next`. |
-| UI (legacy fallback) | `catcut-clone/dist/` | React SPA phục vụ `/?legacy=1`, `/project/:projectId?legacy=1`, `/trdemo`, `CATCUT_UI_DASHBOARD_V2=0`, `CATCUT_UI_EDITOR_V2=0` và tài sản font/logo dùng chung. |
+| UI (legacy fallback & shared assets) | `catcut-clone/dist/` | `out/runtime/dist` phục vụ `/?legacy=1`, `/project/:projectId?legacy=1`, `/trdemo`, `CATCUT_UI_*_V2=0` khi dev; `resources/app.asar/ui` chỉ giữ fonts, sfx, logos, icons và animation previews. |
 | Native resources | `native/bin/`, `catcut-clone/{server,scripts}/` | FFmpeg/ffprobe và DLL, wrapper `.py` gọi module `.pyd` CPython 3.12. |
 
 Chi tiết vị trí code UI: [docs/UI-MAP.md](UI-MAP.md). Hợp đồng dữ liệu dự án: [docs/contracts/project-format.md](contracts/project-format.md). Hợp đồng IPC: [docs/contracts/ipc.md](contracts/ipc.md).
@@ -59,8 +58,8 @@ Khi chạy dev, main bật `remote-debugging-port=9223`; khi chạy packaged th�
 | `app.isPackaged` | `false` | `true` |
 | Thư mục làm việc | Không phụ thuộc cwd (`scripts/dev-launch.mjs` cô lập data vào `.cache/dev-data`) | Không phụ thuộc cwd |
 | UI (Dashboard v2 mặc định) | `out/runtime/ui-next` | `resources/app.asar/ui-next` |
-| UI (legacy / shared assets) | `out/runtime/dist` | `resources/app.asar/ui` |
-| Backend entry | `out/runtime/dist-server/server.cjs` (companion `legacy-server.cjs`) | `resources/app.asar/backend/server.cjs` (companion `legacy-server.cjs`) |
+| UI (legacy / shared assets) | `out/runtime/dist` | `resources/app.asar/ui` (chỉ fonts/sfx/logos/icons/animation previews) |
+| Backend entry | `out/runtime/dist-server/server.cjs` (companion `legacy-server.cjs`) | `resources/app.asar/backend/server.cjs` (tinh gọn, không kèm `legacy-server.cjs`) |
 | Native resources | `out/runtime/` (`bin`, `scripts`, `server`) | `resources/` |
 | Electron binary | `node_modules/electron/dist/electron.exe` | `release/win-unpacked/CatCut.exe` (7 fuses + ASAR integrity) |
 | DevTools | Tự mở detached, có debug port 9223 | Tắt; chỉ mở khi truyền cờ debug thủ công |
@@ -116,7 +115,8 @@ Schema chi tiết của dự án nằm ở [docs/contracts/project-format.md](co
 
 Logic phân luồng UI nằm trong `src/backend/app/ui-serving.ts` và được mount tại `src/backend/app/createApp.ts`:
 
-- **Chế độ mặc định & bypass:** Khi `CATCUT_UI_DASHBOARD_V2 !== "0"`, các request `GET`/`HEAD` tới `/` và `/index.html` (sau khi chuẩn hoá qua `normalizeUiRequestPath`: decode percent-encoding, gộp `/` lặp, cắt dấu `.`/khoảng trắng cuối kiểu Windows) phục vụ `ui-next/index.html`; tương tự, khi `CATCUT_UI_EDITOR_V2 !== "0"`, các request tới `/project/:projectId` phục vụ `ui-next/index.html`. Đặt `CATCUT_UI_DASHBOARD_V2=0` / `CATCUT_UI_EDITOR_V2=0`, thêm `?legacy=1`, truy cập `/trdemo`, route khác, hoặc khi thiếu `ui-next/index.html` đều trả về legacy `index.html`.
+- **Bảo mật HTTP toàn cục (`createApp.ts`):** Mọi response từ backend đều gắn `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`.
+- **Chế độ mặc định & SPA fallback (`ui-serving.ts`):** Khi `CATCUT_UI_DASHBOARD_V2 !== "0"`, các request `GET`/`HEAD` tới `/` và `/index.html` (sau khi chuẩn hoá qua `normalizeUiRequestPath`) phục vụ `ui-next/index.html`; khi `CATCUT_UI_EDITOR_V2 !== "0"`, `/project/:projectId` phục vụ `ui-next/index.html`. Trong bản packaged `app.asar` tinh gọn (khi `activeDistDir/index.html` không tồn tại), SPA fallback phục vụ `ui-next/index.html` kèm strict nonce CSP thay vì lỗi 404. Ở dev unpackaged, `?legacy=1`, `/trdemo`, hoặc `CATCUT_UI_*_V2=0` trả về legacy `index.html`.
 - **Thứ tự ưu tiên OTA (`resolveUiNextDir`):** Ưu tiên `<activeDist>/ui-next` trước. Chỉ cho phép sibling `../ui-next` khi tên thư mục của `activeDist` là `ui` hoặc `dist` (tránh thoát ra khỏi bản OTA phẳng `Apps/<version>` hoặc thư mục temp anh em), đồng thời chặn symlink thoát vùng qua `resolveContainedPath`.
 - **Asset & cache:** `/v2-assets` được mount trước `activeDistDir` (`maxAge: "1y", immutable: true`; riêng `boot.js` không hash đặt `Cache-Control: no-cache`; asset thiếu dưới `/v2-assets/*` trả `404` thay vì rơi về HTML). Font `Inter` `.woff2`, logo và favicon tiếp tục rơi xuống `activeDistDir` để không nhân bản file trong ASAR. Hai HTML cache (`legacyHtmlCache`, `uiNextHtmlCache`) tách riêng theo `mtimeMs` và `size`.
 - **Strict per-response nonce CSP (chỉ `ui-next/index.html`):** Mỗi response sinh nonce ngẫu nhiên 16 byte base64 (`createCspNonce`), gắn header `default-src 'self'; script-src 'self' 'nonce-<nonce>'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'` và chèn `<script nonce="<nonce>">window.__CATCUT_BOOT_PREFS__=...</script>` trước `</head>` (escape `<`, `U+2028`, `U+2029`).
@@ -128,19 +128,22 @@ Logic phân luồng UI nằm trong `src/backend/app/ui-serving.ts` và được 
 ## Quy trình build
 
 1. `pnpm build` chạy `verify:electron`, biên dịch main/preload/renderer (`out/renderer/` với `assetsDir: "v2-assets"`, `copyPublicDir: false`, `boot-<hash>.js`) qua `electron-vite`, chạy `scripts/build-backend.mjs` (`esbuild` → `out/backend/server.cjs`), rồi gọi `scripts/stage-runtime.mjs` để dựng `out/runtime/` gồm `dist`, `ui-next`, `server.cjs`, companion `legacy-server.cjs`, `.dat` catalogs, Python wrappers và `native/bin/` FFmpeg.
-2. `pnpm run package` (`scripts/package-win.mjs` + `electron-builder.yml`) đóng gói `release/win-unpacked/CatCut.exe` và archive `.zip` x64 với zero `node_modules` trong `resources/app.asar`, `app.asar/ui-next` (không nhân bản shared font/brand asset), đầy đủ `resources/{bin,server,scripts}`, ASAR integrity và cả 7 `electronFuses` (ADR 0004).
+2. `pnpm run package` (`scripts/package-win.mjs` + `electron-builder.yml` + `scripts/generate-release-manifest.mjs`) đóng gói `release/CatCut-Setup-1.0.3.exe` (`146.6 MiB` NSIS per-user), `release/CatCut-1.0.3-win.zip` (`185.3 MiB`), `release/win-unpacked/CatCut.exe`, `release/SHA256SUMS.txt` và `release/version.json` với `resources/app.asar` tinh gọn (`8.68 MiB`, zero `node_modules`, zero `legacy-server.cjs`, zero legacy JS/CSS/HTML/`.map`), đầy đủ `resources/{bin,server,scripts}`, ASAR integrity và cả 7 `electronFuses` (ADR 0004).
 3. Các tệp legacy (`src/main/main.cjs`, `src/preload/preload.cjs`, `src/backend/server.cjs`, `catcut-clone/`, `extracted/`, `tools/`) được giữ nguyên làm mốc đối chiếu và rollback.
 
 Chi tiết thao tác và checklist: [docs/DEVELOPMENT.md](DEVELOPMENT.md). Lý do dùng Electron chung thay vì executable gốc: [docs/adr/0002-electron-runtime-and-asar.md](adr/0002-electron-runtime-and-asar.md).
 
 ## Cập nhật phần mềm (hot update)
 
-Main có lớp updater riêng: đọc `state.json`, gọi manifest từ R2 (`version.json` hoặc `version-beta.json`), tải installer/OTA zip, kiểm tra kích thước và hash SHA-256, giải nén bằng `tar.exe`, hardlink runtime cũ khi cần rồi ghi trạng thái `activeVersion`/`verified`. Nếu bản mới không xác nhận boot sau 2 lần, updater rollback về bản trước. Dev không dùng luồng cập nhật thật trừ khi bật biến test qua `CATCUT_LOCAL_TEST_UPDATE`.
+`src/main/updater/` (`hot-updater.ts`, `network.ts`) quản lý cập nhật an toàn:
 
-Đây là code kế thừa nguyên trạng từ bản gốc; các luồng cập nhật thật chưa được kiểm thử trong quá trình dựng clone.
+- `resolveUpdateUrl` kiểm tra `CATCUT_UPDATE_URL`, fallback sang `updateUrl` trong `<User Data>/server_config.json`, giữ mặc định offline `null` khi bỏ trống (ADR 0009), từ chối URL chứa credentials và bắt buộc `https:` khi packaged.
+- Kiểm tra manifest `version.json` / `version-beta.json` (`UpdateManifestSchema`), tách biệt nghiêm ngặt metadata `.exe` (`installerSize` / `installerSha256`) và `.zip` (`bundleSize` / `sha256`).
+- Giải nén `tar.exe -xf` vào `stagingDir` sạch và chạy `assertNoSymlinks` trước khi `cloneWithHardlinks` (bỏ qua file đích đã tồn tại để không ghi đè ngược vào `execDir` qua hardlink), chạy probe `--catcut-verify-ota`, và rollback sau 2 lần boot lỗi.
+- Theo dõi `baseFactoryVersion` trong `state.json` để tự động reset trạng thái OTA cũ khi cài bản NSIS mới hoặc cùng phiên bản ngoài `Apps/`.
 
 ## Giới hạn đã biết
 
-- Không có type gốc, comment gốc hay cấu trúc module TS ban đầu; tên biến/hàm đã bị minify.
 - Native `.pyd` là hộp đen, chỉ tái sử dụng qua wrapper; xem [docs/NATIVE-RUNTIME.md](NATIVE-RUNTIME.md).
-- Các tính năng tải model AI, OAuth, dịch/recap trực tuyến và render video end-to-end chưa được xác minh trong đợt dựng clone; xem [docs/TESTING.md](TESTING.md).
+- ADR 0008 giữ cơ chế warning `MASK_MATTE_UNAVAILABLE` khi thiếu `scripts/render_mask_matte.py`.
+- Các luồng phụ thuộc mạng ngoài/tài khoản thật/phần cứng GPU nằm trong checklist QA thủ công tại [docs/RELEASE.md](RELEASE.md) (§7) và [docs/TESTING.md](TESTING.md).

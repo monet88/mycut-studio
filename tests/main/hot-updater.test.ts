@@ -1096,4 +1096,144 @@ describe("HotUpdater", () => {
     expect(symlinkResult.error).toMatch(/Unsafe symlink entry/);
     expect(existsSync(path.join(symlinkFixture.updater.getAppsDir(), "1.6.0"))).toBe(false);
   });
+
+  it("hardens server_config.json updateUrl, blocks URL credentials, prevents cross-artifact hash fallback, preserves execDir on OTA extract, and clears stale state after NSIS upgrade", async () => {
+    const workDir = createTempDir("catcut-updater-p6-");
+    const userDataDir = path.join(workDir, "UserData");
+    mkdirSync(userDataDir, { recursive: true });
+
+    // Offline default when neither env nor server_config.json is set.
+    expect(resolveUpdateUrl({ userDataDir, isPackaged: true, env: {} })).toBeNull();
+
+    // Reads updateUrl from server_config.json, enforces HTTPS in packaged mode, and rejects URL credentials.
+    writeFileSync(
+      path.join(userDataDir, "server_config.json"),
+      JSON.stringify({ updateUrl: "https://user:pass@updates.example.com/catcut" }),
+      "utf-8",
+    );
+    expect(resolveUpdateUrl({ userDataDir, isPackaged: true, env: {} })).toBeNull();
+
+    writeFileSync(
+      path.join(userDataDir, "server_config.json"),
+      JSON.stringify({ updateUrl: "http://127.0.0.1:6500/version.json" }),
+      "utf-8",
+    );
+    expect(resolveUpdateUrl({ userDataDir, isPackaged: true, env: {} })).toBeNull();
+    expect(resolveUpdateUrl({ userDataDir, isPackaged: false, env: {} })).toBe("http://127.0.0.1:6500/version.json");
+
+    writeFileSync(
+      path.join(userDataDir, "server_config.json"),
+      JSON.stringify({ updateUrl: "https://updates.example.com/catcut" }),
+      "utf-8",
+    );
+    expect(resolveUpdateUrl({ userDataDir, isPackaged: true, env: {} })).toBe(
+      "https://updates.example.com/catcut/version.json",
+    );
+
+    // Dual manifest full installer rejects .zip sha256 fallback even when bundleUrl+sha256 exist.
+    const exePayload = Buffer.from("setup-binary-payload-data");
+    const zipPayload = Buffer.from("ota-zip-payload-data");
+    const dualManifest = {
+      version: "1.1.0",
+      type: "full",
+      bundleUrl: "https://updates.example.com/ota.zip",
+      bundleSize: zipPayload.length,
+      sha256: sha256Hex(zipPayload),
+      fullInstallerUrl: "https://updates.example.com/setup.exe",
+      installerSize: exePayload.length,
+      installerSha256: "",
+    };
+    const dualFixture = createUpdaterFixture({
+      isPackaged: true,
+      factoryVersion: "1.0.3",
+      env: { CATCUT_UPDATE_URL: "https://updates.example.com/version.json" },
+      fetchManifest: async () => dualManifest,
+      downloadFile: async (_u, destPath) => {
+        writeFileSync(destPath, exePayload);
+        return sha256Hex(exePayload);
+      },
+    });
+    await dualFixture.updater.checkForUpdates("1.0.3");
+    const dualMismatch = await dualFixture.updater.performHotUpdate(null, "1.0.3");
+    expect(dualMismatch.success).toBe(false);
+    expect(dualMismatch.error).toMatch(/SHA256 integrity mismatch/);
+
+    // Packaged OTA ZIP extraction never overwrites existing sibling files in execDir via NTFS hardlink.
+    const execDir = path.join(workDir, "exec-dir");
+    mkdirSync(path.join(execDir, "resources"), { recursive: true });
+    writeFileSync(path.join(execDir, "CatCut.exe"), Buffer.alloc(1024 * 1024 + 8, 0x11));
+    writeFileSync(path.join(execDir, "shared.dll"), "ORIGINAL_EXEC_DLL");
+
+    const zipSrc = path.join(workDir, "zip-src");
+    mkdirSync(path.join(zipSrc, "resources"), { recursive: true });
+    writeFileSync(path.join(zipSrc, "CatCut.exe"), Buffer.alloc(1024 * 1024 + 8, 0x22));
+    writeFileSync(path.join(zipSrc, "resources", "app.asar"), Buffer.alloc(100 * 1024 + 8, 0x33));
+    writeFileSync(path.join(zipSrc, "shared.dll"), "UPDATED_OTA_DLL");
+    const otaZipBuf = createZipArchive(zipSrc, path.join(workDir, "ota-safe.zip"));
+
+    const otaFixture = createUpdaterFixture({
+      isPackaged: true,
+      factoryVersion: "1.0.3",
+      execPath: path.join(execDir, "CatCut.exe"),
+      env: { CATCUT_UPDATE_URL: "https://updates.example.com/version.json" },
+      spawn: (() => createFakeChild()) as unknown as HotUpdaterOptions["spawn"],
+      electronApp: createMockApp(true),
+      getAllWindows: () => [],
+      fetchManifest: async () => ({
+        version: "1.2.2",
+        bundleUrl: "https://updates.example.com/ota-safe.zip",
+        bundleSize: otaZipBuf.length,
+        sha256: sha256Hex(otaZipBuf),
+      }),
+      downloadFile: async (_u, destPath) => {
+        writeFileSync(destPath, otaZipBuf);
+        return sha256Hex(otaZipBuf);
+      },
+    });
+    await otaFixture.updater.checkForUpdates("1.0.3");
+    const otaRes = await otaFixture.updater.performHotUpdate(null, "1.0.3");
+    expect(otaRes).toEqual({ success: true });
+    expect(readFileSync(path.join(execDir, "shared.dll"), "utf-8")).toBe("ORIGINAL_EXEC_DLL");
+    expect(readFileSync(path.join(otaFixture.updater.getAppsDir(), "1.2.2", "shared.dll"), "utf-8")).toBe(
+      "UPDATED_OTA_DLL",
+    );
+
+    // Stale state.json from an older baseFactoryVersion clears cleanly on NSIS upgrade without rollback.
+    const upgradedFixture = createUpdaterFixture({
+      isPackaged: true,
+      factoryVersion: "1.0.4",
+    });
+    upgradedFixture.updater.writeState({
+      activeVersion: "1.0.3-hotfix1",
+      previousStableVersion: "1.0.3",
+      baseFactoryVersion: "1.0.3",
+      verified: false,
+      bootAttempts: 5,
+    });
+    expect(upgradedFixture.updater.verifyPackagedBootState()).toBe(true);
+    expect(upgradedFixture.updater.readState()).toMatchObject({
+      activeVersion: "1.0.4",
+      previousStableVersion: null,
+      baseFactoryVersion: "1.0.4",
+      verified: true,
+      bootAttempts: 0,
+    });
+
+    // Same-version NSIS install (1.0.4) over an existing 1.0.4 OTA (baseFactoryVersion 1.0.3) also resets stale state.
+    upgradedFixture.updater.writeState({
+      activeVersion: "1.0.4",
+      previousStableVersion: "1.0.3",
+      baseFactoryVersion: "1.0.3",
+      verified: false,
+      bootAttempts: 2,
+    });
+    expect(upgradedFixture.updater.verifyPackagedBootState()).toBe(true);
+    expect(upgradedFixture.updater.readState()).toMatchObject({
+      activeVersion: "1.0.4",
+      previousStableVersion: null,
+      baseFactoryVersion: "1.0.4",
+      verified: true,
+      bootAttempts: 0,
+    });
+  });
 });

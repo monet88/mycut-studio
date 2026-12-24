@@ -29,16 +29,36 @@ export const AppVersionSchema = z.looseObject({
 });
 export type AppVersion = z.infer<typeof AppVersionSchema>;
 
-export const UpdateManifestSchema = z.looseObject({
-  version: z.string(),
-  minAppVersion: z.string().optional(),
-  type: z.string().optional(),
-  bundleUrl: z.string().optional(),
-  fullInstallerUrl: z.string().optional(),
-  bundleSize: z.number().optional(),
-  sha256: z.string().optional(),
-  installerSha256: z.string().optional(),
-});
+export const UpdateManifestSchema = z
+  .looseObject({
+    version: z.string(),
+    minAppVersion: z.string().optional(),
+    type: z.string().optional(),
+    bundleUrl: z.string().optional(),
+    fullInstallerUrl: z.string().optional(),
+    bundleSize: z.number().finite().nonnegative().optional(),
+    installerSize: z.number().finite().nonnegative().optional(),
+    sha256: z.string().optional(),
+    installerSha256: z.string().optional(),
+  })
+  .superRefine((val, ctx) => {
+    const hasBundleUrl = Boolean(val.bundleUrl?.trim());
+    const hasInstallerUrl = Boolean(val.fullInstallerUrl?.trim());
+    if (hasBundleUrl && hasInstallerUrl && !val.installerSha256?.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["installerSha256"],
+        message: "installerSha256 is required when fullInstallerUrl is paired with bundleUrl.",
+      });
+    }
+    if (hasBundleUrl && hasInstallerUrl && !val.sha256?.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["sha256"],
+        message: "sha256 is required when bundleUrl is paired with fullInstallerUrl.",
+      });
+    }
+  });
 export type UpdateManifest = z.infer<typeof UpdateManifestSchema>;
 
 export const UpdateCheckResultSchema = z.looseObject({
@@ -86,6 +106,7 @@ export type OpenFolderOptions = z.infer<typeof OpenFolderOptionsSchema>;
 export const HotUpdaterStateSchema = z.looseObject({
   activeVersion: z.string().nullable().default(null),
   previousStableVersion: z.string().nullable().default(null),
+  baseFactoryVersion: z.string().nullable().optional(),
   verified: z.boolean().default(true),
   bootAttempts: z.number().int().min(0).default(0),
   lastCheckedAt: z.string().optional(),

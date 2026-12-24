@@ -9,6 +9,12 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      run_heavy_tests:
+        description: "Run optional heavy integration checks"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,6 +29,7 @@ jobs:
     runs-on: windows-2025
     env:
       electron_config_cache: ${{ github.workspace }}\.cache\electron
+      ELECTRON_BUILDER_CACHE: ${{ github.workspace }}\.cache\electron-builder
       CATCUT_NATIVE_CACHE: ${{ github.workspace }}\.cache\native-assets
       CI: true
 
@@ -53,6 +60,12 @@ jobs:
           path: ${{ env.CATCUT_NATIVE_CACHE }}
           key: ${{ runner.os }}-native-${{ hashFiles('native-assets.manifest.json') }}
 
+      - name: Cache electron-builder tools
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ env.ELECTRON_BUILDER_CACHE }}
+          key: ${{ runner.os }}-eb-${{ hashFiles('pnpm-lock.yaml', 'electron-builder.yml') }}
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -74,6 +87,8 @@ jobs:
         run: pnpm build
 
       - name: Run unit & integration tests
+        env:
+          CATCUT_RUN_HEAVY_TESTS: ${{ inputs.run_heavy_tests || false }}
         run: pnpm test
 
       - name: Run Playwright Electron smoke
@@ -97,3 +112,16 @@ jobs:
             playwright-report
             test-results
           if-no-files-found: ignore
+
+      - name: Upload Windows release artifacts
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: catcut-windows-x64-release
+          path: |
+            release/CatCut-Setup-*.exe
+            release/CatCut-*-win.zip
+            release/SHA256SUMS.txt
+            release/version.json
+          retention-days: 14
+          if-no-files-found: error

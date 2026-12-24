@@ -273,6 +273,30 @@ export class HotUpdater {
   verifyPackagedBootState(): boolean {
     if (!this.isPackaged) return true;
     const state = this.readState();
+    const isRunningInsideAppsOta =
+      this.execPath.toLowerCase().startsWith(`${this.appsDir.toLowerCase()}${path.sep}`);
+    const hasStaleLowerActive =
+      Boolean(state.activeVersion) &&
+      isValidSemver(state.activeVersion!) &&
+      this.compareSemver(state.activeVersion!, this.factoryVersion) < 0;
+    const hasUpgradedFactory =
+      !isRunningInsideAppsOta &&
+      Boolean(state.baseFactoryVersion) &&
+      isValidSemver(state.baseFactoryVersion!) &&
+      this.compareSemver(this.factoryVersion, state.baseFactoryVersion!) > 0;
+
+    if (hasStaleLowerActive || hasUpgradedFactory) {
+      this.writeState({
+        ...state,
+        activeVersion: this.factoryVersion,
+        previousStableVersion: null,
+        baseFactoryVersion: this.factoryVersion,
+        verified: true,
+        bootAttempts: 0,
+      });
+      return true;
+    }
+
     if (state.activeVersion === this.factoryVersion && !state.verified) {
       if (state.bootAttempts >= 2) {
         const previousVersion = state.previousStableVersion;
@@ -319,11 +343,18 @@ export class HotUpdater {
       : state.activeVersion || this.factoryVersion;
 
     if (this.isPackaged) {
-      if (state.activeVersion !== this.factoryVersion || !state.verified || state.bootAttempts !== 0) {
+      const preservedBaseFactory = state.baseFactoryVersion ?? this.factoryVersion;
+      if (
+        state.activeVersion !== this.factoryVersion ||
+        state.baseFactoryVersion !== preservedBaseFactory ||
+        !state.verified ||
+        state.bootAttempts !== 0
+      ) {
         this.writeState({
           ...state,
           activeVersion: this.factoryVersion,
           previousStableVersion: state.previousStableVersion ?? null,
+          baseFactoryVersion: preservedBaseFactory,
           verified: true,
           bootAttempts: 0,
           lastCheckedAt: state.lastCheckedAt,
@@ -395,6 +426,7 @@ export class HotUpdater {
       if (entry.isDirectory()) {
         this.cloneWithHardlinks(srcPath, destPath, excludeNames);
       } else if (entry.isFile()) {
+        if (this.originalFs.existsSync(destPath)) continue;
         try {
           this.originalFs.linkSync(srcPath, destPath);
         } catch {
@@ -617,6 +649,18 @@ export class HotUpdater {
         return { success: false, error: "Blocked untrusted update installer URL." };
       }
 
+      const isDualManifest = Boolean(manifest.fullInstallerUrl && manifest.bundleUrl);
+      const expectedSize = manifest.fullInstallerUrl
+        ? isDualManifest
+          ? manifest.installerSize
+          : (manifest.installerSize ?? manifest.bundleSize)
+        : manifest.bundleSize;
+      const expectedSha256 = manifest.fullInstallerUrl
+        ? isDualManifest
+          ? String(manifest.installerSha256 || "")
+          : String(manifest.installerSha256 || manifest.sha256 || "")
+        : String(manifest.sha256 || "");
+
       this.isUpdating = true;
       const updatesDir = path.join(this.userDataDir, "updates");
       this.fs.mkdirSync(updatesDir, { recursive: true });
@@ -628,7 +672,7 @@ export class HotUpdater {
         const actualHash = await this.downloadFileImpl(
           installerUrl,
           tmpPath,
-          manifest.bundleSize,
+          expectedSize,
           (percent, downloadedBytes, totalBytes) => {
             emit({ status: "downloading", percent, downloadedBytes, totalBytes });
           },
@@ -641,7 +685,7 @@ export class HotUpdater {
           },
         );
         emit({ status: "verifying", percent: 96 });
-        this.verifySha256(actualHash, String(manifest.installerSha256 || manifest.sha256 || ""));
+        this.verifySha256(actualHash, expectedSha256);
         try {
           if (this.fs.existsSync(finalPath)) this.fs.unlinkSync(finalPath);
         } catch {
@@ -712,6 +756,17 @@ export class HotUpdater {
       this.originalFs.rmSync(stagingDir, { recursive: true, force: true });
       this.originalFs.mkdirSync(stagingDir, { recursive: true });
 
+      const listResult = (await this.execFileImpl("tar.exe", ["-tf", zipTmpPath])) as
+        | string
+        | { stdout?: string }
+        | undefined;
+      const listing = typeof listResult === "string" ? listResult : listResult?.stdout ?? "";
+      validateArchiveEntries(listing);
+
+      await this.execFileImpl("tar.exe", ["-xf", zipTmpPath, "-C", stagingDir]);
+      this.assertNoSymlinks(stagingDir);
+
+      // Clone only missing sibling runtime files AFTER extracting so tar.exe never writes through an NTFS hardlink into execDir.
       const execDir = path.dirname(this.execPath);
       if (this.isPackaged && this.originalFs.existsSync(execDir)) {
         try {
@@ -730,16 +785,6 @@ export class HotUpdater {
           this.logger.warn("[HotUpdater] Hardlink cloning notice:", err);
         }
       }
-
-      const listResult = (await this.execFileImpl("tar.exe", ["-tf", zipTmpPath])) as
-        | string
-        | { stdout?: string }
-        | undefined;
-      const listing = typeof listResult === "string" ? listResult : listResult?.stdout ?? "";
-      validateArchiveEntries(listing);
-
-      await this.execFileImpl("tar.exe", ["-xf", zipTmpPath, "-C", stagingDir]);
-      this.assertNoSymlinks(stagingDir);
 
       if (this.isPackaged) {
         const exePath = path.join(stagingDir, "CatCut.exe");
@@ -793,6 +838,7 @@ export class HotUpdater {
         ...state,
         activeVersion: version,
         previousStableVersion,
+        baseFactoryVersion: state.baseFactoryVersion ?? this.factoryVersion,
         verified: false,
         bootAttempts: 0,
         lastCheckedAt: new Date().toISOString(),

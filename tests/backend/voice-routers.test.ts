@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -559,12 +560,14 @@ describe("Voice Studio & Voice Clone TS routers (Phase 5.1)", () => {
     mgr.dispose();
     expect(mgr.getStatus().models.vieneu?.state).toBe("idle");
 
+    const zipBytesHash = createHash("sha256").update("zip-bytes").digest("hex");
     // Pre-extract zip-slip & win32 PowerShell env fallback
     const mgrZip = createModelDownloadManager({
       paths,
       platform: "win32",
       sealedCatalog: { getVoices: () => [] },
       r2Catalog: { isConfigured: () => false, loadCatalog: vi.fn() as never },
+      pinnedAssets: { vieneu: { size: 9, sha256: zipBytesHash } },
       fetch: vi.fn(async () => new Response(Buffer.from("zip-bytes"), { status: 200 })) as unknown as typeof globalThis.fetch,
       spawnFn: vi.fn((bin: string, args: string[], opts?: { env?: NodeJS.ProcessEnv }) => {
         const emitter = new EventEmitter() as EventEmitter & {
@@ -602,6 +605,50 @@ describe("Voice Studio & Voice Clone TS routers (Phase 5.1)", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(String(mgrZip.getStatus().models.vieneu?.error ?? "")).toContain("Unsafe archive entry");
     mgrZip.dispose();
+
+    // Pinned SHA-256 & size enforcement: mismatch, oversized mid-stream abort, truncated EOF, and R2 URL override
+    const badHashMgr = createModelDownloadManager({
+      paths,
+      sealedCatalog: { getVoices: () => [] },
+      r2Catalog: {
+        isConfigured: () => true,
+        loadCatalog: (async () => ({
+          source: "r2" as const,
+          data: { models: { vieneu: { downloadUrl: "https://cdn.example.invalid/vieneu.zip" } } },
+        })) as never,
+      },
+      pinnedAssets: { vieneu: { size: 9, sha256: "a".repeat(64) } },
+      fetch: vi.fn(async () => new Response(Buffer.from("zip-bytes"), { status: 200 })) as unknown as typeof globalThis.fetch,
+    });
+    await badHashMgr.startDownload("vieneu");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(badHashMgr.getStatus().models.vieneu?.state).toBe("error");
+    expect(String(badHashMgr.getStatus().models.vieneu?.error ?? "")).toContain("SHA-256 mismatch");
+    badHashMgr.dispose();
+
+    const oversizedMgr = createModelDownloadManager({
+      paths,
+      sealedCatalog: { getVoices: () => [] },
+      r2Catalog: { isConfigured: () => false, loadCatalog: vi.fn() as never },
+      pinnedAssets: { vieneu: { size: 4, sha256: zipBytesHash } },
+      fetch: vi.fn(async () => new Response(Buffer.from("zip-bytes-too-long"), { status: 200 })) as unknown as typeof globalThis.fetch,
+    });
+    await oversizedMgr.startDownload("vieneu");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(String(oversizedMgr.getStatus().models.vieneu?.error ?? "")).toContain("exceeded expected limit");
+    oversizedMgr.dispose();
+
+    const truncatedMgr = createModelDownloadManager({
+      paths,
+      sealedCatalog: { getVoices: () => [] },
+      r2Catalog: { isConfigured: () => false, loadCatalog: vi.fn() as never },
+      pinnedAssets: { vieneu: { size: 100, sha256: zipBytesHash } },
+      fetch: vi.fn(async () => new Response(Buffer.from("short"), { status: 200 })) as unknown as typeof globalThis.fetch,
+    });
+    await truncatedMgr.startDownload("vieneu");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(String(truncatedMgr.getStatus().models.vieneu?.error ?? "")).toContain("size mismatch");
+    truncatedMgr.dispose();
   });
 
   it("returns immediately from killProcessTreeAndWait when proc.pid is missing (ENOENT)", async () => {

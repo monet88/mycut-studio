@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import type { ChildProcess, spawn as nodeSpawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -12,6 +12,7 @@ import { createPathResolver } from "../../src/backend/core/paths";
 import { createSettingsService } from "../../src/backend/core/settings";
 import { createReverseRouter } from "../../src/backend/reverse/router";
 import { CPU_FAST_ENCODER } from "../../src/backend/platform/runtime";
+import { createSttRunner } from "../../src/backend/platform/stt-runner";
 import { createProjectStore } from "../../src/backend/projects/store";
 import { createDirectLinkRegistry } from "../../src/backend/media/direct-links";
 
@@ -536,5 +537,36 @@ describe("Auto-Captions, Video Reverse & AI Studio 501 Stubs", () => {
       await capSrv.close();
       await revSrv.close();
     }
+  });
+
+  it("createSttRunner prioritizes ggml-small-q5_1.bin, rejects partial/0-byte models, and falls back to ggml-small.bin", () => {
+    const temp = makeTempDir("catcut-stt-models-");
+    const paths = createPathResolver({ appDataDir: temp, resourcesDir: temp, homedir: temp, cwd: temp });
+    const runtime = {
+      getSttBin: () => null,
+      getUserSttDir: () => path.join(temp, "bin", "stt"),
+      getFFmpegBin: () => "ffmpeg",
+      getSpawnEnv: () => ({}),
+    };
+    const runner = createSttRunner({ paths, runtime });
+
+    const modelDir = path.join(paths.modelsDir, "whisper-ggml");
+    mkdirSync(modelDir, { recursive: true });
+    const pinnedPath = path.join(modelDir, "ggml-small-q5_1.bin");
+    const legacyPath = path.join(modelDir, "ggml-small.bin");
+    const validLegacyBytes = 105 * 1024 * 1024;
+
+    // Reject 0-byte or partial pinned file and fall back to verified legacy model
+    writeFileSync(pinnedPath, "partial");
+    writeFileSync(legacyPath, "");
+    truncateSync(legacyPath, validLegacyBytes);
+    writeFileSync(`${legacyPath}.verified.json`, JSON.stringify({ size: validLegacyBytes }));
+    expect(runner.getModelPath()).toBe(legacyPath);
+    expect(runner.isModelCached()).toBe(true);
+
+    // Manifest-exact ggml-small-q5_1.bin takes precedence over ggml-small.bin even without .verified.json
+    truncateSync(pinnedPath, 190_085_487);
+    expect(runner.getModelPath()).toBe(pinnedPath);
+    expect(runner.isModelCached()).toBe(true);
   });
 });

@@ -6,7 +6,7 @@ Sổ tay thao tác hằng ngày cho workspace CatCut 1.0.3. Kiến trúc tổng 
 
 - **Hệ điều hành:** Windows 10/11 x64, PowerShell.
 - **Node.js & pnpm:** Node 24.x và pnpm `12.30.1` (dùng `corepack pnpm` nếu `pnpm` global khác phiên bản).
-- **Quyền tải artifact:** chạy `gh auth login` hoặc đặt `GH_TOKEN`/`GITHUB_TOKEN` (quyền `contents: read`) để `pnpm native:fetch` tải release `native-assets-v1` từ `monet88/mycut-studio`.
+- **Quyền tải artifact:** `pnpm native:fetch` tải trực tiếp từ public release `monet88/mycut-studio@native-assets-v1` không cần token; tuỳ chọn chạy `gh auth login` hoặc đặt `GH_TOKEN`/`GITHUB_TOKEN` (quyền `contents: read`) để tránh rate-limit API GitHub.
 - **Electron 45.5.0:** tự động tải qua `postinstall` (`install-electron` với `allowBuilds.electron: true` trong `pnpm-workspace.yaml`) và kiểm tra bằng `corepack pnpm run verify:electron`.
 - **Native assets:** FFmpeg/ffprobe bắt buộc được `corepack pnpm native:fetch` tải vào `native/bin/` và `stage-runtime.mjs` copy sang `out/runtime/bin/`. Python `.pyd` đã track trong `catcut-clone/server/` và `catcut-clone/scripts/`; model AI và Python 3.12 runtime tải theo nhu cầu (xem [NATIVE-RUNTIME.md](NATIVE-RUNTIME.md)).
 
@@ -16,18 +16,18 @@ Sổ tay thao tác hằng ngày cho workspace CatCut 1.0.3. Kiến trúc tổng 
 | --- | --- | --- |
 | Main process (TypeScript) | `src/main/index.ts`, `src/main/{bootstrap,backend,ipc,logging,paths,updater,window}/**` | `out/main/index.js` (build bởi `electron-vite`) |
 | Preload (TypeScript) | `src/preload/index.ts`, `src/preload/{api,bridge,index.d.ts}` | `out/preload/index.js` (build bởi `electron-vite`) |
-| Renderer / Shared contracts (TypeScript) | `src/renderer/**`, `src/shared/contracts/**` | `out/renderer/` (build bởi `electron-vite`) |
-| Backend (TypeScript, hybrid) | `src/backend/index.ts`, `src/backend/{app,auth,broll,catalog,core,dashboard-reads,debug-log,export,feedback,jobs,media,platform,projects,system,telemetry,update}/**`, `scripts/build-backend.mjs` | `out/backend/server.cjs`, `out/runtime/dist-server/server.cjs`, `app.asar/backend/server.cjs` |
-| Backend fallback (Phase 5 legacy) | `src/backend/server.cjs` | `out/runtime/dist-server/legacy-server.cjs`, `app.asar/backend/legacy-server.cjs` |
-| UI bundle (chuyển tiếp) | `catcut-clone/dist/**` | `out/runtime/dist/**`, `app.asar/ui/**` |
+| Renderer / Shared contracts (TypeScript) | `src/renderer/**`, `src/shared/contracts/**` | `out/renderer/`, `out/runtime/ui-next/`, `app.asar/ui-next/` |
+| Backend (TypeScript, 177 routes) | `src/backend/index.ts`, `src/backend/{app,auth,broll,catalog,core,dashboard-reads,debug-log,export,feedback,footage,jobs,media,platform,projects,reverse,system,telemetry,update,voice}/**`, `scripts/build-backend.mjs` | `out/backend/server.cjs` (`2.89 MiB`), `out/runtime/dist-server/server.cjs`, `app.asar/backend/server.cjs` |
+| Backend fallback (unpackaged only) | `src/backend/server.cjs` | `out/runtime/dist-server/legacy-server.cjs` (không đóng gói vào `app.asar`) |
+| Legacy UI / shared assets | `catcut-clone/dist/**` | `out/runtime/dist/**`; `app.asar/ui/**` chỉ giữ fonts, sfx, logos, icons, animation previews |
 | Legacy main/preload (đối chiếu & rollback) | `src/main/main.cjs`, `src/preload/preload.cjs` | Dùng bởi launcher rollback `catcut-clone\run.cmd` |
 | Native `.pyd` & `.dat` | `catcut-clone/{server,scripts}/**`, `extracted/backend/data/*.dat` | `out/runtime/{server,scripts}/`, `out/runtime/{dist-server,server}/data/*.dat`, `release/win-unpacked/resources/{server,scripts}/` |
 | Native manifest & notices | `native-assets.manifest.json`, `THIRD_PARTY_NOTICES.md` | `native/bin/` → `out/runtime/bin/`, `release/win-unpacked/resources/bin/` |
-| Đóng gói Windows | `electron-builder.yml`, `scripts/package-win.mjs` | `release/win-unpacked/CatCut.exe`, `release/*.zip` |
+| Đóng gói Windows | `electron-builder.yml`, `scripts/package-win.mjs`, `scripts/generate-release-manifest.mjs` | `release/CatCut-Setup-1.0.3.exe`, `release/CatCut-1.0.3-win.zip`, `release/win-unpacked/CatCut.exe`, `release/SHA256SUMS.txt`, `release/version.json` |
 
 Quy ước này tuân theo [ADR 0001](adr/0001-canonical-source-layout.md), [ADR 0004](adr/0004-build-toolchain-workspace-packaging.md) và [ADR 0005](adr/0005-module-architecture-main-preload-backend.md). Không sửa trực tiếp các file trong `out/`, `release/` hoặc `catcut-clone/dist-{electron,server}/`; giữ nguyên `catcut-clone/`, `extracted/` và các file legacy `.cjs` làm đối chiếu và đường rollback.
 
-## 3. Lệnh chuẩn Phase 2 và launcher rollback legacy
+## 3. Lệnh chuẩn và launcher rollback legacy
 
 ### Lệnh chuẩn (khuyên dùng)
 
@@ -51,14 +51,17 @@ pnpm run verify:packaged
 - `pnpm build` chạy `verify:electron`, biên dịch main/preload/renderer TypeScript qua `electron-vite` (`out/main/index.js`, `out/preload/index.js`, `out/renderer/`), đóng gói backend TypeScript qua `scripts/build-backend.mjs` (`out/backend/server.cjs`), và gọi `scripts/stage-runtime.mjs` để dựng `out/runtime/` gồm UI bundle, `server.cjs` + companion `legacy-server.cjs`, `.dat` catalogs (`dist-server/data/` và `server/data/`), Python wrappers và `native/bin/` FFmpeg.
 - `pnpm dev` (`scripts/dev-launch.mjs`) làm mới `out/`, xoá `ELECTRON_RUN_AS_NODE` và `TEST_RUNNER`, cô lập `LOCALAPPDATA`/`APPDATA` vào `.cache/dev-data` (hoặc `CATCUT_DATA_ROOT`) rồi khởi chạy Electron trực tiếp với entry `out/main/index.js` và `out/preload/index.js`.
 - `pnpm native:fetch` (`scripts/native-fetch.mjs`) tải và xác minh SHA-256 cho nhóm `ffmpeg` (bắt buộc) vào `native/bin/` với cache dùng chung `%LOCALAPPDATA%\catcut-native-cache` (hoặc `CATCUT_NATIVE_CACHE`).
-- `pnpm run package` chạy `pnpm build` rồi `scripts/package-win.mjs` (xoá `ELECTRON_RUN_AS_NODE`/`TEST_RUNNER`, gọi `electron-builder` theo `electron-builder.yml`) để đóng gói `release/win-unpacked/CatCut.exe` và file nén x64 `.zip` với native `electronFuses` và ASAR integrity (ADR 0004).
+- `pnpm run package` chạy `pnpm build` rồi `scripts/package-win.mjs` (xoá `ELECTRON_RUN_AS_NODE`/`TEST_RUNNER`, gọi `electron-builder` theo `electron-builder.yml` và `scripts/generate-release-manifest.mjs`) để đóng gói `release/CatCut-Setup-1.0.3.exe`, `release/CatCut-1.0.3-win.zip`, `release/win-unpacked/CatCut.exe`, `release/SHA256SUMS.txt` và `release/version.json` với native `electronFuses` và ASAR integrity (ADR 0004). Dùng `node scripts/package-win.mjs --dir-only` khi chỉ cần `win-unpacked`.
 - `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` chạy oxlint + kiểm tra invariant (`scripts/check-invariants.mjs`, gồm AST check cấm top-level `electron` trong `src/backend/**` và cấm rò `require()` npm ngoài trong `out/backend/server.cjs`), TypeScript check, Vitest (Node/jsdom, chạy cả `tests/backend/*.test.ts`) và Playwright `_electron` smoke test với `CATCUT_FORBID_LEGACY_LOAD=1` (`--project=unpackaged`); `pnpm verify` chạy nối tiếp toàn bộ cổng này.
 - `pnpm run test:packaged`, `pnpm run test:e2e:packaged` và `pnpm run verify:packaged` xác minh artifact đóng gói, 7 fuses, nội dung `app.asar`, chặn `ELECTRON_RUN_AS_NODE=1` và chạy Playwright smoke trên `release/win-unpacked/CatCut.exe` với `CATCUT_FORBID_LEGACY_LOAD=1` (`--project=packaged`). Pipeline CI đầy đủ nằm tại `.github/workflows/ci-windows.yml`.
 
 ### Biến môi trường an toàn khi chạy local/CI
 
-- `CATCUT_FORBID_LEGACY_LOAD=1`: chặn nạp lười `legacy-server.cjs` (trả `503` cho các route Phase 5 chưa tách); dùng mặc định trong E2E smoke và unit/integration test backend TS để xác nhận zero-legacy boot.
-- `CATCUT_UPDATE_URL`: mặc định bỏ trống để updater ở chế độ offline (ADR 0009), cả `HotUpdater` lẫn `/api/update/manifest` đều không phát request mạng ra ngoài. Chỉ khi đặt URL HTTPS hợp lệ (hoặc loopback `http://127.0.0.1` trong kiểm thử/unpackaged) updater mới gọi manifest.
+- `CATCUT_FORBID_LEGACY_LOAD=1`: chặn nạp lười `legacy-server.cjs` (trả `503`); dùng mặc định trong E2E smoke và các suite kiểm tra zero-legacy boot.
+- `CATCUT_ALLOW_LEGACY_FALLBACK=1`: opt-in cho phép `legacy-bridge.ts` nạp `legacy-server.cjs` ở môi trường unpackaged (mặc định tắt).
+- `CATCUT_UPDATE_URL`: mặc định bỏ trống để updater ở chế độ offline (ADR 0009); nếu bỏ trống biến này, updater fallback sang field `updateUrl` trong `<User Data>/server_config.json`. Chỉ chấp nhận URL HTTPS hợp lệ (hoặc loopback `http://127.0.0.1` trong kiểm thử/unpackaged), không chứa userinfo/credentials.
+- `CATCUT_RELEASE_BASE_URL`: URL gốc dùng khi `scripts/generate-release-manifest.mjs` sinh `bundleUrl` / `fullInstallerUrl` trong `release/version.json`.
+- `CATCUT_RUN_HEAVY_TESTS`: đặt `true` (qua `workflow_dispatch` trong CI hoặc env local) để bật các bài test tích hợp nặng tùy chọn.
 - `CATCUT_FEEDBACK_URL`: mặc định bỏ trống để `/api/feedback` chỉ lưu cục bộ trong `<User Data>/feedback/` (ADR 0009), không gửi dữ liệu ra worker upstream.
 - `CATCUT_TELEMETRY` / `CATCUT_TELEMETRY_URL`: mặc định tắt; chỉ hoạt động khi cả cờ lẫn URL được cấu hình rõ ràng.
 - `CATCUT_LEGACY_PURGE_SIBLINGS=1`: mặc định tắt; chỉ bật khi muốn dọn thư mục anh em lạ dưới `<LOCALAPPDATA>/CatCut/` sau 3,5 giây trong `src/main/bootstrap/cleanup.ts`.
@@ -81,10 +84,10 @@ Cổng backend là cổng trống đầu tiên trong dải `6500..6599` (bản g
 
 ### Sửa UI
 
-- Mở đúng file trong `catcut-clone/dist/assets/`. File chính là `index-JcJKhAqs.js` (đã format, khoảng 125.700 dòng); các màn hình/modal khác tách theo tên file có hậu tố hash.
-- Không có HMR/Vite dev server. Lưu file rồi reload cửa sổ (F5 hoặc Ctrl+Shift+R trong dev) để nạp bundle mới. Nếu sửa `index.html`, `run.cmd`/reload sẽ phục vụ bản mới từ đĩa.
-- Tên file hash trong `index.html` và `__vite__mapDeps` phải khớp; nếu thêm file mới hoàn toàn thì phải cập nhật tham chiếu tương ứng. Cách đơn giản nhất khi sửa tính năng hiện có là sửa trong chunk hiện tại.
-- Dùng DevTools/Console để bắt lỗi cú pháp runtime. Có thể kiểm tra nhanh cú pháp ESM của bundle chính bằng `node --check catcut-clone\dist\assets\index-JcJKhAqs.js` (package `type: module`).
+- Dashboard v2 và Editor v2 nằm hoàn toàn trong `src/renderer/src/` (React 19 + TypeScript + `i18n` 13 namespace `en`/`vi` + token CSS tại `src/renderer/src/styles/`).
+- Mọi chuỗi hiển thị trong `src/renderer/src/**/*.tsx` phải đi qua hàm dịch `t(...)`; `pnpm lint` kiểm tra tự động qua `findHardcodedUiStrings` trong `scripts/check-invariants.mjs`.
+- Chạy unit test UI nhanh bằng `pnpm exec vitest run tests/renderer/` và kiểm tra ngân sách bundle bằng `pnpm exec vitest run tests/scaffold/renderer-bundle-budget.test.ts`.
+- Khi cần đối chiếu hoặc chỉnh UI legacy fallback (chỉ dùng cho unpackaged `/?legacy=1` / `/trdemo`), mở `catcut-clone/dist/assets/index-JcJKhAqs.js` và kiểm tra cú pháp ESM bằng `node --check`.
 
 ### Sửa main, preload hoặc backend
 
@@ -153,21 +156,22 @@ Quy ước hiện có: JSON thành công trả object trực tiếp; lỗi trả
 
 ### 5.4 Thêm hoặc sửa UI
 
-- Xác định màn hình/chunk theo [UI-MAP.md](UI-MAP.md); tìm chuỗi API `/api/...` hoặc key dịch (`sidebar.*`, `projects.*`, `export.*`) để định vị code.
-- Gọi API bằng URL tương đối same-origin để main tự inject session token.
+- Xác định component/store theo [UI-MAP.md](UI-MAP.md) trong `src/renderer/src/`.
+- Gọi API bằng URL tương đối same-origin qua `src/renderer/src/api/client.ts` và validate bằng schema Zod v4 trong `src/shared/contracts/` (lưu ý giữ `src/renderer/src/csp-init.ts` là import đầu tiên để tương thích strict nonce CSP).
+- Thêm khóa dịch vào cả `en` và `vi` trong `src/renderer/src/i18n/namespaces/` để vượt qua AST hard-coded string guard trong `pnpm lint`.
 - Nếu cần hàm main mới, làm theo mục 5.2; không gọi Node API trực tiếp từ renderer vì `nodeIntegration` đang tắt và `contextIsolation` bật.
-- Giữ phong cách hiện có: React JSX đã compiled thành `jsx(...)`, Tailwind class inline, icon SVG inline, text qua hàm dịch. Có thể sửa trực tiếp bundle đã format; không có bước biên dịch lại từ JSX.
 
-## 6. Đóng gói Windows (electron-builder & rollback legacy)
+## 6. Đóng gói Windows (`electron-builder` & rollback legacy)
 
 ```powershell
 pnpm run package
 pnpm run verify:packaged
 ```
 
-- `pnpm run package` (`electron-builder.yml` + `scripts/package-win.mjs`) build `release/win-unpacked/CatCut.exe` và `release/CatCut-1.0.3-win.zip` với zero `node_modules` trong `resources/app.asar`, đầy đủ `resources/{bin,server,scripts}` (bỏ qua `__pycache__`/`.pyc`), ASAR integrity resource và 7 fuse theo [ADR 0004](adr/0004-build-toolchain-workspace-packaging.md). `release/` đã gitignore.
+- `pnpm run package` (`electron-builder.yml` + `scripts/package-win.mjs` + `scripts/generate-release-manifest.mjs`) build `release/CatCut-Setup-1.0.3.exe` (`146.6 MiB` NSIS per-user), `release/CatCut-1.0.3-win.zip` (`185.3 MiB`), `release/win-unpacked/CatCut.exe`, `release/SHA256SUMS.txt` và `release/version.json`. Gói `resources/app.asar` tinh gọn (`8.68 MiB`, `<= 10 MiB` budget) với zero `node_modules`, zero `legacy-server.cjs`, zero legacy JS/CSS/HTML/source map, đầy đủ `resources/{bin,server,scripts}`, ASAR integrity resource và 7 fuse theo [ADR 0004](adr/0004-build-toolchain-workspace-packaging.md).
 - `pnpm run verify:packaged` chạy nối tiếp `package`, `test:packaged` (kiểm tra fuse wire, ASAR, `extraResources`, chặn `ELECTRON_RUN_AS_NODE=1`) và `test:e2e:packaged` (Playwright smoke `CatCut.exe`).
-- Lưu ý cấu hình `electron-builder`: mục `files` dạng FileSet phải đặt `from` là thư mục kèm `filter` (ví dụ `from: src/backend`, `filter: ["server.cjs"]`); trỏ `from` thẳng vào một file đơn lẻ sẽ âm thầm làm thiếu file đó trong `app.asar`.
+- Chi tiết quy trình phát hành GitHub Release, R2 OTA, cơ chế rollback 2 lần boot và checklist QA thủ công xem tại [RELEASE.md](RELEASE.md).
+- Lưu ý cấu hình `electron-builder`: mục `files` dạng FileSet phải đặt `from` là thư mục kèm `filter` (ví dụ `from: out/backend`, `filter: ["server.cjs"]`); trỏ `from` thẳng vào một file đơn lẻ sẽ âm thầm làm thiếu file đó trong `app.asar`.
 
 **Rollback legacy (`catcut-portable/`):**
 
@@ -195,9 +199,9 @@ Script legacy dựng `build/app.asar` và ghi đè `catcut-portable/resources/ap
 | Cổng 6501 thay vì 6500 | Cổng 6500 đang bận | Đọc `Open UI: http://127.0.0.1:<port>` trong log; không hard-code cổng. |
 | Lỗi import `.pyd` hoặc engine TTS không chạy | Sai Python runtime/phiên bản hoặc model chưa tải | Xem [NATIVE-RUNTIME.md](NATIVE-RUNTIME.md); xoá `User Data/runtime/python` để app tải lại runtime CPython 3.12. |
 
-## 8. Trước khi commit & chuyển giao Phase 2+
+## 8. Trước khi commit
 
 - Chỉ commit source/docs/tests/tools; không commit `out/`, `release/`, `native/`, `.cache/`, `coverage/`, `test-results/`, `playwright-report/`, `catcut-portable/`, `build/`, `.data/`, `*.deob.cjs` hoặc log.
-- Chạy xác minh đầy đủ trước khi kết thúc thay đổi code: `pnpm verify` và (khi đổi đóng gói/main/preload/resources) `pnpm run verify:packaged`.
+- Chạy xác minh đầy đủ trước khi kết thúc thay đổi code: `Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue; pnpm verify` và (khi đổi đóng gói/main/preload/resources) `pnpm run verify:packaged`.
 - Giữ nguyên legacy files (`src/main/main.cjs`, `src/preload/preload.cjs`, `src/backend/server.cjs`, `catcut-clone/`, `extracted/`, `tools/`) làm mốc đối chiếu và rollback.
-- **Hạng mục chuyển giao Phase 3+:** tách các route nặng Phase 5 còn lại trong `legacy-server.cjs` (render export, native STT/TTS/voice clone/voice studio mutation, AI, footage, video reverse, gl-seam); port UI sang React TSX/Vite HMR/i18n ở Phase 3+ ([ADR 0011](adr/0011-ui-architecture-and-reconstruction-strategy.md)); phát hành NSIS per-user/chứng chỉ ký số/OTA live ở giai đoạn sau ([ADR 0004](adr/0004-build-toolchain-workspace-packaging.md), [ADR 0012](adr/0012-migration-sequence-and-phase-gates.md)). Checklist chi tiết: [TESTING.md](TESTING.md).
+- Quy trình đóng gói phát hành và checklist QA thủ công cho các luồng `A-U` nằm tại [RELEASE.md](RELEASE.md) và [TESTING.md](TESTING.md).

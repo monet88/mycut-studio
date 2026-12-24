@@ -46,7 +46,23 @@ export interface ResolveUpdateUrlOptions {
 
 export function resolveUpdateUrl(options: ResolveUpdateUrlOptions): string | null {
   const env = options.env ?? process.env;
-  const raw = env.CATCUT_UPDATE_URL?.trim();
+  const fsImpl = options.fs ?? nodeFs;
+  let raw = env.CATCUT_UPDATE_URL?.trim() || "";
+  if (!raw) {
+    try {
+      const cfgPath = path.join(options.userDataDir, "server_config.json");
+      if (fsImpl.existsSync(cfgPath)) {
+        const parsedCfg = JSON.parse(fsImpl.readFileSync(cfgPath, "utf-8").replace(/^\uFEFF/, "")) as {
+          updateUrl?: unknown;
+        };
+        if (typeof parsedCfg?.updateUrl === "string") {
+          raw = parsedCfg.updateUrl.trim();
+        }
+      }
+    } catch {
+      // Ignore missing or malformed server_config.json; default stays offline.
+    }
+  }
   if (!raw) return null;
 
   let parsed: URL;
@@ -55,13 +71,14 @@ export function resolveUpdateUrl(options: ResolveUpdateUrlOptions): string | nul
   } catch {
     return null;
   }
+  if (parsed.username || parsed.password) return null;
 
   const allowedProtocol =
     parsed.protocol === "https:" ||
     (!options.isPackaged && parsed.protocol === "http:" && isLoopbackHost(parsed.hostname));
   if (!allowedProtocol) return null;
 
-  const channel = readOtaChannel(options.userDataDir, options.fs ?? nodeFs);
+  const channel = readOtaChannel(options.userDataDir, fsImpl);
   const manifestFile = channel === "beta" ? "version-beta.json" : "version.json";
   if (/\/version\.json$/i.test(parsed.pathname)) {
     if (channel === "beta") {
@@ -122,6 +139,7 @@ export function createDownloadUrlValidator(
     } catch {
       return false;
     }
+    if (parsed.username || parsed.password) return false;
 
     const origin = parsed.origin.toLowerCase();
     const host = normalizeHostname(parsed.hostname);
