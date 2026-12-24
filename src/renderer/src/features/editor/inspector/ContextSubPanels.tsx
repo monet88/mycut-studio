@@ -6,7 +6,12 @@ import type {
 import type { OverlayClip } from "../../../../../shared/contracts/domain/project";
 import type { Locale } from "../../../i18n";
 import { tEditor } from "../../../i18n/namespaces/editor";
+import { BUILTIN_TRANSITIONS } from "../../catalogs/builtinTransitions";
 import { CURATED_TRANSITIONS } from "../player/transitions";
+
+const TRANSITION_OPTIONS: readonly string[] = Array.from(
+  new Set<string>([...CURATED_TRANSITIONS, ...BUILTIN_TRANSITIONS.map((item) => item.id)]),
+);
 import {
   AnimationControlsSection,
   AudioControlsSection,
@@ -323,7 +328,7 @@ export function TransitionInspectorPanel({ clip, locale, onUpdateClip }: Context
               }))
             }
           >
-            {CURATED_TRANSITIONS.map((t) => (
+            {TRANSITION_OPTIONS.map((t) => (
               <option key={t} value={t}>
                 {t}
               </option>

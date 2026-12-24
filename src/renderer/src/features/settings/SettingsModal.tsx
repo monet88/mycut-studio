@@ -6,6 +6,7 @@ import type {
 } from "../../../../shared/contracts/http/schemas";
 import type { AppCacheInfo } from "../../../../shared/contracts/ipc/schemas";
 import { apiClient, type ApiClient } from "../../api/client";
+import { clearWaveformCache } from "../editor/timeline/mediaCacheHooks";
 import {
   CpuIcon,
   FolderIcon,
@@ -432,6 +433,7 @@ export function SettingsModal({
     setFeedback(null);
     try {
       const res = await api.clearProjectCache(projectId);
+      clearWaveformCache(projectId);
       if (!mountedRef.current) return;
       onCacheCleared?.();
       setFeedback(t("settings.cacheCleared", { size: res.freedFormatted }, localeRef.current));

@@ -346,11 +346,12 @@ export function MediaBinPanel({
     try {
       const buffer = await file.arrayBuffer();
       const bytes = new Uint8Array(buffer);
-      let binary = "";
-      for (let i = 0; i < bytes.length; i += 1) {
-        binary += String.fromCharCode(bytes[i]!);
+      const CHUNK_SIZE = 0x8000;
+      const chunks: string[] = [];
+      for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+        chunks.push(String.fromCharCode(...bytes.subarray(i, i + CHUNK_SIZE)));
       }
-      const base64 = btoa(binary);
+      const base64 = btoa(chunks.join(""));
       const res = await api.uploadBroll({ name: file.name, base64 });
       setBrollFiles((prev) => [...prev, res.file]);
     } catch (err) {

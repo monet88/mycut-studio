@@ -51,6 +51,7 @@ import { editorStore } from "./editorStore";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { MediaBinPanel } from "./MediaBinPanel";
 import { TimelinePanel } from "./timeline/TimelinePanel";
+import { getClipTrackIndex } from "./timeline/timelineTypes";
 import "./editor.css";
 
 const LazySettingsModal = lazy(() => import("../settings/SettingsModal"));
@@ -586,6 +587,50 @@ export function EditorWorkspace({
         }
       }
 
+      let resolvedJobId = jobId;
+      let latestWarnings: ExportWarningItem[] = [];
+      let latestSavedPath: string | null = null;
+      const scheduleNextPoll = () => {
+        if (!mountedRef.current || exportGenerationRef.current !== gen) return;
+        exportPollTimerRef.current = window.setTimeout(() => {
+          void api
+            .getExportProgress(resolvedJobId)
+            .then((prog) => {
+              if (!mountedRef.current || exportGenerationRef.current !== gen) return;
+              const st = (prog.stage || "").trim().toLowerCase();
+              if (prog.progress >= 100 || st === "completed" || st === "done") {
+                stopExportPolling();
+                const progRecord = prog as Record<string, unknown>;
+                const outPath =
+                  typeof progRecord.savedPath === "string" ? progRecord.savedPath : latestSavedPath;
+                const progWarnings = Array.isArray(progRecord.warnings)
+                  ? (progRecord.warnings as ExportWarningItem[])
+                  : latestWarnings;
+                setExportJob({
+                  jobId: resolvedJobId,
+                  isExporting: false,
+                  progress: 100,
+                  stage: prog.stage || "completed",
+                  exportedFilePath: outPath,
+                  warnings: progWarnings,
+                });
+              } else if (st === "error" || st === "failed") {
+                stopExportPolling();
+                setExportJob((prev) => ({ ...prev, isExporting: false, stage: prog.stage || "error" }));
+              } else {
+                setExportJob((prev) => ({ ...prev, progress: prog.progress, stage: prog.stage || prev.stage }));
+                scheduleNextPoll();
+              }
+            })
+            .catch(() => {
+              if (!mountedRef.current || exportGenerationRef.current !== gen) return;
+              stopExportPolling();
+              setExportJob((prev) => ({ ...prev, isExporting: false }));
+            });
+        }, 250);
+      };
+      scheduleNextPoll();
+
       let res: Awaited<ReturnType<typeof api.startVideoExport>>;
       try {
         res = await api.startVideoExport({
@@ -598,8 +643,10 @@ export function EditorWorkspace({
           options: {
             ...curr.exportOptions,
             format: req.format,
+            exportVideo: req.tab === "video",
+            exportAudio: req.tab === "audio",
             ...(req.tab === "video"
-              ? { resolution: req.resolution, fps: req.fps, bitrateKbps: req.bitrateKbps }
+              ? { resolution: req.resolution, fps: req.fps, bitrate: "Custom", customBitrateKbps: req.bitrateKbps }
               : req.tab === "audio" && req.bitrateKbps
                 ? { bitrateKbps: req.bitrateKbps }
                 : {}),
@@ -607,11 +654,20 @@ export function EditorWorkspace({
             name: req.fileName.trim() || curr.exportOptions?.name || curr.project.name,
             fileName: req.fileName.trim() || curr.exportOptions?.name || curr.project.name,
           },
-          mutedTracks: Array.isArray(activeTl?.mutedTracks) ? activeTl.mutedTracks : undefined,
-          hiddenTracks: Array.isArray(activeTl?.hiddenTracks) ? activeTl.hiddenTracks : undefined,
+          mutedTracks: Array.isArray(activeTl?.mutedTracks)
+            ? activeTl.mutedTracks
+            : Array.isArray(curr.project.mutedTracks)
+              ? curr.project.mutedTracks
+              : undefined,
+          hiddenTracks: Array.isArray(activeTl?.hiddenTracks)
+            ? activeTl.hiddenTracks
+            : Array.isArray(curr.project.hiddenTracks)
+              ? curr.project.hiddenTracks
+              : undefined,
         });
       } catch (err) {
         if (mountedRef.current && exportGenerationRef.current === gen) {
+          stopExportPolling();
           setExportJob((prev) => ({ ...prev, jobId: null, isExporting: false, stage: "error" }));
         }
         throw err;
@@ -625,8 +681,9 @@ export function EditorWorkspace({
         : Array.isArray(rawDetails?.warnings)
           ? (rawDetails.warnings as ExportWarningItem[])
           : [];
-
-      const resolvedJobId =
+      latestWarnings = rawWarnings;
+      latestSavedPath = res.savedPath ?? null;
+      resolvedJobId =
         typeof (res as Record<string, unknown>).jobId === "string"
           ? String((res as Record<string, unknown>).jobId)
           : typeof rawDetails?.jobId === "string"
@@ -634,6 +691,7 @@ export function EditorWorkspace({
             : jobId;
 
       if (res.savedPath && res.status !== "started") {
+        stopExportPolling();
         setExportJob({
           jobId: resolvedJobId,
           isExporting: false,
@@ -645,62 +703,7 @@ export function EditorWorkspace({
         return;
       }
 
-      setExportJob((prev) => ({
-        ...prev,
-        jobId: resolvedJobId,
-        warnings: rawWarnings,
-      }));
-
-      const scheduleNextPoll = () => {
-        if (!mountedRef.current || exportGenerationRef.current !== gen) return;
-        exportPollTimerRef.current = window.setTimeout(() => {
-          void api
-            .getExportProgress(resolvedJobId)
-            .then((prog) => {
-              if (!mountedRef.current || exportGenerationRef.current !== gen) return;
-              const st = (prog.stage || "").trim().toLowerCase();
-              if (prog.progress >= 100 || st === "completed" || st === "done") {
-                stopExportPolling();
-                const progRecord = prog as Record<string, unknown>;
-                const outPath =
-                  typeof progRecord.savedPath === "string"
-                    ? progRecord.savedPath
-                    : res.savedPath ?? null;
-                const progWarnings = Array.isArray(progRecord.warnings)
-                  ? (progRecord.warnings as ExportWarningItem[])
-                  : rawWarnings;
-                setExportJob({
-                  jobId: resolvedJobId,
-                  isExporting: false,
-                  progress: 100,
-                  stage: prog.stage || "completed",
-                  exportedFilePath: outPath,
-                  warnings: progWarnings,
-                });
-              } else if (st === "error" || st === "failed") {
-                stopExportPolling();
-                setExportJob((prev) => ({
-                  ...prev,
-                  isExporting: false,
-                  stage: prog.stage || "error",
-                }));
-              } else {
-                setExportJob((prev) => ({
-                  ...prev,
-                  progress: prog.progress,
-                  stage: prog.stage || prev.stage,
-                }));
-                scheduleNextPoll();
-              }
-            })
-            .catch(() => {
-              if (!mountedRef.current || exportGenerationRef.current !== gen) return;
-              stopExportPolling();
-              setExportJob((prev) => ({ ...prev, isExporting: false }));
-            });
-        }, 250);
-      };
-      scheduleNextPoll();
+      setExportJob((prev) => ({ ...prev, jobId: resolvedJobId, warnings: rawWarnings }));
     },
     [api, stopExportPolling],
   );
@@ -994,6 +997,41 @@ export function EditorWorkspace({
       }
     }
 
+    if (type === "transition") {
+      editorStore.applyCommand((prev) => {
+        const isVisual = (c: OverlayClip) =>
+          c.type !== "audio" &&
+          c.type !== "filter" &&
+          c.type !== "effect" &&
+          c.type !== "sticker" &&
+          c.type !== "text" &&
+          c.type !== "transition";
+        const selectedSet = new Set(prev.selectedClipIds);
+        const candidates = prev.overlayClips.filter((c) => Boolean(c.id) && isVisual(c));
+        const mainCandidates = candidates.filter((c) => getClipTrackIndex(c) === 1);
+        const atPlayhead = (c: OverlayClip) => {
+          const s = c.timelineStart ?? c.startTime ?? 0;
+          const d = c.duration ?? 0;
+          return prev.playheadSec >= s && prev.playheadSec <= s + d;
+        };
+        const target =
+          mainCandidates.find((c) => c.id && selectedSet.has(c.id)) ??
+          mainCandidates.find(atPlayhead) ??
+          candidates.find((c) => c.id && selectedSet.has(c.id)) ??
+          candidates.find(atPlayhead) ??
+          mainCandidates[mainCandidates.length - 1] ??
+          candidates[candidates.length - 1];
+        if (!target?.id) return {};
+        return {
+          overlayClips: prev.overlayClips.map((c) =>
+            c.id === target.id ? { ...c, outTransition: { transitionId: item.id, duration: dur } } : c,
+          ),
+          selectedClipIds: [target.id],
+        };
+      });
+      return;
+    }
+
     addOverlayClip({
       id: `${type}_${item.id}_${Date.now()}`,
       type,
@@ -1003,6 +1041,7 @@ export function EditorWorkspace({
       stickerId: type === "sticker" ? item.id : undefined,
       effectId: type === "effect" ? item.id : undefined,
       filterId: type === "filter" ? item.id : undefined,
+      ...(type === "sticker" || type === "effect" || type === "filter" ? { trackIndex: 2 } : {}),
       timelineStart: start,
       startTime: start,
       duration: dur,

@@ -2,9 +2,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiClient } from "../../api/client";
 import { HeartIcon, PlusIcon } from "../../components/icons";
 import { getLocale, t } from "../../i18n";
+import { isSafeLocalImageUrl } from "../../platform/bridge";
 import { BUILTIN_FILTERS } from "./builtinFilters";
 import { CatalogShell, useR2CatalogPanel } from "./CatalogShell";
 import type { CatalogCategory, CatalogPanelBaseProps } from "./types";
+
+const DEFAULT_FILTER_SWATCH = "linear-gradient(135deg, #3b82f6, #f59e0b)";
+const UNSAFE_CSS_FUNC_RE = /(?:url|-webkit-image-set|image-set|expression)\s*\(/i;
+
+function sanitizeCssValue(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes("\\")) return undefined;
+  const normalized = trimmed.replace(/\/\*[\s\S]*?\*\//g, "");
+  if (UNSAFE_CSS_FUNC_RE.test(normalized) || /[;{}]/.test(normalized)) return undefined;
+  return trimmed;
+}
 
 export type FiltersCatalogPanelProps = CatalogPanelBaseProps;
 
@@ -109,11 +122,9 @@ export function FiltersCatalogPanel({
       onToggleFavorite={handleToggleFavorite}
       onDragStartPayload={onDragStartPayload}
       renderItem={({ item, isFavorite, toggleFavorite, triggerPrimaryAction, triggerPreview, handleDragStart }) => {
-        const cssFilter = typeof item.metadata?.cssFilter === "string" ? item.metadata.cssFilter : undefined;
-        const swatch =
-          typeof item.metadata?.swatch === "string"
-            ? item.metadata.swatch
-            : "linear-gradient(135deg, #3b82f6, #f59e0b)";
+        const cssFilter = sanitizeCssValue(item.metadata?.cssFilter);
+        const swatch = sanitizeCssValue(item.metadata?.swatch) ?? DEFAULT_FILTER_SWATCH;
+        const safeThumbUrl = item.thumbnailUrl && isSafeLocalImageUrl(item.thumbnailUrl) ? item.thumbnailUrl : null;
         return (
           <article
             key={item.id}
@@ -130,8 +141,8 @@ export function FiltersCatalogPanel({
               aria-label={t("catalog.previewItem", { name: item.name }, locale)}
               onClick={triggerPreview}
             >
-              {item.thumbnailUrl ? (
-                <img className="catalog-preview-img" src={item.thumbnailUrl} alt={item.name} loading="lazy" />
+              {safeThumbUrl ? (
+                <img className="catalog-preview-img" src={safeThumbUrl} alt={item.name} loading="lazy" />
               ) : (
                 <span
                   className="catalog-preview-placeholder"

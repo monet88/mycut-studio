@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ApiClient } from "../../../api/client";
+import { isSafeLocalImageUrl } from "../../../platform/bridge";
+import { isSafeBlobUrl } from "../../editor-modals/helpers";
 
 export interface FilmstripFrame {
   key: string;
@@ -46,8 +48,38 @@ export function sliceWaveformPeaks(
   return peaks.slice(startIdx, endIdx);
 }
 
-const apiWaveformCache = new WeakMap<ApiClient, Map<string, WaveformData>>();
+interface WaveformCacheEntry {
+  epoch: string;
+  data: WaveformData;
+}
+
+const apiWaveformCache = new WeakMap<ApiClient, Map<string, WaveformCacheEntry>>();
 const apiWaveformPending = new WeakMap<ApiClient, Map<string, Promise<WaveformData | null>>>();
+let globalWaveformVersion = 0;
+const projectWaveformVersions = new Map<string, number>();
+const waveformListeners = new Set<() => void>();
+
+function getWaveformEpoch(projectId: string | undefined): string {
+  if (!projectId) return "0:0";
+  return `${globalWaveformVersion}:${projectWaveformVersions.get(projectId) ?? 0}`;
+}
+
+export function clearWaveformCache(projectId?: string): void {
+  if (projectId) {
+    projectWaveformVersions.set(projectId, (projectWaveformVersions.get(projectId) ?? 0) + 1);
+  } else {
+    globalWaveformVersion += 1;
+    projectWaveformVersions.clear();
+  }
+  for (const listener of waveformListeners) listener();
+}
+
+function subscribeWaveformCache(listener: () => void): () => void {
+  waveformListeners.add(listener);
+  return () => {
+    waveformListeners.delete(listener);
+  };
+}
 
 function getCacheMap<V>(weak: WeakMap<ApiClient, Map<string, V>>, api: ApiClient): Map<string, V> {
   let map = weak.get(api);
@@ -67,9 +99,15 @@ export function useWaveformData(
   speed: number,
   api: ApiClient,
 ): SlicedWaveformResult {
+  const epoch = useSyncExternalStore(
+    subscribeWaveformCache,
+    () => getWaveformEpoch(projectId),
+    () => getWaveformEpoch(projectId),
+  );
   const [raw, setRaw] = useState<WaveformData | null>(() => {
     if (!projectId || !mediaUrl) return null;
-    return getCacheMap(apiWaveformCache, api).get(`${projectId}::${mediaUrl}`) ?? null;
+    const entry = getCacheMap(apiWaveformCache, api).get(`${projectId}::${mediaUrl}`);
+    return entry && entry.epoch === epoch ? entry.data : null;
   });
 
   useEffect(() => {
@@ -81,20 +119,22 @@ export function useWaveformData(
     const cacheKey = `${projectId}::${mediaUrl}`;
     const resolvedMap = getCacheMap(apiWaveformCache, api);
     const cached = resolvedMap.get(cacheKey);
-    if (cached) {
-      setRaw(cached);
+    if (cached && cached.epoch === epoch) {
+      setRaw(cached.data);
       return;
     }
+    if (cached) resolvedMap.delete(cacheKey);
 
     let active = true;
+    const pendingKey = `${epoch}::${cacheKey}`;
     const pendingMap = getCacheMap(apiWaveformPending, api);
-    let promise = pendingMap.get(cacheKey);
+    let promise = pendingMap.get(pendingKey);
 
     if (!promise) {
       promise = (async (): Promise<WaveformData | null> => {
         try {
           const res = await api.generateWaveform(projectId, { mediaUrl, assetId });
-          if (!res?.url) return null;
+          if (!res?.url || !isSafeLocalImageUrl(res.url)) return null;
 
           if (Array.isArray(res.peaks)) {
             const data: WaveformData = {
@@ -102,44 +142,45 @@ export function useWaveformData(
               peaks: res.peaks,
               duration: typeof res.duration === "number" ? res.duration : 0,
             };
-            resolvedMap.set(cacheKey, data);
+            if (getWaveformEpoch(projectId) === epoch) {
+              resolvedMap.set(cacheKey, { epoch, data });
+            }
             return data;
           }
 
           if (typeof fetch === "function") {
             const jsonRes = await fetch(res.url);
-            if (jsonRes.ok) {
-              const json = (await jsonRes.json()) as { peaks?: unknown; duration?: unknown };
-              const peaks = Array.isArray(json?.peaks)
-                ? json.peaks.map((n) => (typeof n === "number" && Number.isFinite(n) ? n : 0))
-                : [];
-              const dur = typeof json?.duration === "number" && Number.isFinite(json.duration) ? json.duration : 0;
-              const data: WaveformData = { url: res.url, peaks, duration: dur };
-              resolvedMap.set(cacheKey, data);
-              return data;
+            if (!jsonRes.ok) return null;
+            const json = (await jsonRes.json()) as { peaks?: unknown; duration?: unknown };
+            const peaks = Array.isArray(json?.peaks)
+              ? json.peaks.map((n) => (typeof n === "number" && Number.isFinite(n) ? n : 0))
+              : [];
+            const dur = typeof json?.duration === "number" && Number.isFinite(json.duration) ? json.duration : 0;
+            const data: WaveformData = { url: res.url, peaks, duration: dur };
+            if (getWaveformEpoch(projectId) === epoch) {
+              resolvedMap.set(cacheKey, { epoch, data });
             }
+            return data;
           }
 
-          const fallback: WaveformData = { url: res.url, peaks: [], duration: 0 };
-          resolvedMap.set(cacheKey, fallback);
-          return fallback;
+          return null;
         } catch {
           return null;
         } finally {
-          pendingMap.delete(cacheKey);
+          pendingMap.delete(pendingKey);
         }
       })();
-      pendingMap.set(cacheKey, promise);
+      pendingMap.set(pendingKey, promise);
     }
 
     void promise.then((data) => {
-      if (active) setRaw(data);
+      if (active && getWaveformEpoch(projectId) === epoch) setRaw(data);
     });
 
     return () => {
       active = false;
     };
-  }, [api, assetId, mediaUrl, projectId]);
+  }, [api, assetId, epoch, mediaUrl, projectId]);
 
   const peaks = useMemo(
     () => (raw ? sliceWaveformPeaks(raw.peaks, raw.duration, mediaOffset, duration, speed) : []),
@@ -246,7 +287,7 @@ export function useFilmstripFrames(
               : typeof item.url === "string"
                 ? item.url
                 : "";
-          if (u) {
+          if (u && (isSafeLocalImageUrl(u) || isSafeBlobUrl(u))) {
             if (u.startsWith("blob:")) {
               if (controller.signal.aborted) {
                 try {

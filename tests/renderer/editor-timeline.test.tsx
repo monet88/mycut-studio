@@ -331,7 +331,7 @@ describe("Phase 5.8 Multi-Track Timeline", () => {
         setTimeout(() => {
           resolve({
             success: true,
-            items: [{ safeKey: "fs_blob", publicUrl: "blob:http://localhost/fake-frame" }],
+            items: [{ safeKey: "fs_blob", publicUrl: `blob:${window.location.origin}/fake-frame` }],
           });
         }, 20);
       });

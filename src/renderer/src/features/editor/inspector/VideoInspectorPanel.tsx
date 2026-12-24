@@ -214,15 +214,28 @@ export function VideoInspectorPanel({
                 resetTestId="inspector-transform-reset"
                 locale={locale}
                 onReset={() =>
-                  onUpdateClip(clipId, (prev) => ({
-                    ...prev,
-                    scale: 100,
-                    scaleX: 100,
-                    scaleY: 100,
-                    positionX: 0,
-                    positionY: 0,
-                    rotate: 0,
-                  }))
+                  onUpdateClip(clipId, (prev) => {
+                    const transformKeys = ["scale", "scaleX", "scaleY", "positionX", "positionY", "rotate"];
+                    const nextKfs = Array.isArray(prev.keyframes)
+                      ? prev.keyframes
+                          .map((kf) => {
+                            const copy = { ...(kf as Record<string, unknown>) };
+                            for (const k of transformKeys) delete copy[k];
+                            return copy;
+                          })
+                          .filter((kf) => Object.keys(kf).some((k) => k !== "time" && typeof kf[k] === "number"))
+                      : undefined;
+                    return {
+                      ...prev,
+                      scale: 100,
+                      scaleX: 100,
+                      scaleY: 100,
+                      positionX: 0,
+                      positionY: 0,
+                      rotate: 0,
+                      ...(nextKfs ? { keyframes: nextKfs } : {}),
+                    };
+                  })
                 }
                 headerRight={
                   <KeyframeDiamond
@@ -388,10 +401,15 @@ export function VideoInspectorPanel({
                 <AlignmentBar
                   locale={locale}
                   onAlign={(patch) =>
-                    onUpdateClip(clipId, (prev) => ({
-                      ...prev,
-                      ...patch,
-                    }))
+                    onUpdateClip(clipId, (prev) => {
+                      let next = prev;
+                      for (const [k, v] of Object.entries(patch)) {
+                        if (typeof v === "number") {
+                          next = applyNumericPropertyChange(next, k as KeyframeNumericProperty, v, localTimeSec);
+                        }
+                      }
+                      return next;
+                    })
                   }
                 />
               </CollapsibleSection>

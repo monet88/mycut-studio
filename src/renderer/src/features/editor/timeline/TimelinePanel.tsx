@@ -3,6 +3,8 @@ import type { OverlayClip } from "../../../../../shared/contracts/domain/project
 import type { ApiClient } from "../../../api/client";
 import type { Locale } from "../../../i18n";
 import { tEditor } from "../../../i18n/namespaces/editor";
+import { isSafeLocalImageUrl } from "../../../platform/bridge";
+import { isSafeSameOriginAudioUrl, isSafeStickerThumbnailUrl } from "../../catalogs/r2AssetCache";
 import { editorStore } from "../editorStore";
 import { useFilmstripFrames, useWaveformData } from "./mediaCacheHooks";
 import { TimelineTabBar } from "./TimelineTabBar";
@@ -260,22 +262,35 @@ export function TimelinePanel({
   const project = state.project;
   const zoom = state.timelineZoom || 1;
   const fps = state.exportOptions.fps || 30;
-  const isMagnetic = project?.isMagnetic ?? true;
-  const isSnapping = project?.isSnapping ?? true;
-  const isLinkage = project?.isLinkage ?? true;
+  const activeTl = useMemo(
+    () => state.timelines.find((t) => t.id === state.activeTimelineId) ?? state.timelines[0],
+    [state.timelines, state.activeTimelineId],
+  );
+  const isMagnetic =
+    typeof activeTl?.isMagnetic === "boolean" ? activeTl.isMagnetic : (project?.isMagnetic ?? true);
+  const isSnapping =
+    typeof activeTl?.isSnapping === "boolean" ? activeTl.isSnapping : (project?.isSnapping ?? true);
+  const isLinkage =
+    typeof activeTl?.isLinkage === "boolean" ? activeTl.isLinkage : (project?.isLinkage ?? true);
 
-  const mutedSet = useMemo(
-    () => new Set((project?.mutedTracks ?? []).map(Number)),
-    [project?.mutedTracks],
-  );
-  const hiddenSet = useMemo(
-    () => new Set((project?.hiddenTracks ?? []).map(Number)),
-    [project?.hiddenTracks],
-  );
-  const lockedSet = useMemo(
-    () => new Set((project?.lockedTracks ?? []).map(Number)),
-    [project?.lockedTracks],
-  );
+  const mutedSet = useMemo(() => {
+    const raw = Array.isArray(activeTl?.mutedTracks)
+      ? (activeTl.mutedTracks as Array<number | string>)
+      : (project?.mutedTracks ?? []);
+    return new Set(raw.map(Number));
+  }, [activeTl?.mutedTracks, project?.mutedTracks]);
+  const hiddenSet = useMemo(() => {
+    const raw = Array.isArray(activeTl?.hiddenTracks)
+      ? (activeTl.hiddenTracks as Array<number | string>)
+      : (project?.hiddenTracks ?? []);
+    return new Set(raw.map(Number));
+  }, [activeTl?.hiddenTracks, project?.hiddenTracks]);
+  const lockedSet = useMemo(() => {
+    const raw = Array.isArray(activeTl?.lockedTracks)
+      ? (activeTl.lockedTracks as Array<number | string>)
+      : (project?.lockedTracks ?? []);
+    return new Set(raw.map(Number));
+  }, [activeTl?.lockedTracks, project?.lockedTracks]);
 
   const tracks = useMemo(() => buildTrackList(state.overlayClips), [state.overlayClips]);
   const markers = useMemo(() => getTimelineMarkers(state), [state]);
@@ -549,12 +564,29 @@ export function TimelinePanel({
       const rect = e.currentTarget.getBoundingClientRect();
       const dropTime = pxToTime(Math.max(0, e.clientX - rect.left), zoom);
       const dur = typeof payload.duration === "number" && payload.duration > 0 ? payload.duration : 5;
+      const rawType = typeof payload.type === "string" ? payload.type : "video";
+      const strippedType = rawType.startsWith("catcut/") ? rawType.slice("catcut/".length) : rawType;
+      const clipType = strippedType === "text-preset" ? "text" : strippedType;
+      const rawUrl = typeof payload.url === "string" ? payload.url.trim() : "";
+      const safeUrl =
+        rawUrl &&
+        (clipType === "sticker"
+          ? isSafeStickerThumbnailUrl(rawUrl)
+          : clipType === "audio"
+            ? isSafeSameOriginAudioUrl(rawUrl)
+            : isSafeLocalImageUrl(rawUrl))
+          ? rawUrl
+          : undefined;
+      const payloadId = typeof payload.id === "string" ? payload.id : undefined;
       const newClip: OverlayClip = {
         id: `drop_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        assetId: typeof payload.id === "string" ? payload.id : undefined,
-        type: typeof payload.type === "string" ? payload.type : "video",
+        assetId: payloadId,
+        type: clipType,
         name: typeof payload.name === "string" ? payload.name : undefined,
-        url: typeof payload.url === "string" ? payload.url : undefined,
+        url: safeUrl,
+        ...(clipType === "sticker" && payloadId ? { stickerId: payloadId } : {}),
+        ...(clipType === "filter" && payloadId ? { filterId: payloadId } : {}),
+        ...(clipType === "effect" && payloadId ? { effectId: payloadId } : {}),
         trackIndex,
         timelineStart: dropTime,
         startTime: dropTime,
@@ -741,7 +773,7 @@ export function TimelinePanel({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [fps, handleFitZoom, handleZoomChange, hasOpenModal, zoom]);
+  }, [fps, handleFitZoom, handleZoomChange, hasOpenModal, lockedSet, zoom]);
 
   const rulerTicks = useMemo(() => {
     const step = zoom >= 2 ? 1 : zoom >= 0.8 ? 2 : 5;
@@ -1018,7 +1050,7 @@ export function TimelinePanel({
                                         ...c,
                                         outTransition: c.outTransition
                                           ? null
-                                          : { transitionId: "crossfade", duration: 0.5 },
+                                          : { transitionId: "fade", duration: 0.5 },
                                       }
                                     : c,
                                 ),

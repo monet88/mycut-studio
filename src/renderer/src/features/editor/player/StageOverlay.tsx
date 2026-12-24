@@ -3,7 +3,10 @@ import { evaluateClipAtTime } from "../../../../../shared/contracts/domain/keyfr
 import type { OverlayClip } from "../../../../../shared/contracts/domain/project";
 import type { Locale } from "../../../i18n";
 import { tEditor } from "../../../i18n/namespaces/editor";
+import { isSafeLocalImageUrl } from "../../../platform/bridge";
+import { isSafeStickerThumbnailUrl } from "../../catalogs/r2AssetCache";
 import { editorStore } from "../editorStore";
+import { applyNumericPropertyChange, getClipLocalTimeSec } from "../inspector/keyframeHelpers";
 import { MASK_SHAPES, type MaskShape } from "./compositor";
 
 export interface StageOverlayProps {
@@ -100,9 +103,16 @@ export function StageOverlay({
         setSnapV(hitV);
         setSnapH(hitH);
         editorStore.applyCommand((curr) => ({
-          overlayClips: curr.overlayClips.map((c) =>
-            c.id === session.clipId ? { ...c, positionX: nextX, positionY: nextY } : c,
-          ),
+          overlayClips: curr.overlayClips.map((c) => {
+            if (c.id !== session.clipId) return c;
+            const localTimeSec = getClipLocalTimeSec(c, curr.playheadSec);
+            return applyNumericPropertyChange(
+              applyNumericPropertyChange(c, "positionX", nextX, localTimeSec),
+              "positionY",
+              nextY,
+              localTimeSec,
+            );
+          }),
         }));
       } else if (session.mode === "scale") {
         const signX = session.corner === "nw" || session.corner === "sw" ? -1 : 1;
@@ -112,20 +122,26 @@ export function StageOverlay({
         const nextScaleX = Math.max(10, Math.min(500, Math.round(session.startScaleX + signX * dxPct)));
         const nextScaleY = Math.max(10, Math.min(500, Math.round(session.startScaleY + signY * dyPct)));
         editorStore.applyCommand((curr) => ({
-          overlayClips: curr.overlayClips.map((c) =>
-            c.id === session.clipId
-              ? c.uniformScale !== false
-                ? { ...c, scale: nextScale }
-                : { ...c, scaleX: nextScaleX, scaleY: nextScaleY }
-              : c,
-          ),
+          overlayClips: curr.overlayClips.map((c) => {
+            if (c.id !== session.clipId) return c;
+            const localTimeSec = getClipLocalTimeSec(c, curr.playheadSec);
+            return c.uniformScale !== false
+              ? applyNumericPropertyChange(c, "scale", nextScale, localTimeSec)
+              : applyNumericPropertyChange(
+                  applyNumericPropertyChange(c, "scaleX", nextScaleX, localTimeSec),
+                  "scaleY",
+                  nextScaleY,
+                  localTimeSec,
+                );
+          }),
         }));
       } else if (session.mode === "rotate") {
         const nextRotate = Math.round(session.startRotate + (e.clientX - session.startClientX) * 0.8);
         editorStore.applyCommand((curr) => ({
-          overlayClips: curr.overlayClips.map((c) =>
-            c.id === session.clipId ? { ...c, rotate: nextRotate } : c,
-          ),
+          overlayClips: curr.overlayClips.map((c) => {
+            if (c.id !== session.clipId) return c;
+            return applyNumericPropertyChange(c, "rotate", nextRotate, getClipLocalTimeSec(c, curr.playheadSec));
+          }),
         }));
       } else if (session.mode === "mask-move" || session.mode === "mask-resize") {
         const dxNorm = (e.clientX - session.startClientX) / Math.max(1, stageWidth);
@@ -266,6 +282,15 @@ export function StageOverlay({
 
         const scaleXPercent = clip.uniformScale !== false ? evaluated.scale : evaluated.scaleX;
         const scaleYPercent = clip.uniformScale !== false ? evaluated.scale : evaluated.scaleY;
+        const rawImgSrc =
+          clip.type === "sticker"
+            ? clip.url || clip.imageUrl || clip.localUrl || clip.originalUrl
+            : clip.url || clip.localUrl || clip.originalUrl || clip.imageUrl;
+        const safeImgSrc =
+          typeof rawImgSrc === "string" &&
+          (clip.type === "sticker" ? isSafeStickerThumbnailUrl(rawImgSrc) : isSafeLocalImageUrl(rawImgSrc))
+            ? rawImgSrc.trim()
+            : null;
 
         return (
           <div
@@ -326,6 +351,14 @@ export function StageOverlay({
                   {clip.textContent || ""}
                 </div>
               )
+            ) : (clip.type === "image" || clip.type === "sticker") && safeImgSrc ? (
+              <img
+                src={safeImgSrc}
+                alt={clip.name || ""}
+                className="ep-stage-media-img"
+                data-testid={`stage-image-${clip.id}`}
+                draggable={false}
+              />
             ) : null}
 
             {clip.maskEnabled ? (

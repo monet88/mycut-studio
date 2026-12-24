@@ -5,6 +5,7 @@ import type { Locale } from "../../../i18n";
 import { tEditor } from "../../../i18n/namespaces/editor";
 import { isSafeLocalImageUrl } from "../../../platform/bridge";
 import { editorStore } from "../editorStore";
+import { getClipTrackIndex } from "../timeline/timelineTypes";
 import {
   ASPECT_RATIO_PRESETS,
   buildCssFilterString,
@@ -131,7 +132,7 @@ export function EditorPlayer({
     const t = state.playheadSec;
     return state.overlayClips.filter((clip) => {
       if (clip.disabled) return false;
-      if (hiddenTracks.has(clip.trackIndex ?? 0)) return false;
+      if (hiddenTracks.has(getClipTrackIndex(clip))) return false;
       if (clip.type === "audio") return false;
       const start = clip.timelineStart ?? clip.startTime ?? 0;
       const dur = clip.duration ?? 0;
@@ -204,7 +205,7 @@ export function EditorPlayer({
       }
       const start = clip ? (clip.timelineStart ?? clip.startTime ?? 0) : 0;
       const localTime = clip ? Math.max(0, state.playheadSec - start) : 0;
-      const trackMuted = clip ? mutedTracks.has(clip.trackIndex ?? 0) : false;
+      const trackMuted = clip ? mutedTracks.has(getClipTrackIndex(clip)) : false;
       const rawVol = clip ? evaluateClipAtTime(clip, localTime).volume : 1;
       const clipVol = Number.isFinite(rawVol) ? Math.max(0, Math.min(1, rawVol)) : 1;
       const effectiveVol = Math.max(0, Math.min(1, clipVol * masterVolume));
@@ -284,10 +285,10 @@ export function EditorPlayer({
       const maxDur = Math.max(0.1, curr.duration);
       const nextTime = curr.playheadSec + dt;
       if (nextTime >= maxDur) {
-        editorStore.applyCommand(() => ({ playheadSec: maxDur, isPlaying: false }));
+        editorStore.setState((prev) => ({ ...prev, playheadSec: maxDur, isPlaying: false }));
         return;
       }
-      editorStore.applyCommand(() => ({ playheadSec: nextTime }));
+      editorStore.setState((prev) => ({ ...prev, playheadSec: nextTime }));
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
@@ -555,7 +556,8 @@ export function EditorPlayer({
           step={0.01}
           value={Math.min(state.playheadSec, Math.max(0.1, state.duration))}
           onChange={(e) =>
-            editorStore.applyCommand((_curr) => ({
+            editorStore.setState((prev) => ({
+              ...prev,
               isPlaying: false,
               playheadSec: Number(e.target.value),
             }))
@@ -577,7 +579,8 @@ export function EditorPlayer({
             data-testid="player-step-back-btn"
             aria-label={tEditor("editor.player.stepBack", undefined, locale)}
             onClick={() =>
-              editorStore.applyCommand((curr) => ({
+              editorStore.setState((curr) => ({
+                ...curr,
                 isPlaying: false,
                 playheadSec: Math.max(0, curr.playheadSec - 1 / fps),
               }))
@@ -596,7 +599,7 @@ export function EditorPlayer({
                 ? tEditor("editor.timelinePause", undefined, locale)
                 : tEditor("editor.timelinePlay", undefined, locale)
             }
-            onClick={() => editorStore.applyCommand((curr) => ({ isPlaying: !curr.isPlaying }))}
+            onClick={() => editorStore.setState((curr) => ({ ...curr, isPlaying: !curr.isPlaying }))}
           >
             {state.isPlaying ? (
               <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -615,7 +618,8 @@ export function EditorPlayer({
             data-testid="player-step-forward-btn"
             aria-label={tEditor("editor.player.stepForward", undefined, locale)}
             onClick={() =>
-              editorStore.applyCommand((curr) => ({
+              editorStore.setState((curr) => ({
+                ...curr,
                 isPlaying: false,
                 playheadSec: Math.min(curr.duration, curr.playheadSec + 1 / fps),
               }))

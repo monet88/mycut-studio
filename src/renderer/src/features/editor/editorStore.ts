@@ -8,6 +8,7 @@ import type {
 } from "../../../../shared/contracts/domain/project";
 import { apiClient, type ApiClient } from "../../api/client";
 import { createStore, type Store } from "../../state/store";
+import { clearWaveformCache } from "./timeline/mediaCacheHooks";
 
 export interface EditorHistorySnapshot {
   segments: Segment[];
@@ -18,6 +19,12 @@ export interface EditorHistorySnapshot {
   exportOptions: ExportOptions;
   projectName: string;
   allowEmptyByTimeline: Record<string, boolean>;
+  mutedTracks?: Array<number | string>;
+  hiddenTracks?: Array<number | string>;
+  lockedTracks?: Array<number | string>;
+  isMagnetic?: boolean;
+  isSnapping?: boolean;
+  isLinkage?: boolean;
 }
 
 export interface EditorState {
@@ -189,6 +196,12 @@ export function serializeProjectFromEditor(state: EditorState): ProjectPatch {
     duration: state.duration,
     exportOptions: state.exportOptions,
     timelines: syncedTimelines,
+    ...(Array.isArray(state.project?.mutedTracks) ? { mutedTracks: [...state.project.mutedTracks] } : {}),
+    ...(Array.isArray(state.project?.hiddenTracks) ? { hiddenTracks: [...state.project.hiddenTracks] } : {}),
+    ...(Array.isArray(state.project?.lockedTracks) ? { lockedTracks: [...state.project.lockedTracks] } : {}),
+    ...(typeof state.project?.isMagnetic === "boolean" ? { isMagnetic: state.project.isMagnetic } : {}),
+    ...(typeof state.project?.isSnapping === "boolean" ? { isSnapping: state.project.isSnapping } : {}),
+    ...(typeof state.project?.isLinkage === "boolean" ? { isLinkage: state.project.isLinkage } : {}),
     ...(allowEmptyTimeline ? { allowEmptyTimeline: true } : {}),
   };
 }
@@ -203,6 +216,12 @@ function captureSnapshot(state: EditorState): EditorHistorySnapshot {
     exportOptions: cloneValue(state.exportOptions),
     projectName: state.project?.name ?? "",
     allowEmptyByTimeline: { ...state.allowEmptyByTimeline },
+    ...(Array.isArray(state.project?.mutedTracks) ? { mutedTracks: [...state.project.mutedTracks] } : {}),
+    ...(Array.isArray(state.project?.hiddenTracks) ? { hiddenTracks: [...state.project.hiddenTracks] } : {}),
+    ...(Array.isArray(state.project?.lockedTracks) ? { lockedTracks: [...state.project.lockedTracks] } : {}),
+    ...(typeof state.project?.isMagnetic === "boolean" ? { isMagnetic: state.project.isMagnetic } : {}),
+    ...(typeof state.project?.isSnapping === "boolean" ? { isSnapping: state.project.isSnapping } : {}),
+    ...(typeof state.project?.isLinkage === "boolean" ? { isLinkage: state.project.isLinkage } : {}),
   };
 }
 
@@ -220,6 +239,12 @@ function applySnapshot(state: EditorState, snap: EditorHistorySnapshot): Partial
           ...state.project,
           name: snap.projectName || state.project.name,
           activeTimelineId: snap.activeTimelineId,
+          mutedTracks: snap.mutedTracks ? [...snap.mutedTracks] : undefined,
+          hiddenTracks: snap.hiddenTracks ? [...snap.hiddenTracks] : undefined,
+          lockedTracks: snap.lockedTracks ? [...snap.lockedTracks] : undefined,
+          isMagnetic: snap.isMagnetic,
+          isSnapping: snap.isSnapping,
+          isLinkage: snap.isLinkage,
         }
       : null,
   };
@@ -550,6 +575,8 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}) {
         thumbnailUrl?: string;
       },
     ) {
+      const currentProjId = store.getState().project?.id;
+      if (currentProjId) clearWaveformCache(currentProjId);
       applyMutation((curr) => {
         if (!curr.project) return {};
         const oldAsset = (curr.project.mediaAssets ?? []).find((a) => a.id === assetId);
