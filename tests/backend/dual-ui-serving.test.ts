@@ -565,4 +565,28 @@ describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3)", () =
     expect(dismissed.timers.length).toBe(1);
     expect(dismissed.splash.style.opacity).toBe("1");
   });
+
+  it("falls back to ui-next/index.html with strict nonce CSP when legacy index.html is absent (lean packaged ASAR)", async () => {
+    const root = makeTempDir("catcut-lean-asar-");
+    const distDir = path.join(root, "ui");
+    const uiNextDir = path.join(root, "ui-next");
+    seedSharedLegacyAssets(distDir);
+    seedUiNext(uiNextDir, "LEAN_V2_UI");
+
+    const instance = createApp({ appDataDir: root, resourcesDir: root, env: { CATCUT_ACTIVE_DIST: distDir }, sessionToken: "tok" });
+    const srv = await listenEphemeral(instance.app);
+    try {
+      for (const route of ["/?legacy=1", "/project/cc_12345?legacy=1", "/trdemo", "/unknown-route"]) {
+        const res = await fetch(`${srv.baseUrl}${route}`);
+        expect(res.status, route).toBe(200);
+        extractCspNonce(res.headers.get("content-security-policy"));
+        const html = await res.text();
+        expect(html).toContain("LEAN_V2_UI");
+        expect(html).toContain("window.__CATCUT_BOOT_PREFS__=");
+      }
+    } finally {
+      await srv.close();
+      instance.dispose();
+    }
+  });
 });

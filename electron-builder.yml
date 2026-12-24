@@ -15,18 +15,24 @@ files:
     to: backend
     filter:
       - server.cjs
-      - legacy-server.cjs
   - from: extracted/backend/data
     to: backend/data
     filter:
       - "*.dat"
   - from: catcut-clone/dist
     to: ui
+    filter:
+      - "**/*"
+      - "!index.html"
+      - "!assets/*.js"
+      - "!assets/*.css"
+      - "!**/*.map"
   - from: out/renderer
     to: ui-next
     filter:
       - "**/*"
       - "!**/node_modules/**/*"
+      - "!**/*.map"
   - "!**/node_modules/**/*"
 extraResources:
   - from: native/bin
@@ -58,6 +64,17 @@ win:
     - target: zip
       arch:
         - x64
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: CatCut
+  artifactName: "CatCut-Setup-${version}.exe"
 electronFuses:
   runAsNode: false
   enableCookieEncryption: false

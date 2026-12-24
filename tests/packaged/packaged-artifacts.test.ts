@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import os from "node:os";
@@ -5,6 +6,7 @@ import path from "node:path";
 import { listPackage } from "@electron/asar";
 import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 import { describe, expect, it } from "vitest";
+import { UpdateManifestSchema } from "../../src/shared/contracts";
 import { cleanupTempDir } from "../helpers/electron-test-utils";
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -41,12 +43,21 @@ const REQUIRED_ASAR_ENTRIES = [
   "out/main/index.js",
   "out/preload/index.js",
   "backend/server.cjs",
-  "backend/legacy-server.cjs",
   "backend/data/voices.dat",
   "backend/data/preview_scripts.dat",
-  "ui/index.html",
+  "ui/fonts/Montserrat.ttf",
+  "ui/fonts/inter-latin.woff2",
+  "ui/catcut-logo.png",
+  "ui/sfx/success_sfx.mp3",
   "ui-next/index.html",
 ];
+
+const EXCLUDED_PACKAGED_ASAR_ENTRIES = [
+  "backend/legacy-server.cjs",
+  "ui/index.html",
+];
+
+const MAX_PACKAGED_ASAR_BYTES = 10 * 1024 * 1024;
 
 const REQUIRED_UI_NEXT_JS_PREFIXES = [
   "index-",
@@ -71,16 +82,39 @@ function normalizeAsarEntry(entry: string): string {
 }
 
 describe("Packaged Windows artifacts (ADR 0004)", () => {
-  it("produces win-unpacked/CatCut.exe and an x64 zip archive", () => {
+  it("produces win-unpacked/CatCut.exe, NSIS per-user setup, x64 zip, SHA256SUMS.txt, and version.json", () => {
     expect(existsSync(PACKAGED_EXE)).toBe(true);
     expect(statSync(PACKAGED_EXE).isFile()).toBe(true);
     expect(existsSync(ASAR_PATH)).toBe(true);
 
-    const zipArchives = readdirSync(RELEASE_DIR).filter((name) => /^CatCut-1\.0\.3.*\.zip$/i.test(name));
-    expect(zipArchives.length).toBeGreaterThanOrEqual(1);
-    for (const zipName of zipArchives) {
-      expect(statSync(path.join(RELEASE_DIR, zipName)).size).toBeGreaterThan(0);
-    }
+    const setupName = "CatCut-Setup-1.0.3.exe";
+    const setupPath = path.join(RELEASE_DIR, setupName);
+    expect(existsSync(setupPath), `Missing NSIS installer: ${setupPath}`).toBe(true);
+    expect(statSync(setupPath).size).toBeGreaterThan(1_000_000);
+
+    const zipName = "CatCut-1.0.3-win.zip";
+    const zipPath = path.join(RELEASE_DIR, zipName);
+    expect(existsSync(zipPath), `Missing x64 zip: ${zipPath}`).toBe(true);
+    expect(statSync(zipPath).size).toBeGreaterThan(1_000_000);
+
+    const sha256File = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
+    const setupSha = sha256File(setupPath);
+    const zipSha = sha256File(zipPath);
+
+    const sumsPath = path.join(RELEASE_DIR, "SHA256SUMS.txt");
+    expect(existsSync(sumsPath)).toBe(true);
+    const sumsLines = readFileSync(sumsPath, "utf8").trim().split(/\r?\n/);
+    expect(sumsLines).toContain(`${setupSha}  ${setupName}`);
+    expect(sumsLines).toContain(`${zipSha}  ${zipName}`);
+
+    const versionJsonPath = path.join(RELEASE_DIR, "version.json");
+    expect(existsSync(versionJsonPath)).toBe(true);
+    const manifest = UpdateManifestSchema.parse(JSON.parse(readFileSync(versionJsonPath, "utf8")));
+    expect(manifest.version).toBe("1.0.3");
+    expect(manifest.sha256).toBe(zipSha);
+    expect(manifest.bundleSize).toBe(statSync(zipPath).size);
+    expect(manifest.installerSha256).toBe(setupSha);
+    expect(manifest.installerSize).toBe(statSync(setupPath).size);
   });
 
   it("flips all 7 ADR 0004 fuses on CatCut.exe without mutating node_modules/electron/dist", async () => {
@@ -97,12 +131,20 @@ describe("Packaged Windows artifacts (ADR 0004)", () => {
     expect(distWire[FuseV1Options.RunAsNode]).toBe(FuseState.ENABLE);
   });
 
-  it("packs app.asar with zero node_modules and all required main/preload/backend/data/ui files", () => {
+  it("packs lean app.asar with zero node_modules, zero legacy bundles, and all required runtime/V2 files", () => {
+    expect(statSync(ASAR_PATH).size).toBeLessThanOrEqual(MAX_PACKAGED_ASAR_BYTES);
     const entries = listPackage(ASAR_PATH, { isPack: false }).map(normalizeAsarEntry);
     const nodeModulesEntries = entries.filter((entry) => /(^|\/)node_modules(\/|$)/.test(entry));
     expect(nodeModulesEntries).toEqual([]);
+    const legacyUiBundleEntries = entries.filter(
+      (entry) => /^ui\/assets\/[^/]+\.(?:js|css)$/i.test(entry) || entry.endsWith(".map"),
+    );
+    expect(legacyUiBundleEntries).toEqual([]);
 
     const entrySet = new Set(entries);
+    for (const forbidden of EXCLUDED_PACKAGED_ASAR_ENTRIES) {
+      expect(entrySet.has(forbidden), `Unexpected legacy ASAR entry: ${forbidden}`).toBe(false);
+    }
     for (const required of REQUIRED_ASAR_ENTRIES) {
       expect(entrySet.has(required), `Missing ASAR entry: ${required}`).toBe(true);
     }
