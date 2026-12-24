@@ -208,9 +208,10 @@ export function VideoInspectorPanel({
                 <ScrubSlider
                   label={tEditor("editor.inspector.scale", undefined, locale)}
                   value={evaluated.scale}
-                  min={0.1}
-                  max={5}
-                  step={0.05}
+                  min={10}
+                  max={500}
+                  step={1}
+                  unit="%"
                   testId="inspector-scale"
                   locale={locale}
                   clip={clip}
@@ -222,9 +223,10 @@ export function VideoInspectorPanel({
                 <ScrubSlider
                   label={tEditor("editor.inspector.scaleX", undefined, locale)}
                   value={evaluated.scaleX}
-                  min={0.1}
-                  max={5}
-                  step={0.05}
+                  min={10}
+                  max={500}
+                  step={1}
+                  unit="%"
                   testId="inspector-scale-x"
                   locale={locale}
                   clip={clip}
@@ -236,9 +238,10 @@ export function VideoInspectorPanel({
                 <ScrubSlider
                   label={tEditor("editor.inspector.scaleY", undefined, locale)}
                   value={evaluated.scaleY}
-                  min={0.1}
-                  max={5}
-                  step={0.05}
+                  min={10}
+                  max={500}
+                  step={1}
+                  unit="%"
                   testId="inspector-scale-y"
                   locale={locale}
                   clip={clip}
@@ -322,8 +325,9 @@ export function VideoInspectorPanel({
                   label={tEditor("editor.inspector.opacity", undefined, locale)}
                   value={evaluated.opacity}
                   min={0}
-                  max={1}
-                  step={0.01}
+                  max={100}
+                  step={1}
+                  unit="%"
                   testId="inspector-opacity"
                   locale={locale}
                   clip={clip}

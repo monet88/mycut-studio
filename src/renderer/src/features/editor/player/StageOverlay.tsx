@@ -17,14 +17,19 @@ export interface StageOverlayProps {
 
 type DragMode = "move" | "scale" | "rotate" | "mask-move" | "mask-resize";
 
+type ScaleCorner = "nw" | "ne" | "sw" | "se";
+
 interface DragSession {
   clipId: string;
   mode: DragMode;
+  corner?: ScaleCorner;
   startClientX: number;
   startClientY: number;
   startPosX: number;
   startPosY: number;
   startScale: number;
+  startScaleX: number;
+  startScaleY: number;
   startRotate: number;
   startMaskX: number;
   startMaskY: number;
@@ -100,11 +105,19 @@ export function StageOverlay({
           ),
         }));
       } else if (session.mode === "scale") {
-        const delta = (dxPct + dyPct) / 100;
-        const nextScale = Math.max(0.1, Math.min(5, Math.round((session.startScale + delta) * 100) / 100));
+        const signX = session.corner === "nw" || session.corner === "sw" ? -1 : 1;
+        const signY = session.corner === "nw" || session.corner === "ne" ? -1 : 1;
+        const delta = signX * dxPct + signY * dyPct;
+        const nextScale = Math.max(10, Math.min(500, Math.round(session.startScale + delta)));
+        const nextScaleX = Math.max(10, Math.min(500, Math.round(session.startScaleX + signX * dxPct)));
+        const nextScaleY = Math.max(10, Math.min(500, Math.round(session.startScaleY + signY * dyPct)));
         editorStore.applyCommand((curr) => ({
           overlayClips: curr.overlayClips.map((c) =>
-            c.id === session.clipId ? { ...c, scale: nextScale } : c,
+            c.id === session.clipId
+              ? c.uniformScale !== false
+                ? { ...c, scale: nextScale }
+                : { ...c, scaleX: nextScaleX, scaleY: nextScaleY }
+              : c,
           ),
         }));
       } else if (session.mode === "rotate") {
@@ -174,6 +187,7 @@ export function StageOverlay({
     clip: OverlayClip,
     mode: DragMode,
     evaluated: ReturnType<typeof evaluateClipAtTime>,
+    corner?: ScaleCorner,
   ) => {
     if (!clip.id || editingClipId === clip.id) return;
     e.stopPropagation();
@@ -185,11 +199,14 @@ export function StageOverlay({
     dragRef.current = {
       clipId: clip.id,
       mode,
+      corner,
       startClientX: e.clientX,
       startClientY: e.clientY,
       startPosX: evaluated.positionX,
       startPosY: evaluated.positionY,
       startScale: evaluated.scale,
+      startScaleX: evaluated.scaleX,
+      startScaleY: evaluated.scaleY,
       startRotate: evaluated.rotate,
       startMaskX: typeof activeMask?.x === "number" ? activeMask.x : evaluated.maskX,
       startMaskY: typeof activeMask?.y === "number" ? activeMask.y : evaluated.maskY,
@@ -247,6 +264,9 @@ export function StageOverlay({
             ? activeMask.height
             : evaluated.maskHeight;
 
+        const scaleXPercent = clip.uniformScale !== false ? evaluated.scale : evaluated.scaleX;
+        const scaleYPercent = clip.uniformScale !== false ? evaluated.scale : evaluated.scaleY;
+
         return (
           <div
             key={clip.id}
@@ -255,8 +275,8 @@ export function StageOverlay({
             style={{
               left: `${50 + evaluated.positionX}%`,
               top: `${50 + evaluated.positionY}%`,
-              transform: `translate(-50%, -50%) scale(${evaluated.scale * evaluated.scaleX}, ${evaluated.scale * evaluated.scaleY}) rotate(${evaluated.rotate}deg)`,
-              opacity: Math.max(0, Math.min(1, evaluated.opacity)),
+              transform: `translate(-50%, -50%) scale(${scaleXPercent / 100}, ${scaleYPercent / 100}) rotate(${evaluated.rotate}deg)`,
+              opacity: Math.max(0, Math.min(1, evaluated.opacity / 100)),
               mixBlendMode: (clip.blendMode || "normal") as React.CSSProperties["mixBlendMode"],
               minWidth: clip.type === "text" ? "120px" : "45%",
               minHeight: clip.type === "text" ? "40px" : "45%",
@@ -342,10 +362,28 @@ export function StageOverlay({
             {isSelected ? (
               <>
                 <div
+                  className="ep-handle ep-handle-nw"
+                  data-testid="stage-scale-handle-nw"
+                  title={tEditor("editor.player.scaleHandle", undefined, locale)}
+                  onPointerDown={(e) => startDrag(e, clip, "scale", evaluated, "nw")}
+                />
+                <div
+                  className="ep-handle ep-handle-ne"
+                  data-testid="stage-scale-handle-ne"
+                  title={tEditor("editor.player.scaleHandle", undefined, locale)}
+                  onPointerDown={(e) => startDrag(e, clip, "scale", evaluated, "ne")}
+                />
+                <div
+                  className="ep-handle ep-handle-sw"
+                  data-testid="stage-scale-handle-sw"
+                  title={tEditor("editor.player.scaleHandle", undefined, locale)}
+                  onPointerDown={(e) => startDrag(e, clip, "scale", evaluated, "sw")}
+                />
+                <div
                   className="ep-handle ep-handle-se"
                   data-testid="stage-scale-handle"
                   title={tEditor("editor.player.scaleHandle", undefined, locale)}
-                  onPointerDown={(e) => startDrag(e, clip, "scale", evaluated)}
+                  onPointerDown={(e) => startDrag(e, clip, "scale", evaluated, "se")}
                 />
                 <div
                   className="ep-handle ep-handle-rotate"

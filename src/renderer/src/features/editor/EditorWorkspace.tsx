@@ -140,6 +140,22 @@ export function EditorWorkspace({
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
   const [headerNotice, setHeaderNotice] = useState<string | null>(null);
   const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(null);
+  const previewOriginRef = useRef<{ playheadSec: number; selectedKey: string }>({
+    playheadSec: 0,
+    selectedKey: "",
+  });
+  const selectedClipKey = state.selectedClipIds.join(",");
+
+  useEffect(() => {
+    if (!previewAsset) return;
+    const prev = previewOriginRef.current;
+    const playheadChanged = Math.abs(state.playheadSec - prev.playheadSec) > 1e-6;
+    const selectionChanged =
+      state.selectedClipIds.length > 0 && selectedClipKey !== prev.selectedKey;
+    if (playheadChanged || selectionChanged) {
+      setPreviewAsset(null);
+    }
+  }, [previewAsset, selectedClipKey, state.playheadSec, state.selectedClipIds.length]);
   const [importTrigger, setImportTrigger] = useState(0);
   const [stillFrameState, setStillFrameState] = useState<{
     dataUrl: string;
@@ -773,6 +789,7 @@ export function EditorWorkspace({
     url: string;
     duration?: number;
   }) => {
+    setPreviewAsset(null);
     const curr = editorStore.getState();
     const start = curr.playheadSec;
     const dur = item.duration && item.duration > 0 ? item.duration : 5;
@@ -1222,7 +1239,14 @@ export function EditorWorkspace({
               api={api}
               locale={locale}
               importTrigger={importTrigger}
-              onPreviewAsset={(asset) => setPreviewAsset(asset)}
+              onPreviewAsset={(asset) => {
+                const curr = editorStore.getState();
+                previewOriginRef.current = {
+                  playheadSec: curr.playheadSec,
+                  selectedKey: curr.selectedClipIds.join(","),
+                };
+                setPreviewAsset(asset);
+              }}
               onAddToTimeline={handleAddMediaToTimeline}
               onMediaAssetsChanged={(nextAssets) => {
                 editorStore.applyCommand((curr) => ({

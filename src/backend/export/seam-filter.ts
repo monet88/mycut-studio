@@ -406,12 +406,15 @@ export function buildGlSeamExtractFilter(opts: {
   const scaleAll = Number(style.scale ?? 100);
   const scaleX = Number(style.scaleX ?? 100);
   const scaleY = Number(style.scaleY ?? 100);
+  const uniform = style.uniformScale !== false;
   const zoomX =
-    ((Number.isFinite(scaleX) ? Math.abs(scaleX) : 100) / 100) *
-    ((Number.isFinite(scaleAll) ? scaleAll : 100) / 100);
+    (uniform
+      ? Number.isFinite(scaleAll) ? Math.abs(scaleAll) : 100
+      : Number.isFinite(scaleX) ? Math.abs(scaleX) : 100) / 100;
   const zoomY =
-    ((Number.isFinite(scaleY) ? Math.abs(scaleY) : 100) / 100) *
-    ((Number.isFinite(scaleAll) ? scaleAll : 100) / 100);
+    (uniform
+      ? Number.isFinite(scaleAll) ? Math.abs(scaleAll) : 100
+      : Number.isFinite(scaleY) ? Math.abs(scaleY) : 100) / 100;
 
   const isVertical = safeH > safeW;
   const posScale = safeH / (isVertical ? 1920 : 1080);

@@ -23,12 +23,17 @@ export interface EditorPlayerProps {
   onOpenStillFrame?: (captureDataUrl: string, dims: { width: number; height: number }, captureFn: (includeOverlays: boolean) => string) => void;
 }
 
-function formatTimecode(seconds: number): string {
+function formatTimecode(seconds: number, fps = 30): string {
+  const safeFps = Math.max(1, Math.round(Number.isFinite(fps) ? fps : 30));
   const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
-  const mins = Math.floor(safe / 60);
-  const secs = Math.floor(safe % 60);
-  const frames = Math.floor((safe % 1) * 30);
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${String(frames).padStart(2, "0")}`;
+  const totalFrames = Math.floor(safe * safeFps + 1e-6);
+  const ff = totalFrames % safeFps;
+  const totalSecs = Math.floor(totalFrames / safeFps);
+  const ss = totalSecs % 60;
+  const totalMins = Math.floor(totalSecs / 60);
+  const mm = totalMins % 60;
+  const hh = Math.floor(totalMins / 60);
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}:${String(ff).padStart(2, "0")}`;
 }
 
 function resolveClipMediaSrc(
@@ -81,8 +86,14 @@ export function EditorPlayer({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [fallbackActive, setFallbackActive] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [volumeOpen, setVolumeOpen] = useState(false);
+  const [masterVolume, setMasterVolume] = useState(1);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const volumeRef = useRef<HTMLDivElement | null>(null);
   const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
 
+  const fps = state.exportOptions.fps || 30;
   const aspectRatio = state.exportOptions.aspectRatio || "Original";
   const stageDims = useMemo(() => resolveAspectRatioDimensions(aspectRatio), [aspectRatio]);
 
@@ -195,9 +206,10 @@ export function EditorPlayer({
       const localTime = clip ? Math.max(0, state.playheadSec - start) : 0;
       const trackMuted = clip ? mutedTracks.has(clip.trackIndex ?? 0) : false;
       const rawVol = clip ? evaluateClipAtTime(clip, localTime).volume : 1;
-      const masterVol = Number.isFinite(rawVol) ? Math.max(0, Math.min(1, rawVol)) : 1;
-      video.muted = trackMuted || masterVol === 0;
-      video.volume = masterVol;
+      const clipVol = Number.isFinite(rawVol) ? Math.max(0, Math.min(1, rawVol)) : 1;
+      const effectiveVol = Math.max(0, Math.min(1, clipVol * masterVolume));
+      video.muted = trackMuted || effectiveVol === 0;
+      video.volume = effectiveVol;
 
       if (isPreview) {
         if (state.isPlaying && typeof video.play === "function") {
@@ -227,7 +239,7 @@ export function EditorPlayer({
 
     syncSlot(videoPlayerRef.current, videoSlots.primary, Boolean(previewAsset));
     syncSlot(videoPlayerRefB.current, videoSlots.secondary, false);
-  }, [mutedTracks, previewAsset, state.isPlaying, state.playheadSec, videoSlots.primary, videoSlots.secondary]);
+  }, [masterVolume, mutedTracks, previewAsset, state.isPlaying, state.playheadSec, videoSlots.primary, videoSlots.secondary]);
 
   // Render compositor frame (effects / transitions / blurred bg)
   useEffect(() => {
@@ -355,6 +367,21 @@ export function EditorPlayer({
     };
   }, []);
 
+  useEffect(() => {
+    if (!menuOpen && !volumeOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (menuOpen && menuRef.current && target && !menuRef.current.contains(target)) {
+        setMenuOpen(false);
+      }
+      if (volumeOpen && volumeRef.current && target && !volumeRef.current.contains(target)) {
+        setVolumeOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [menuOpen, volumeOpen]);
+
   const stageAspectStyle = {
     aspectRatio: `${stageDims.width} / ${stageDims.height}`,
     width: stageDims.ratio >= 1 ? "min(100%, 640px)" : "auto",
@@ -365,41 +392,96 @@ export function EditorPlayer({
   };
 
   const cssFilter = primaryEval ? buildCssFilterString(primaryEval) : "none";
+  const headerTitle = previewAsset
+    ? tEditor(
+        "editor.player.previewing",
+        {
+          name:
+            typeof (previewAsset as Record<string, unknown>).name === "string"
+              ? String((previewAsset as Record<string, unknown>).name)
+              : previewAsset.id,
+        },
+        locale,
+      )
+    : state.timelines.length > 1 && activeTimeline?.name
+      ? `${tEditor("editor.player.title", undefined, locale)} - ${activeTimeline.name}`
+      : tEditor("editor.player.title", undefined, locale);
 
   return (
     <div ref={rootRef} className="ep-root" data-testid="editor-player">
       <div className="ep-topbar">
-        <div className="ep-mode-group">
-          <span className="ep-mode-pill" data-testid="editor-player-status">
-            {previewAsset
-              ? tEditor(
-                  "editor.player.previewing",
-                  {
-                    name:
-                      typeof (previewAsset as Record<string, unknown>).name === "string"
-                        ? String((previewAsset as Record<string, unknown>).name)
-                        : previewAsset.id,
-                  },
-                  locale,
-                )
-              : tEditor("editor.player.modeTimeline", undefined, locale)}
+        <div className="ep-header-group">
+          <span className="ep-header-title" data-testid="editor-player-status">
+            {headerTitle}
           </span>
           {previewAsset && onClearPreviewAsset ? (
             <button
               type="button"
-              className="ep-ctrl-btn"
+              className="ep-icon-btn"
               data-testid="player-back-to-timeline-btn"
+              title={tEditor("editor.player.backToTimeline", undefined, locale)}
+              aria-label={tEditor("editor.player.backToTimeline", undefined, locale)}
               onClick={onClearPreviewAsset}
             >
-              {tEditor("editor.player.backToTimeline", undefined, locale)}
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
+              </svg>
             </button>
           ) : null}
         </div>
-        {fallbackActive ? (
-          <span className="ep-fallback-badge" data-testid="player-webgl-fallback-badge">
-            {tEditor("editor.player.webglFallbackNotice", undefined, locale)}
-          </span>
-        ) : null}
+
+        <div className="ep-header-actions">
+          {fallbackActive ? (
+            <span className="ep-fallback-badge" data-testid="player-webgl-fallback-badge">
+              {tEditor("editor.player.webglFallbackNotice", undefined, locale)}
+            </span>
+          ) : null}
+          <div className="ep-menu-wrap" ref={menuRef}>
+            <button
+              type="button"
+              className={`ep-icon-btn${menuOpen ? " ep-icon-btn-active" : ""}`}
+              data-testid="player-overflow-menu-btn"
+              aria-label={tEditor("editor.player.moreOptions", undefined, locale)}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((prev) => !prev)}
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <circle cx="8" cy="3.2" r="1.3" />
+                <circle cx="8" cy="8" r="1.3" />
+                <circle cx="8" cy="12.8" r="1.3" />
+              </svg>
+            </button>
+            {menuOpen ? (
+              <div className="ep-overflow-menu" data-testid="player-overflow-menu" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="ep-overflow-item"
+                  data-testid="player-capture-still-btn"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    handleCaptureStill();
+                  }}
+                >
+                  {tEditor("editor.player.captureFrame", undefined, locale)}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="ep-overflow-item"
+                  data-testid="player-zoom-reset-btn"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setZoom(1);
+                    setPan({ x: 0, y: 0 });
+                  }}
+                >
+                  {tEditor("editor.player.zoomReset", undefined, locale)}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
       </div>
 
       <div
@@ -473,69 +555,130 @@ export function EditorPlayer({
       </div>
 
       <div className="ep-controls" data-testid="player-controls">
-        <div className="ep-controls-group">
+        <div className="ep-controls-left">
+          <span className="ep-timecode" data-testid="player-timecode">
+            {`${formatTimecode(state.playheadSec, fps)} / ${formatTimecode(state.duration, fps)}`}
+          </span>
+        </div>
+
+        <div className="ep-controls-center">
           <button
             type="button"
-            className="ep-ctrl-btn"
+            className="ep-icon-btn"
             data-testid="player-step-back-btn"
             aria-label={tEditor("editor.player.stepBack", undefined, locale)}
             onClick={() =>
               editorStore.applyCommand((curr) => ({
                 isPlaying: false,
-                playheadSec: Math.max(0, curr.playheadSec - 1 / 30),
+                playheadSec: Math.max(0, curr.playheadSec - 1 / fps),
               }))
             }
           >
-            <span aria-hidden="true">{"<"}</span>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path d="M10.5 3.5L6 8l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </button>
           <button
             type="button"
-            className="ep-ctrl-btn"
+            className="ep-play-btn"
             data-testid="player-play-btn"
+            aria-label={
+              state.isPlaying
+                ? tEditor("editor.timelinePause", undefined, locale)
+                : tEditor("editor.timelinePlay", undefined, locale)
+            }
             onClick={() => editorStore.applyCommand((curr) => ({ isPlaying: !curr.isPlaying }))}
           >
-            {state.isPlaying
-              ? tEditor("editor.timelinePause", undefined, locale)
-              : tEditor("editor.timelinePlay", undefined, locale)}
+            {state.isPlaying ? (
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <rect x="3.5" y="2.5" width="3" height="11" rx="0.6" />
+                <rect x="9.5" y="2.5" width="3" height="11" rx="0.6" />
+              </svg>
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M4 2.5L13.5 8L4 13.5V2.5Z" />
+              </svg>
+            )}
           </button>
           <button
             type="button"
-            className="ep-ctrl-btn"
+            className="ep-icon-btn"
             data-testid="player-step-forward-btn"
             aria-label={tEditor("editor.player.stepForward", undefined, locale)}
             onClick={() =>
               editorStore.applyCommand((curr) => ({
                 isPlaying: false,
-                playheadSec: Math.min(curr.duration, curr.playheadSec + 1 / 30),
+                playheadSec: Math.min(curr.duration, curr.playheadSec + 1 / fps),
               }))
             }
           >
-            <span aria-hidden="true">{">"}</span>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path d="M5.5 3.5L10 8l-4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </button>
-          <span className="ep-timecode" data-testid="player-timecode">
-            {`${formatTimecode(state.playheadSec)} / ${formatTimecode(state.duration)}`}
-          </span>
         </div>
 
-        <div className="ep-controls-group">
-          <select
-            className="ep-select"
-            data-testid="player-aspect-select"
-            aria-label={tEditor("editor.player.aspectRatio", undefined, locale)}
-            value={aspectRatio}
-            onChange={(e) => {
-              const nextAspect = e.target.value;
-              editorStore.applyCommand((curr) => ({
-                exportOptions: { ...curr.exportOptions, aspectRatio: nextAspect },
-              }));
-            }}
-          >
-            {ASPECT_RATIO_PRESETS.map((preset) => (
-              <option key={preset} value={preset}>
-                {preset}
-              </option>
-            ))}
-          </select>
+        <div className="ep-controls-right">
+          <div className="ep-menu-wrap" ref={volumeRef}>
+            <button
+              type="button"
+              className={`ep-icon-btn${volumeOpen ? " ep-icon-btn-active" : ""}`}
+              data-testid="player-volume-btn"
+              aria-label={tEditor("editor.player.volume", undefined, locale)}
+              onClick={() => setVolumeOpen((prev) => !prev)}
+            >
+              {masterVolume === 0 ? (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                  <path d="M22 9l-6 6M16 9l6 6" strokeLinecap="round" />
+                </svg>
+              ) : (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" strokeLinecap="round" />
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14" strokeLinecap="round" />
+                </svg>
+              )}
+            </button>
+            {volumeOpen ? (
+              <div className="ep-volume-popover" data-testid="player-volume-popover">
+                <button
+                  type="button"
+                  className="ep-icon-btn"
+                  data-testid="player-mute-toggle-btn"
+                  aria-label={
+                    masterVolume === 0
+                      ? tEditor("editor.player.unmute", undefined, locale)
+                      : tEditor("editor.player.mute", undefined, locale)
+                  }
+                  onClick={() => setMasterVolume((v) => (v > 0 ? 0 : 1))}
+                >
+                  {masterVolume === 0 ? (
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                      <path d="M22 9l-6 6M16 9l6 6" strokeLinecap="round" />
+                    </svg>
+                  ) : (
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" strokeLinecap="round" />
+                    </svg>
+                  )}
+                </button>
+                <input
+                  type="range"
+                  className="ep-volume-slider"
+                  data-testid="player-volume-slider"
+                  aria-label={tEditor("editor.player.volume", undefined, locale)}
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={masterVolume}
+                  onChange={(e) => setMasterVolume(Number(e.target.value))}
+                />
+              </div>
+            ) : null}
+          </div>
 
           <select
             className="ep-select"
@@ -554,32 +697,44 @@ export function EditorPlayer({
           <button
             type="button"
             className="ep-ctrl-btn"
-            data-testid="player-zoom-reset-btn"
+            data-testid="player-zoom-fit-btn"
             onClick={() => {
               setZoom(1);
               setPan({ x: 0, y: 0 });
             }}
           >
-            {tEditor("editor.player.zoomReset", undefined, locale)}
+            {tEditor("editor.player.fitToScreen", undefined, locale)}
           </button>
 
-          <button
-            type="button"
-            className="ep-ctrl-btn"
-            data-testid="player-capture-still-btn"
-            onClick={handleCaptureStill}
+          <select
+            className="ep-select"
+            data-testid="player-aspect-select"
+            aria-label={tEditor("editor.player.aspectRatio", undefined, locale)}
+            value={aspectRatio}
+            onChange={(e) => {
+              const nextAspect = e.target.value;
+              editorStore.applyCommand((curr) => ({
+                exportOptions: { ...curr.exportOptions, aspectRatio: nextAspect },
+              }));
+            }}
           >
-            {tEditor("editor.player.captureFrame", undefined, locale)}
-          </button>
+            {ASPECT_RATIO_PRESETS.map((preset) => (
+              <option key={preset} value={preset}>
+                {preset === "Original" ? tEditor("editor.player.ratioLabel", undefined, locale) : preset}
+              </option>
+            ))}
+          </select>
 
           <button
             type="button"
-            className="ep-ctrl-btn"
+            className="ep-icon-btn"
             data-testid="player-fullscreen-btn"
             aria-label={tEditor("editor.player.fullscreen", undefined, locale)}
             onClick={toggleFullscreen}
           >
-            [ ]
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <path d="M2.5 6V3.5a1 1 0 0 1 1-1H6M10 2.5h2.5a1 1 0 0 1 1 1V6M13.5 10v2.5a1 1 0 0 1-1 1H10M6 13.5H3.5a1 1 0 0 1-1-1V10" strokeLinecap="round" />
+            </svg>
           </button>
         </div>
       </div>

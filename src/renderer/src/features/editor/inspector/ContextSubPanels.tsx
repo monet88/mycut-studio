@@ -187,9 +187,10 @@ export function StickerInspectorPanel({
           <ScrubSlider
             label={tEditor("editor.inspector.scale", undefined, locale)}
             value={evaluated.scale}
-            min={0.1}
-            max={5}
-            step={0.05}
+            min={10}
+            max={500}
+            step={1}
+            unit="%"
             testId="inspector-scale"
             locale={locale}
             clip={clip}
@@ -247,8 +248,9 @@ export function StickerInspectorPanel({
             label={tEditor("editor.inspector.opacity", undefined, locale)}
             value={evaluated.opacity}
             min={0}
-            max={1}
-            step={0.01}
+            max={100}
+            step={1}
+            unit="%"
             testId="inspector-opacity"
             locale={locale}
             clip={clip}

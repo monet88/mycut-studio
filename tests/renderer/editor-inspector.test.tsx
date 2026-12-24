@@ -64,8 +64,8 @@ function makeProject(overrides: Partial<Project> = {}): Project {
         duration: 12,
         endTime: 12,
         trackIndex: 0,
-        scale: 1,
-        opacity: 1,
+        scale: 100,
+        opacity: 100,
         positionX: 0,
         positionY: 0,
       },
@@ -318,12 +318,12 @@ describe("EditorInspector (Phase 5.10)", () => {
       root.render(<EditorWorkspace api={api} locale="en" />);
     });
 
-    // Add opacity keyframe at t=0 (value 1)
+    // Add opacity keyframe at t=0 (value 100)
     await act(async () => {
       (container.querySelector('[data-testid="kf-toggle-opacity"]') as HTMLButtonElement).click();
     });
 
-    // Move playhead to t=4 and set opacity to 0.2 inside a scrub transaction
+    // Move playhead to t=4 and set opacity to 20 inside a scrub transaction
     await act(async () => {
       editorStore.setState((prev) => ({ ...prev, playheadSec: 4 }));
     });
@@ -335,12 +335,12 @@ describe("EditorInspector (Phase 5.10)", () => {
 
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
     await act(async () => {
-      setter.call(opacitySlider, "0.6");
+      setter.call(opacitySlider, "60");
       opacitySlider.dispatchEvent(new Event("input", { bubbles: true }));
       opacitySlider.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await act(async () => {
-      setter.call(opacitySlider, "0.2");
+      setter.call(opacitySlider, "20");
       opacitySlider.dispatchEvent(new Event("input", { bubbles: true }));
       opacitySlider.dispatchEvent(new Event("change", { bubbles: true }));
     });
@@ -353,7 +353,7 @@ describe("EditorInspector (Phase 5.10)", () => {
       editorStore.setState((prev) => ({ ...prev, playheadSec: 2 }));
     });
     const clip = editorStore.getState().overlayClips.find((c) => c.id === "v_1")!;
-    expect(evaluateClipAtTime(clip, 2).opacity).toBeCloseTo(0.6, 2);
+    expect(evaluateClipAtTime(clip, 2).opacity).toBeCloseTo(60, 2);
     const stageBox = container.querySelector('[data-testid="stage-clip-v_1"]') as HTMLElement;
     expect(Number(stageBox.style.opacity)).toBeCloseTo(0.6, 2);
 

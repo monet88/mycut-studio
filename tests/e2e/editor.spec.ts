@@ -235,7 +235,7 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
     await mainWindow.getByTestId("editor-redo-btn").click();
     await expect(timelineClips).toHaveCount(2);
 
-    // 4. Add text clip and edit via TextInspectorPanel.
+    // 4. Add text clip, edit via TextInspectorPanel, and verify Stage corner scale handle persists 100-based % in project_config.json.
     await mainWindow.getByTestId("editor-rail-tab-text").click();
     await mainWindow.getByTestId("editor-quick-add-text").click();
     await expect(timelineClips).toHaveCount(3);
@@ -243,17 +243,28 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
     await expect(textInput).toBeVisible();
     await textInput.fill("CatCut E2E Title");
 
-    // 5. Verify project_config.json round-trip (timelineStart/startTime mirrored, timelines[] synced).
+    const scaleHandle = mainWindow.getByTestId("stage-scale-handle");
+    await expect(scaleHandle).toBeVisible();
+    const handleBox = await scaleHandle.boundingBox();
+    if (handleBox) {
+      await mainWindow.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+      await mainWindow.mouse.down();
+      await mainWindow.mouse.move(handleBox.x + handleBox.width / 2 + 24, handleBox.y + handleBox.height / 2 + 24);
+      await mainWindow.mouse.up();
+    }
+
+    // 5. Verify project_config.json round-trip (timelineStart/startTime mirrored, timelines[] synced, % scale persisted).
     const configPath = path.join(userDataDir, "Projects", "Editor E2E Project", "project_config.json");
     await expect
       .poll(
         () => {
           const raw = JSON.parse(readFileSync(configPath, "utf8")) as {
-            overlayClips?: Array<{ timelineStart?: number; startTime?: number; textContent?: string }>;
+            overlayClips?: Array<{ timelineStart?: number; startTime?: number; textContent?: string; scale?: number }>;
             timelines?: Array<{ overlayClips?: Array<{ timelineStart?: number; startTime?: number }> }>;
           };
           const clips = raw.overlayClips ?? [];
-          const hasText = clips.some((c) => c.textContent === "CatCut E2E Title");
+          const textClip = clips.find((c) => c.textContent === "CatCut E2E Title");
+          const hasScaledPct = typeof textClip?.scale === "number" && textClip.scale > 100;
           const mirrored = clips.every(
             (c) => typeof c.timelineStart === "number" && c.timelineStart === c.startTime,
           );
@@ -261,13 +272,14 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
             Array.isArray(raw.timelines) &&
             raw.timelines.length >= 1 &&
             (raw.timelines[0]?.overlayClips?.length ?? 0) === clips.length;
-          return clips.length === 3 && hasText && mirrored && timelinesSynced;
+          return clips.length === 3 && Boolean(textClip) && hasScaledPct && mirrored && timelinesSynced;
         },
         { timeout: 15_000, intervals: [250] },
       )
       .toBe(true);
 
-    // 6. Real FFmpeg Still Frame export via ExportStillFrameModal.
+    // 6. Real FFmpeg Still Frame export via ExportStillFrameModal (opened from Player overflow menu).
+    await mainWindow.getByTestId("player-overflow-menu-btn").click();
     await mainWindow.getByTestId("player-capture-still-btn").click();
     await expect(mainWindow.getByTestId("still-name-input")).toBeVisible();
     await mainWindow.getByTestId("still-folder-input").fill(exportDir);

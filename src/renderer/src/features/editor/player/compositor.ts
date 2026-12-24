@@ -249,12 +249,14 @@ export function captureCompositeFrame(options: CaptureCompositeFrameOptions): st
 
       if (clip.type === "text" && clip.textContent) {
         ctx.save();
-        ctx.globalAlpha = Math.max(0, Math.min(1, evaluated.opacity));
+        ctx.globalAlpha = Math.max(0, Math.min(1, evaluated.opacity / 100));
         const cx = width * (0.5 + evaluated.positionX / 100);
         const cy = height * (0.5 + evaluated.positionY / 100);
         ctx.translate(cx, cy);
         ctx.rotate((evaluated.rotate * Math.PI) / 180);
-        ctx.scale(evaluated.scale * evaluated.scaleX, evaluated.scale * evaluated.scaleY);
+        const scaleXPercent = clip.uniformScale !== false ? evaluated.scale : evaluated.scaleX;
+        const scaleYPercent = clip.uniformScale !== false ? evaluated.scale : evaluated.scaleY;
+        ctx.scale(scaleXPercent / 100, scaleYPercent / 100);
         const fontSize = Math.max(12, Math.round(evaluated.fontSize));
         const family = clip.fontFamily || "Inter";
         ctx.font = `${fontSize}px "${family}", sans-serif`;

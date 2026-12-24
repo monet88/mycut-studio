@@ -62,8 +62,8 @@ function makeProject(overrides: Partial<Project> = {}): Project {
         trackIndex: 0,
         transitionOut: { transitionId: "fade", duration: 1 },
         keyframes: [
-          { time: 0, opacity: 1, positionX: 0, positionY: 0 },
-          { time: 10, opacity: 0.5, positionX: 10, positionY: 5 },
+          { time: 0, opacity: 100, positionX: 0, positionY: 0 },
+          { time: 10, opacity: 50, positionX: 10, positionY: 5 },
         ],
       },
       {
@@ -90,7 +90,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
         endTime: 8,
         positionX: 10,
         positionY: 10,
-        scale: 1,
+        scale: 100,
         rotate: 0,
         maskEnabled: true,
         masks: [{ shape: "circle", x: 0.5, y: 0.5, width: 0.5, height: 0.5 }],
@@ -143,7 +143,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
             endTime: 8,
             positionX: 10,
             positionY: 10,
-            scale: 1,
+            scale: 100,
             rotate: 0,
             maskEnabled: true,
             masks: [{ shape: "circle", x: 0.5, y: 0.5, width: 0.5, height: 0.5 }],
@@ -377,7 +377,10 @@ describe("Phase 5.9: EditorPlayer, WebGL2 Compositor, Interactive Stage & Functi
     // ExportModalShell is conditionally mounted (not in DOM initially)
     expect(document.body.querySelector('[data-testid="export-start-btn"]')).toBeNull();
 
-    // 1. ExportStillFrameModal
+    // 1. ExportStillFrameModal (opened via Player overflow menu)
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="player-overflow-menu-btn"]')!.click();
+    });
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="player-capture-still-btn"]')!.click();
     });
@@ -505,5 +508,91 @@ describe("Phase 5.9: EditorPlayer, WebGL2 Compositor, Interactive Stage & Functi
     });
     expect(video?.getAttribute("src")).toBe("/projects/proj_proxy_play/videos/orig.mp4");
     editorStore.setProxyEnabled(true);
+  });
+
+  it("auto-exits asset preview mode when adding media to timeline, selecting a clip, or scrubbing playhead", async () => {
+    const api = makeMockApi();
+    await act(async () => {
+      root.render(<EditorWorkspace api={api} locale="en" />);
+    });
+
+    const previewBtn = container.querySelector<HTMLButtonElement>('[data-testid="mediabin-preview-asset_v1"]')!;
+    expect(previewBtn).not.toBeNull();
+
+    // 1. Add MediaAsset to timeline clears previewAsset
+    await act(async () => {
+      previewBtn.click();
+    });
+    expect(container.querySelector('[data-testid="editor-player-status"]')?.textContent).toContain("clip1.mp4");
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="mediabin-add-asset_v1"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="editor-player-status"]')?.textContent).toBe("Player");
+
+    // 2. Selecting a timeline clip clears previewAsset
+    await act(async () => {
+      previewBtn.click();
+    });
+    expect(container.querySelector('[data-testid="editor-player-status"]')?.textContent).toContain("clip1.mp4");
+
+    await act(async () => {
+      editorStore.applyCommand(() => ({ selectedClipIds: ["v_1"] }));
+    });
+    expect(container.querySelector('[data-testid="editor-player-status"]')?.textContent).toBe("Player");
+
+    // 3. Scrubbing playhead clears previewAsset
+    await act(async () => {
+      previewBtn.click();
+    });
+    expect(container.querySelector('[data-testid="editor-player-status"]')?.textContent).toContain("clip1.mp4");
+
+    await act(async () => {
+      editorStore.applyCommand(() => ({ playheadSec: 4 }));
+    });
+    expect(container.querySelector('[data-testid="editor-player-status"]')?.textContent).toBe("Player");
+  });
+
+  it("renders SMPTE HH:MM:SS:FF timecode, 4 corner scale handles, and canonical uniformScale percentage transform", async () => {
+    const api = makeMockApi();
+    await act(async () => {
+      editorStore.applyCommand(() => ({ playheadSec: 3.5, selectedClipIds: ["t_1"] }));
+      root.render(<EditorWorkspace api={api} locale="en" />);
+    });
+
+    expect(container.querySelector('[data-testid="player-timecode"]')?.textContent).toBe(
+      "00:00:03:15 / 00:00:15:00",
+    );
+    expect(container.querySelector('[data-testid="player-aspect-select"]')?.textContent).toContain("Ratio");
+
+    expect(container.querySelector('[data-testid="stage-scale-handle-nw"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="stage-scale-handle-ne"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="stage-scale-handle-sw"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="stage-scale-handle"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="stage-rotate-handle"]')).not.toBeNull();
+
+    // Uniform scale: uses evaluated.scale (150 -> 1.5) instead of multiplying scale * scaleX
+    await act(async () => {
+      editorStore.applyCommand((curr) => ({
+        overlayClips: curr.overlayClips.map((c) =>
+          c.id === "t_1" ? { ...c, scale: 150, scaleX: 200, scaleY: 50, uniformScale: true, opacity: 80 } : c,
+        ),
+      }));
+    });
+    const stageBox = container.querySelector<HTMLElement>('[data-testid="stage-clip-t_1"]')!;
+    expect(stageBox.style.transform).toMatch(/scale\(1\.5(?:,\s*1\.5)?\)/);
+    expect(Number(stageBox.style.opacity)).toBeCloseTo(0.8, 2);
+
+    // Drag SE scale handle commits a single undoable percentage transform
+    const undoBefore = editorStore.getState().undoStack.length;
+    const seHandle = container.querySelector<HTMLElement>('[data-testid="stage-scale-handle"]')!;
+    await act(async () => {
+      seHandle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 100 }));
+      window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 140, clientY: 120 }));
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    });
+    expect(editorStore.getState().undoStack.length).toBe(undoBefore + 1);
+    const scaled = editorStore.getState().overlayClips.find((c) => c.id === "t_1");
+    expect(scaled?.scale).toBeGreaterThan(150);
   });
 });
