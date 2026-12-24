@@ -579,6 +579,9 @@ describe("Dual-UI serving, OTA precedence, and strict nonce CSP (Phase 3)", () =
       for (const route of ["/?legacy=1", "/project/cc_12345?legacy=1", "/trdemo", "/unknown-route"]) {
         const res = await fetch(`${srv.baseUrl}${route}`);
         expect(res.status, route).toBe(200);
+        expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+        expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+        expect(res.headers.get("x-frame-options")).toBe("DENY");
         extractCspNonce(res.headers.get("content-security-policy"));
         const html = await res.text();
         expect(html).toContain("LEAN_V2_UI");

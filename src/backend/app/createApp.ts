@@ -305,7 +305,13 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
 
   const app = express();
 
-  // 1. Auth strictly before any body parser so unextracted routes receive intact raw streams.
+  // 1. Defensive security headers + auth strictly before body parsers.
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Frame-Options", "DENY");
+    next();
+  });
   app.use(createHttpAuthMiddleware(sessionToken));
 
   // 2. Block sensitive bundle/source-map/env files (including percent-encoded & NTFS variants) before legacy or static serving.
