@@ -37,8 +37,8 @@ export async function generateReleaseManifest({
   releaseDate = new Date().toISOString(),
 } = {}) {
   const normalizedBase = String(baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, "");
-  const installerName = `CatCut-Setup-${version}.exe`;
-  const zipName = `CatCut-${version}-win.zip`;
+  const installerName = `MyCut-Setup-${version}.exe`;
+  const zipName = `MyCut-${version}-win.zip`;
   const installerPath = path.join(releaseDir, installerName);
   const zipPath = path.join(releaseDir, zipName);
 

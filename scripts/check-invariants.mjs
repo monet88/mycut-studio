@@ -224,7 +224,7 @@ export function findDisallowedBundleRequires(source, fileName = "server.cjs") {
 }
 
 const UI_STRING_ATTRS = new Set(["title", "placeholder", "aria-label", "alt", "aria-description"]);
-const ALLOWED_UI_LITERALS = new Set(["CatCut"]);
+const ALLOWED_UI_LITERALS = new Set(["CatCut", "MyCut"]);
 const SEMVER_TAG_RE = /^v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 const NON_WORD_UI_RE = /^[\s\d\p{P}\p{S}]+$/u;
 

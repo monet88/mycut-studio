@@ -482,7 +482,7 @@ export function Header({ api, locale, onVersionChange }: HeaderProps) {
         <div className="dash-header-brand">
           <span className="dash-logo">
             <CatCutMarkIcon width={17} height={17} />
-            <span>CatCut</span>
+            <span>MyCut</span>
           </span>
           {appVersion ? (
             <span className="dash-version-badge" data-testid="app-version">

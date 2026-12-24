@@ -86,10 +86,10 @@ describe("core/paths", () => {
     const env: NodeJS.ProcessEnv = { LOCALAPPDATA: rootA };
     const resolver = createPathResolver({ env, resourcesDir: rootA, cwd: rootA, platform: "win32", homedir: rootA });
 
-    expect(resolver.appDataDir).toBe(path.join(rootA, "CatCut", "User Data"));
+    expect(resolver.appDataDir).toBe(path.join(rootA, "MyCut", "User Data"));
     expect(resolver.resourcesDir).toBe(path.resolve(rootA));
-    expect(resolver.videosDir).toBe(path.join(rootA, "CatCut", "Videos"));
-    expect(resolver.audiosDir).toBe(path.join(rootA, "CatCut", "Audios"));
+    expect(resolver.videosDir).toBe(path.join(rootA, "MyCut", "Videos"));
+    expect(resolver.audiosDir).toBe(path.join(rootA, "MyCut", "Audios"));
     expect(resolver.uploadsDir).toBe(path.join(resolver.appDataDir, "uploads"));
     expect(resolver.jobsDir).toBe(path.join(resolver.appDataDir, "jobs"));
     expect(resolver.publicDir).toBe(path.join(resolver.appDataDir, "public"));
@@ -127,6 +127,12 @@ describe("core/paths", () => {
 
     expect(normalizeAudioDraftsDir("D:\\CatCut\\Audio", resolver.defaultAudiosDir)).toBe(
       path.join("D:\\CatCut", "Audios"),
+    );
+    expect(normalizeAudioDraftsDir("D:\\MyCut\\Audio", resolver.defaultAudiosDir)).toBe(
+      path.join("D:\\MyCut", "Audios"),
+    );
+    expect(normalizeAudioDraftsDir(resolver.defaultAudiosDir, resolver.defaultAudiosDir)).toBe(
+      resolver.defaultAudiosDir,
     );
   });
 

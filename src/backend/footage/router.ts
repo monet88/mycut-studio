@@ -98,19 +98,26 @@ function normalizeFootageExportDir(
   const localAppData =
     env.LOCALAPPDATA ||
     (platform === "win32" && env.USERPROFILE ? path.join(env.USERPROFILE, "AppData", "Local") : paths.appDataDir);
-  const fallback = path.join(localAppData, "CatCut", "Footage Videos");
+  const fallback = path.join(localAppData, "MyCut", "Footage Videos");
   if (typeof rawDir !== "string" || !rawDir.trim()) return fallback;
   const trimmed = rawDir.trim();
   if (/^[a-zA-Z]:[/\\]*$/.test(trimmed)) {
-    return path.join(`${trimmed.slice(0, 2)}\\`, "CatCut", "Footage Videos");
+    return path.join(`${trimmed.slice(0, 2)}\\`, "MyCut", "Footage Videos");
   }
   const resolved = path.resolve(trimmed);
   const normalized = resolved.toLowerCase().replace(/\\/g, "/");
-  if (normalized.endsWith("/catcut/footage videos") || normalized.endsWith("/catcut/footagevideos")) {
+  if (
+    normalized.endsWith("/mycut/footage videos") ||
+    normalized.endsWith("/mycut/footagevideos") ||
+    normalized.endsWith("/catcut/footage videos") ||
+    normalized.endsWith("/catcut/footagevideos")
+  ) {
     return resolved;
   }
-  if (normalized.endsWith("/catcut")) return path.join(resolved, "Footage Videos");
-  return path.join(resolved, "CatCut", "Footage Videos");
+  if (normalized.endsWith("/mycut") || normalized.endsWith("/catcut")) {
+    return path.join(resolved, "Footage Videos");
+  }
+  return path.join(resolved, "MyCut", "Footage Videos");
 }
 
 function resolveContainedNative(

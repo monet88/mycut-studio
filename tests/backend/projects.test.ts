@@ -1008,7 +1008,7 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
   it("startServer triggers consolidateDuplicateProjects on startup timer", async () => {
     const root = makeTempDir("catcut-start-consol-");
     const appDataDir = path.join(root, "userData");
-    const draftsDir = path.join(root, "CatCut", "User Data", "Projects");
+    const draftsDir = path.join(root, "MyCut", "User Data", "Projects");
     const masterDir = path.join(draftsDir, "Main");
     const dupDir = path.join(draftsDir, "Main (1)");
     mkdirSync(appDataDir, { recursive: true });

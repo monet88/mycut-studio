@@ -301,7 +301,7 @@ export class HotUpdater {
       if (state.bootAttempts >= 2) {
         const previousVersion = state.previousStableVersion;
         const previousExe = previousVersion
-          ? path.join(this.appsDir, previousVersion, "CatCut.exe")
+          ? path.join(this.appsDir, previousVersion, "MyCut.exe")
           : null;
         if (previousVersion && previousExe && this.fs.existsSync(previousExe)) {
           this.logger.warn(
@@ -315,7 +315,7 @@ export class HotUpdater {
             bootAttempts: 0,
             lastCheckedAt: state.lastCheckedAt,
           });
-          const stubExe = path.join(this.appsDir, "CatCut.exe");
+          const stubExe = path.join(this.appsDir, "MyCut.exe");
           const launchTarget = this.fs.existsSync(stubExe) ? stubExe : previousExe;
           try {
             this.spawnImpl(launchTarget, this.argv.slice(1), {
@@ -402,7 +402,7 @@ export class HotUpdater {
     if (!keepVersion) return;
     try {
       for (const entry of this.fs.readdirSync(this.appsDir)) {
-        if (entry === keepVersion || entry.toLowerCase() === "catcut.exe") continue;
+        if (entry === keepVersion || entry.toLowerCase() === "mycut.exe") continue;
         const fullPath = path.join(this.appsDir, entry);
         try {
           this.originalFs.rmSync(fullPath, { recursive: true, force: true });
@@ -588,7 +588,7 @@ export class HotUpdater {
       const manifest = await this.fetchManifestImpl(manifestUrl, {
         headers: this.buildRequestHeaders(manifestUrl, backendPort),
         timeoutMs: this.fetchTimeoutMs,
-        userAgent: `CatCut-PC/${this.factoryVersion}`,
+        userAgent: `MyCut-PC/${this.factoryVersion}`,
         validateUrl: this.createUrlValidator(),
       });
 
@@ -664,8 +664,8 @@ export class HotUpdater {
       this.isUpdating = true;
       const updatesDir = path.join(this.userDataDir, "updates");
       this.fs.mkdirSync(updatesDir, { recursive: true });
-      const tmpPath = path.join(updatesDir, `CatCut-Setup-${version}.exe.tmp`);
-      const finalPath = path.join(updatesDir, `CatCut-Setup-${version}.exe`);
+      const tmpPath = path.join(updatesDir, `MyCut-Setup-${version}.exe.tmp`);
+      const finalPath = path.join(updatesDir, `MyCut-Setup-${version}.exe`);
 
       try {
         emit({ status: "downloading", percent: 5 });
@@ -679,7 +679,7 @@ export class HotUpdater {
           {
             headers: this.buildRequestHeaders(installerUrl, backendPort),
             timeoutMs: this.downloadTimeoutMs,
-            userAgent: `CatCut-PC/${this.factoryVersion}`,
+            userAgent: `MyCut-PC/${this.factoryVersion}`,
             validateUrl,
             fs: this.fs,
           },
@@ -744,7 +744,7 @@ export class HotUpdater {
         {
           headers: this.buildRequestHeaders(bundleUrl, backendPort),
           timeoutMs: this.downloadTimeoutMs,
-          userAgent: `CatCut-PC/${this.factoryVersion}`,
+          userAgent: `MyCut-PC/${this.factoryVersion}`,
           validateUrl,
           fs: this.fs,
         },
@@ -774,7 +774,7 @@ export class HotUpdater {
             execDir,
             stagingDir,
             new Set([
-              "CatCut.exe",
+              "MyCut.exe",
               "app.asar",
               "logs",
               `${version}_staging`,
@@ -787,7 +787,7 @@ export class HotUpdater {
       }
 
       if (this.isPackaged) {
-        const exePath = path.join(stagingDir, "CatCut.exe");
+        const exePath = path.join(stagingDir, "MyCut.exe");
         const asarPath = path.join(stagingDir, "resources", "app.asar");
         if (
           !this.originalFs.existsSync(exePath) ||
@@ -795,7 +795,7 @@ export class HotUpdater {
           !this.originalFs.existsSync(asarPath) ||
           this.originalFs.statSync(asarPath).size < MIN_PACKAGED_ASAR_BYTES
         ) {
-          throw new Error("Invalid packaged OTA bundle: CatCut.exe or resources/app.asar is missing.");
+          throw new Error("Invalid packaged OTA bundle: MyCut.exe or resources/app.asar is missing.");
         }
         // Probe inside stagingDir before swapping targetDir or committing state.json.
         emit({
@@ -845,7 +845,7 @@ export class HotUpdater {
       });
 
       this.pendingInstallerPath = null;
-      this.pendingOtaExePath = this.isPackaged ? path.join(targetDir, "CatCut.exe") : null;
+      this.pendingOtaExePath = this.isPackaged ? path.join(targetDir, "MyCut.exe") : null;
 
       this.isUpdating = false;
       emit({ status: "ready", percent: 100, message: "Update ready to install." });
@@ -906,7 +906,7 @@ export class HotUpdater {
       return;
     }
 
-    const stubLauncher = path.join(this.appsDir, "CatCut.exe");
+    const stubLauncher = path.join(this.appsDir, "MyCut.exe");
     if (this.originalFs.existsSync(stubLauncher)) {
       try {
         this.spawnImpl("explorer.exe", [stubLauncher], {

@@ -224,7 +224,7 @@ describe("IPC handlers", () => {
     const appInfo = await h.handles.get("catcut:get-app-info")!(TRUSTED_EVENT);
     const foxInfo = await h.handles.get("fox:get-app-info")!(TRUSTED_EVENT);
     expect(appInfo).toEqual({
-      name: "CatCut",
+      name: "MyCut",
       version: "1.0.3",
       port: 6500,
       userData: h.userDataDir,

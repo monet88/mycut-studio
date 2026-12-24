@@ -87,10 +87,10 @@ jobs:
       - name: Upload release artifacts
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: catcut-windows-x64-${{ github.ref_name }}
+          name: mycut-windows-x64-${{ github.ref_name }}
           path: |
-            release/CatCut-Setup-*.exe
-            release/CatCut-*-win.zip
+            release/MyCut-Setup-*.exe
+            release/MyCut-*-win.zip
             release/SHA256SUMS.txt
             release/version.json
           retention-days: 30
@@ -103,8 +103,8 @@ jobs:
         run: |
           $tag = $env:GITHUB_REF_NAME
           $files = @(
-            (Get-Item release/CatCut-Setup-*.exe).FullName,
-            (Get-Item release/CatCut-*-win.zip).FullName,
+            (Get-Item release/MyCut-Setup-*.exe).FullName,
+            (Get-Item release/MyCut-*-win.zip).FullName,
             "release/SHA256SUMS.txt",
             "release/version.json"
           )
@@ -112,5 +112,5 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag @files --clobber
           } else {
-            gh release create $tag --draft --title "CatCut $tag" --generate-notes @files
+            gh release create $tag --draft --title "MyCut $tag" --generate-notes @files
           }

@@ -12,7 +12,7 @@ import { cleanupTempDir } from "../helpers/electron-test-utils";
 const ROOT = path.resolve(__dirname, "../..");
 const RELEASE_DIR = path.join(ROOT, "release");
 const UNPACKED_DIR = path.join(RELEASE_DIR, "win-unpacked");
-const PACKAGED_EXE = path.join(UNPACKED_DIR, "CatCut.exe");
+const PACKAGED_EXE = path.join(UNPACKED_DIR, "MyCut.exe");
 const RESOURCES_DIR = path.join(UNPACKED_DIR, "resources");
 const ASAR_PATH = path.join(RESOURCES_DIR, "app.asar");
 const ELECTRON_DIST_EXE = path.join(ROOT, "node_modules", "electron", "dist", "electron.exe");
@@ -82,17 +82,17 @@ function normalizeAsarEntry(entry: string): string {
 }
 
 describe("Packaged Windows artifacts (ADR 0004)", () => {
-  it("produces win-unpacked/CatCut.exe, NSIS per-user setup, x64 zip, SHA256SUMS.txt, and version.json", () => {
+  it("produces win-unpacked/MyCut.exe, NSIS per-user setup, x64 zip, SHA256SUMS.txt, and version.json", () => {
     expect(existsSync(PACKAGED_EXE)).toBe(true);
     expect(statSync(PACKAGED_EXE).isFile()).toBe(true);
     expect(existsSync(ASAR_PATH)).toBe(true);
 
-    const setupName = "CatCut-Setup-1.0.3.exe";
+    const setupName = "MyCut-Setup-1.0.3.exe";
     const setupPath = path.join(RELEASE_DIR, setupName);
     expect(existsSync(setupPath), `Missing NSIS installer: ${setupPath}`).toBe(true);
     expect(statSync(setupPath).size).toBeGreaterThan(1_000_000);
 
-    const zipName = "CatCut-1.0.3-win.zip";
+    const zipName = "MyCut-1.0.3-win.zip";
     const zipPath = path.join(RELEASE_DIR, zipName);
     expect(existsSync(zipPath), `Missing x64 zip: ${zipPath}`).toBe(true);
     expect(statSync(zipPath).size).toBeGreaterThan(1_000_000);
@@ -117,7 +117,7 @@ describe("Packaged Windows artifacts (ADR 0004)", () => {
     expect(manifest.installerSize).toBe(statSync(setupPath).size);
   });
 
-  it("flips all 7 ADR 0004 fuses on CatCut.exe without mutating node_modules/electron/dist", async () => {
+  it("flips all 7 ADR 0004 fuses on MyCut.exe without mutating node_modules/electron/dist", async () => {
     const wire = await getCurrentFuseWire(PACKAGED_EXE);
     expect(wire[FuseV1Options.RunAsNode]).toBe(FuseState.DISABLE);
     expect(wire[FuseV1Options.EnableCookieEncryption]).toBe(FuseState.DISABLE);

@@ -155,39 +155,44 @@ export function normalizeDraftsDir(rawDir: unknown, fallbackDir: string): string
   if (typeof rawDir !== "string" || !rawDir.trim()) return fallbackDir;
   const trimmed = rawDir.trim();
   if (/^[a-zA-Z]:[/\\]*$/.test(trimmed)) {
-    return path.join(`${trimmed.slice(0, 2)}\\`, "Catcut", "Catcut Projects");
+    return path.join(`${trimmed.slice(0, 2)}\\`, "MyCut", "MyCut Projects");
   }
   const resolved = path.resolve(trimmed);
   const normalized = resolved.toLowerCase().replace(/\\/g, "/");
   if (
     normalized.endsWith("/user data/projects") ||
+    normalized.endsWith("/mycut/mycut projects") ||
+    normalized.endsWith("/mycut projects") ||
     normalized.endsWith("/catcut/catcut projects") ||
     normalized.endsWith("/catcut projects")
   ) {
     return resolved;
   }
+  if (normalized.endsWith("/mycut")) {
+    return path.join(resolved, "MyCut Projects");
+  }
   if (normalized.endsWith("/catcut")) {
     return path.join(resolved, "Catcut Projects");
   }
-  return path.join(resolved, "Catcut", "Catcut Projects");
+  return path.join(resolved, "MyCut", "MyCut Projects");
 }
 
 export function normalizeAudioDraftsDir(rawDir: unknown, fallbackDir: string): string {
   if (typeof rawDir !== "string" || !rawDir.trim()) return fallbackDir;
   const trimmed = rawDir.trim();
   if (/^[a-zA-Z]:[/\\]*$/.test(trimmed)) {
-    return path.join(`${trimmed.slice(0, 2)}\\`, "CatCut", "Audios");
+    return path.join(`${trimmed.slice(0, 2)}\\`, "MyCut", "Audios");
   }
   const resolved = path.resolve(trimmed);
   const normalized = resolved.toLowerCase().replace(/\\/g, "/");
-  if (normalized.endsWith("/catcut/audios")) return resolved;
-  if (normalized.endsWith("/catcut/audio")) {
+  if (normalized.endsWith("/mycut/audios") || normalized.endsWith("/catcut/audios")) return resolved;
+  if (normalized.endsWith("/mycut/audio") || normalized.endsWith("/catcut/audio")) {
     return path.join(path.dirname(resolved), "Audios");
   }
-  if (normalized.endsWith("/catcut")) {
+  if (normalized.endsWith("/mycut") || normalized.endsWith("/catcut")) {
     return path.join(resolved, "Audios");
   }
-  return path.join(resolved, "CatCut", "Audios");
+  return path.join(resolved, "MyCut", "Audios");
 }
 
 function readRawServerConfig(configPath: string, fsImpl: PathsFsLike): Record<string, unknown> {
@@ -228,7 +233,7 @@ export function createPathResolver(options: BackendPathsOptions = {}): BackendPa
     const localAppData =
       env.LOCALAPPDATA ||
       (getPlatform() === "win32" && env.USERPROFILE ? path.join(env.USERPROFILE, "AppData", "Local") : "");
-    return localAppData ? path.join(localAppData, "CatCut", "User Data") : getCwd();
+    return localAppData ? path.join(localAppData, "MyCut", "User Data") : getCwd();
   };
 
   const getUserDataDir = (): string => {
@@ -250,15 +255,15 @@ export function createPathResolver(options: BackendPathsOptions = {}): BackendPa
 
   const getServerConfigPath = (): string => path.join(getAppDataDir(), "server_config.json");
   const getDefaultDraftsDir = (): string =>
-    path.join(getLocalAppData(getAppDataDir()), "CatCut", "User Data", "Projects");
+    path.join(getLocalAppData(getAppDataDir()), "MyCut", "User Data", "Projects");
   const getDefaultVideosDir = (): string =>
-    path.join(getLocalAppData(getAppDataDir()), "CatCut", "Videos");
+    path.join(getLocalAppData(getAppDataDir()), "MyCut", "Videos");
   const getDefaultAudiosDir = (): string =>
-    path.join(getLocalAppData(getAppDataDir()), "CatCut", "Audios");
+    path.join(getLocalAppData(getAppDataDir()), "MyCut", "Audios");
   const getDefaultMaterialsDir = (): string => {
     if (getPlatform() === "win32") {
       try {
-        if (fsImpl.existsSync("D:\\")) return path.resolve("D:\\CatCut\\CatCut Materials");
+        if (fsImpl.existsSync("D:\\")) return path.resolve("D:\\MyCut\\MyCut Materials");
       } catch {
         // Fall through to appDataDir/uploads.
       }

@@ -1,8 +1,8 @@
 import nodeFs from "node:fs";
 import path from "node:path";
 
-export const APP_NAME = "CatCut";
-export const APP_USER_MODEL_ID = "com.catcut.desktop";
+export const APP_NAME = "MyCut";
+export const APP_USER_MODEL_ID = "com.mycut.desktop";
 export const DEFAULT_BACKEND_PORT = 6500;
 export const BACKEND_PORT_RANGE = 100;
 export const BACKEND_READY_TIMEOUT_MS = 45_000;

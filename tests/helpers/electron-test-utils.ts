@@ -78,7 +78,7 @@ function createIsolatedElectronEnv(prefix: string): {
   const tempRoot = mkdtempSync(path.join(os.tmpdir(), prefix));
   const localAppData = path.join(tempRoot, "LocalAppData");
   const appData = path.join(tempRoot, "Roaming");
-  const userDataDir = path.join(localAppData, "CatCut", "User Data");
+  const userDataDir = path.join(localAppData, "MyCut", "User Data");
   mkdirSync(userDataDir, { recursive: true });
   mkdirSync(appData, { recursive: true });
   writeFileSync(path.join(userDataDir, "server_config.json"), JSON.stringify({ telemetryEnabled: false }), "utf8");

@@ -214,7 +214,7 @@ export function fetchManifestJson(
   const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS;
   const maxBytes = options.maxBytes ?? MAX_MANIFEST_BYTES;
   const initialHeaders: Record<string, string> = {
-    "User-Agent": options.userAgent ?? "CatCut-PC",
+    "User-Agent": options.userAgent ?? "MyCut-PC",
     "Cache-Control": "no-cache",
     Pragma: "no-cache",
     ...options.headers,
@@ -318,7 +318,7 @@ export function downloadAndHashFile(
   const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS;
   const fsImpl = options.fs ?? nodeFs;
   const initialHeaders: Record<string, string> = {
-    "User-Agent": options.userAgent ?? "CatCut-PC",
+    "User-Agent": options.userAgent ?? "MyCut-PC",
     ...options.headers,
   };
 

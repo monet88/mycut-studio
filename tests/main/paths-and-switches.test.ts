@@ -42,8 +42,8 @@ afterEach(() => {
 
 describe("paths resolution", () => {
   it("exports stable runtime constants", () => {
-    expect(APP_NAME).toBe("CatCut");
-    expect(APP_USER_MODEL_ID).toBe("com.catcut.desktop");
+    expect(APP_NAME).toBe("MyCut");
+    expect(APP_USER_MODEL_ID).toBe("com.mycut.desktop");
     expect(DEFAULT_BACKEND_PORT).toBe(6500);
     expect(BACKEND_PORT_RANGE).toBe(100);
     expect(BACKEND_READY_TIMEOUT_MS).toBe(45_000);
@@ -69,11 +69,11 @@ describe("paths resolution", () => {
     });
 
     expect(paths.localAppDataDir).toBe(localAppData);
-    expect(paths.catcutRootDir).toBe(path.join(localAppData, "CatCut"));
-    expect(paths.userDataDir).toBe(path.join(localAppData, "CatCut", "User Data"));
-    expect(paths.appsDir).toBe(path.join(localAppData, "CatCut", "Apps"));
-    expect(paths.videosDir).toBe(path.join(localAppData, "CatCut", "Videos"));
-    expect(paths.audiosDir).toBe(path.join(localAppData, "CatCut", "Audios"));
+    expect(paths.catcutRootDir).toBe(path.join(localAppData, "MyCut"));
+    expect(paths.userDataDir).toBe(path.join(localAppData, "MyCut", "User Data"));
+    expect(paths.appsDir).toBe(path.join(localAppData, "MyCut", "Apps"));
+    expect(paths.videosDir).toBe(path.join(localAppData, "MyCut", "Videos"));
+    expect(paths.audiosDir).toBe(path.join(localAppData, "MyCut", "Audios"));
     expect(paths.preloadPath).toBe(path.resolve(mainDir, "../preload/index.js"));
     expect(paths.resourcesDir).toBe(resourcesPath);
     expect(paths.factoryDistDir).toBe(path.join(appPath, "ui"));
@@ -230,8 +230,8 @@ describe("startup switches", () => {
       { isPackaged: false, totalMemBytes: 16 * gib },
     );
     expect(applied.switches).toEqual(normalUnpackaged.switches);
-    expect(setName).toHaveBeenCalledWith("CatCut");
-    expect(setAppUserModelId).toHaveBeenCalledWith("com.catcut.desktop");
+    expect(setName).toHaveBeenCalledWith("MyCut");
+    expect(setAppUserModelId).toHaveBeenCalledWith("com.mycut.desktop");
     expect(appendSwitch).toHaveBeenCalledWith("remote-debugging-port", "9223");
     expect(appendSwitch).toHaveBeenCalledWith("enable-gpu-rasterization");
   });

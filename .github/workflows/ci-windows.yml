@@ -100,7 +100,7 @@ jobs:
       - name: Verify packaged fuses, ASAR & RunAsNode block
         run: pnpm run test:packaged
 
-      - name: Run Playwright packaged CatCut.exe smoke
+      - name: Run Playwright packaged MyCut.exe smoke
         run: pnpm run test:e2e:packaged
 
       - name: Upload Playwright report and test results
@@ -117,10 +117,10 @@ jobs:
         if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: catcut-windows-x64-release
+          name: mycut-windows-x64-release
           path: |
-            release/CatCut-Setup-*.exe
-            release/CatCut-*-win.zip
+            release/MyCut-Setup-*.exe
+            release/MyCut-*-win.zip
             release/SHA256SUMS.txt
             release/version.json
           retention-days: 14

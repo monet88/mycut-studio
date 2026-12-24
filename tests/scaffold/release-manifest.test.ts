@@ -28,8 +28,8 @@ describe("generateReleaseManifest", () => {
     try {
       const setupBytes = Buffer.from("MZ-fake-nsis-installer-payload");
       const zipBytes = Buffer.from("PK-fake-zip-archive-payload");
-      const setupName = "CatCut-Setup-1.0.3.exe";
-      const zipName = "CatCut-1.0.3-win.zip";
+      const setupName = "MyCut-Setup-1.0.3.exe";
+      const zipName = "MyCut-1.0.3-win.zip";
 
       writeFileSync(path.join(releaseDir, setupName), setupBytes);
       writeFileSync(path.join(releaseDir, zipName), zipBytes);

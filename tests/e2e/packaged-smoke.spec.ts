@@ -23,9 +23,9 @@ import {
 } from "../helpers/electron-test-utils";
 
 const ROOT = path.resolve(__dirname, "../..");
-const PACKAGED_EXE = path.join(ROOT, "release", "win-unpacked", "CatCut.exe");
+const PACKAGED_EXE = path.join(ROOT, "release", "win-unpacked", "MyCut.exe");
 
-test("Packaged CatCut.exe smoke: ASAR boot, preload, catalogs, auth, project creation, offline updater, clean teardown", async ({ browserName: _browserName }, testInfo) => {
+test("Packaged MyCut.exe smoke: ASAR boot, preload, catalogs, auth, project creation, offline updater, clean teardown", async ({ browserName: _browserName }, testInfo) => {
   if (!existsSync(PACKAGED_EXE)) {
     throw new Error(`Missing packaged executable at ${PACKAGED_EXE}. Run "pnpm run package" first.`);
   }

@@ -393,8 +393,8 @@ describe("HotUpdater", () => {
       env: { CATCUT_UPDATE_ALLOWED_HOSTS: "cdn.example.com, 127.0.0.1" },
     });
     expect(packagedValidator("https://updates.example.com/CatCut.zip")).toBe(true);
-    expect(packagedValidator("https://cdn.example.com/CatCut.exe")).toBe(true);
-    expect(packagedValidator("https://evil.example.com/CatCut.exe")).toBe(false);
+    expect(packagedValidator("https://cdn.example.com/MyCut.exe")).toBe(true);
+    expect(packagedValidator("https://evil.example.com/MyCut.exe")).toBe(false);
     expect(packagedValidator("http://127.0.0.1:8080/CatCut.zip")).toBe(false);
     expect(packagedValidator("http://updates.example.com/CatCut.zip")).toBe(false);
 
@@ -447,10 +447,10 @@ describe("HotUpdater", () => {
     expect(mismatch.success).toBe(false);
     expect(mismatch.error).toMatch(/SHA256 integrity mismatch/);
     expect(
-      existsSync(path.join(updater.getUserDataDir(), "updates", "CatCut-Setup-1.1.0.exe.tmp")),
+      existsSync(path.join(updater.getUserDataDir(), "updates", "MyCut-Setup-1.1.0.exe.tmp")),
     ).toBe(false);
     expect(
-      existsSync(path.join(updater.getUserDataDir(), "updates", "CatCut-Setup-1.1.0.exe")),
+      existsSync(path.join(updater.getUserDataDir(), "updates", "MyCut-Setup-1.1.0.exe")),
     ).toBe(false);
     expect(readFileSync(path.join(updater.getUserDataDir(), "state.json"), "utf-8")).toBe(stateBefore);
     expect(sent.some((event) => event.channel === UPDATE_IPC_CHANNELS.PROGRESS)).toBe(true);
@@ -492,10 +492,10 @@ describe("HotUpdater", () => {
     writeFileSync(path.join(unpackagedSrc, "dist", "index.html"), "<html>v1.2.0</html>", "utf-8");
     const unpackagedZip = createZipArchive(unpackagedSrc, path.join(workDir, "unpackaged.zip"));
 
-    // Build real packaged OTA zip (CatCut.exe >= 1MB, resources/app.asar >= 100KB).
+    // Build real packaged OTA zip (MyCut.exe >= 1MB, resources/app.asar >= 100KB).
     const packagedSrc = path.join(workDir, "packaged");
     mkdirSync(path.join(packagedSrc, "resources"), { recursive: true });
-    writeFileSync(path.join(packagedSrc, "CatCut.exe"), Buffer.alloc(1024 * 1024 + 16, 0x4d));
+    writeFileSync(path.join(packagedSrc, "MyCut.exe"), Buffer.alloc(1024 * 1024 + 16, 0x4d));
     writeFileSync(
       path.join(packagedSrc, "resources", "app.asar"),
       Buffer.alloc(100 * 1024 + 16, 0x41),
@@ -559,7 +559,7 @@ describe("HotUpdater", () => {
     const fakeExecDir = path.join(workDir, "exec-dir");
     mkdirSync(path.join(fakeExecDir, "resources", "bin"), { recursive: true });
     mkdirSync(path.join(fakeExecDir, "logs"), { recursive: true });
-    writeFileSync(path.join(fakeExecDir, "CatCut.exe"), "old-exe");
+    writeFileSync(path.join(fakeExecDir, "MyCut.exe"), "old-exe");
     writeFileSync(path.join(fakeExecDir, "shared.dll"), "dll-data");
     writeFileSync(path.join(fakeExecDir, "resources", "bin", "ffmpeg.exe"), "ffmpeg-data");
     writeFileSync(path.join(fakeExecDir, "logs", "app.log"), "skip-me");
@@ -569,7 +569,7 @@ describe("HotUpdater", () => {
     const packaged = createUpdaterFixture({
       isPackaged: true,
       factoryVersion: "1.0.3",
-      execPath: path.join(fakeExecDir, "CatCut.exe"),
+      execPath: path.join(fakeExecDir, "MyCut.exe"),
       env: { CATCUT_UPDATE_URL: "https://updates.example.com/version.json" },
       spawn: probeSpawn as unknown as HotUpdaterOptions["spawn"],
       electronApp: packagedApp,
@@ -606,12 +606,12 @@ describe("HotUpdater", () => {
     expect(statSync(path.join(stagedDir, "shared.dll")).ino).toBe(
       statSync(path.join(fakeExecDir, "shared.dll")).ino,
     );
-    expect(statSync(path.join(stagedDir, "CatCut.exe")).size).toBeGreaterThanOrEqual(1024 * 1024);
+    expect(statSync(path.join(stagedDir, "MyCut.exe")).size).toBeGreaterThanOrEqual(1024 * 1024);
     expect(statSync(path.join(stagedDir, "resources", "app.asar")).size).toBeGreaterThanOrEqual(
       100 * 1024,
     );
     expect(probeSpawn).toHaveBeenCalledWith(
-      path.join(preSwapStagingDir, "CatCut.exe"),
+      path.join(preSwapStagingDir, "MyCut.exe"),
       ["--catcut-verify-ota"],
       expect.objectContaining({ cwd: preSwapStagingDir, windowsHide: true, stdio: "ignore" }),
     );
@@ -630,7 +630,7 @@ describe("HotUpdater", () => {
       packaged.updater.relaunchApp();
       expect(probeSpawn).toHaveBeenLastCalledWith(
         "explorer.exe",
-        [path.join(stagedDir, "CatCut.exe")],
+        [path.join(stagedDir, "MyCut.exe")],
         expect.objectContaining({ detached: true, windowsHide: true }),
       );
       vi.advanceTimersByTime(180);
@@ -640,7 +640,7 @@ describe("HotUpdater", () => {
     }
   });
 
-  it("follows relaunchApp fallback order: installer -> stub CatCut.exe -> pendingOtaExePath -> app.relaunch", async () => {
+  it("follows relaunchApp fallback order: installer -> stub MyCut.exe -> pendingOtaExePath -> app.relaunch", async () => {
     const installerBytes = Buffer.from("setup-exe-contents");
     const { url } = await startServer((req, res) => {
       if (req.url?.startsWith("/version.json")) {
@@ -662,7 +662,7 @@ describe("HotUpdater", () => {
 
     vi.useFakeTimers();
     try {
-      // 1. Installer priority over stub CatCut.exe.
+      // 1. Installer priority over stub MyCut.exe.
       const spawn1 = vi.fn(() => createFakeChild());
       const app1 = createMockApp(false);
       const { win: win1 } = createMockWindow();
@@ -672,11 +672,11 @@ describe("HotUpdater", () => {
         electronApp: app1,
         getAllWindows: () => [win1],
       });
-      writeFileSync(path.join(f1.updater.getAppsDir(), "CatCut.exe"), "stub");
+      writeFileSync(path.join(f1.updater.getAppsDir(), "MyCut.exe"), "stub");
       await f1.updater.checkForUpdates("1.0.3");
       expect((await f1.updater.performHotUpdate(win1, "1.0.3")).success).toBe(true);
-      const expectedInstaller = path.join(f1.updater.getUserDataDir(), "updates", "CatCut-Setup-1.3.0.exe");
-      const staleInstaller = path.join(f1.updater.getUserDataDir(), "updates", "CatCut-Setup-0.9.0.exe");
+      const expectedInstaller = path.join(f1.updater.getUserDataDir(), "updates", "MyCut-Setup-1.3.0.exe");
+      const staleInstaller = path.join(f1.updater.getUserDataDir(), "updates", "MyCut-Setup-0.9.0.exe");
       writeFileSync(staleInstaller, "stale");
       f1.updater.cleanupOldInstallerDownloads();
       expect(existsSync(expectedInstaller)).toBe(true);
@@ -693,7 +693,7 @@ describe("HotUpdater", () => {
       vi.advanceTimersByTime(180);
       expect(app1.quit).toHaveBeenCalledTimes(1);
 
-      // 2. Stub Apps/CatCut.exe fallback when no pending installer exists.
+      // 2. Stub Apps/MyCut.exe fallback when no pending installer exists.
       const spawn2 = vi.fn(() => createFakeChild());
       const app2 = createMockApp(false);
       const f2 = createUpdaterFixture({
@@ -701,7 +701,7 @@ describe("HotUpdater", () => {
         electronApp: app2,
         getAllWindows: () => [],
       });
-      const stubPath = path.join(f2.updater.getAppsDir(), "CatCut.exe");
+      const stubPath = path.join(f2.updater.getAppsDir(), "MyCut.exe");
       writeFileSync(stubPath, "stub");
       f2.updater.relaunchApp();
       expect(spawn2).toHaveBeenCalledWith(
@@ -761,10 +761,10 @@ describe("HotUpdater", () => {
       isPackaged: true,
       spawn: spawnMock as unknown as HotUpdaterOptions["spawn"],
       electronApp: appMock,
-      argv: ["CatCut.exe", "--restarted"],
+      argv: ["MyCut.exe", "--restarted"],
     });
-    const prevExe = path.join(p.updater.getAppsDir(), "1.1.0", "CatCut.exe");
-    const stubExe = path.join(p.updater.getAppsDir(), "CatCut.exe");
+    const prevExe = path.join(p.updater.getAppsDir(), "1.1.0", "MyCut.exe");
+    const stubExe = path.join(p.updater.getAppsDir(), "MyCut.exe");
     mkdirSync(path.dirname(prevExe), { recursive: true });
     writeFileSync(prevExe, "prev-exe");
     writeFileSync(stubExe, "stub-exe");
@@ -803,7 +803,7 @@ describe("HotUpdater", () => {
       });
       const keepDir = path.join(c.updater.getAppsDir(), "1.2.0");
       const oldDir = path.join(c.updater.getAppsDir(), "1.0.0");
-      const keepStub = path.join(c.updater.getAppsDir(), "CatCut.exe");
+      const keepStub = path.join(c.updater.getAppsDir(), "MyCut.exe");
       const updatesDir = path.join(c.updater.getUserDataDir(), "updates");
       mkdirSync(keepDir, { recursive: true });
       mkdirSync(oldDir, { recursive: true });
@@ -969,7 +969,7 @@ describe("HotUpdater", () => {
     const workDir = createTempDir("catcut-probe-fail-");
     const packagedSrc = path.join(workDir, "packaged");
     mkdirSync(path.join(packagedSrc, "resources"), { recursive: true });
-    writeFileSync(path.join(packagedSrc, "CatCut.exe"), Buffer.alloc(1024 * 1024 + 16, 0x4d));
+    writeFileSync(path.join(packagedSrc, "MyCut.exe"), Buffer.alloc(1024 * 1024 + 16, 0x4d));
     writeFileSync(path.join(packagedSrc, "resources", "app.asar"), Buffer.alloc(100 * 1024 + 16, 0x41));
     const packagedZip = createZipArchive(packagedSrc, path.join(workDir, "packaged.zip"));
 
@@ -1161,12 +1161,12 @@ describe("HotUpdater", () => {
     // Packaged OTA ZIP extraction never overwrites existing sibling files in execDir via NTFS hardlink.
     const execDir = path.join(workDir, "exec-dir");
     mkdirSync(path.join(execDir, "resources"), { recursive: true });
-    writeFileSync(path.join(execDir, "CatCut.exe"), Buffer.alloc(1024 * 1024 + 8, 0x11));
+    writeFileSync(path.join(execDir, "MyCut.exe"), Buffer.alloc(1024 * 1024 + 8, 0x11));
     writeFileSync(path.join(execDir, "shared.dll"), "ORIGINAL_EXEC_DLL");
 
     const zipSrc = path.join(workDir, "zip-src");
     mkdirSync(path.join(zipSrc, "resources"), { recursive: true });
-    writeFileSync(path.join(zipSrc, "CatCut.exe"), Buffer.alloc(1024 * 1024 + 8, 0x22));
+    writeFileSync(path.join(zipSrc, "MyCut.exe"), Buffer.alloc(1024 * 1024 + 8, 0x22));
     writeFileSync(path.join(zipSrc, "resources", "app.asar"), Buffer.alloc(100 * 1024 + 8, 0x33));
     writeFileSync(path.join(zipSrc, "shared.dll"), "UPDATED_OTA_DLL");
     const otaZipBuf = createZipArchive(zipSrc, path.join(workDir, "ota-safe.zip"));
@@ -1174,7 +1174,7 @@ describe("HotUpdater", () => {
     const otaFixture = createUpdaterFixture({
       isPackaged: true,
       factoryVersion: "1.0.3",
-      execPath: path.join(execDir, "CatCut.exe"),
+      execPath: path.join(execDir, "MyCut.exe"),
       env: { CATCUT_UPDATE_URL: "https://updates.example.com/version.json" },
       spawn: (() => createFakeChild()) as unknown as HotUpdaterOptions["spawn"],
       electronApp: createMockApp(true),

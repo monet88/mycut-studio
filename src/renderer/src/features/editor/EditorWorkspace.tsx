@@ -940,7 +940,7 @@ export function EditorWorkspace({
               onClick={() => setMenuOpen((o) => !o)}
             >
               <CatCutMarkIcon width={16} height={16} />
-              <span>CatCut</span>
+              <span>MyCut</span>
             </button>
             {menuOpen ? (
               <div className="editor-menu-popover" role="menu" data-testid="editor-menu-popover">

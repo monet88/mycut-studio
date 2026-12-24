@@ -130,7 +130,7 @@ afterEach(() => {
 describe("Phase 2.5 satellite routers (CATCUT_FORBID_LEGACY_LOAD=1)", () => {
   it("serves system paths, favorites, masked settings/reset, verify-and-list-models, cache, diagnostic, and benchmark routes without legacy load", async () => {
     const temp = makeTempDir("catcut-sys-");
-    const appDataDir = path.join(temp, "CatCut", "User Data");
+    const appDataDir = path.join(temp, "MyCut", "User Data");
     const outsideDir = path.join(temp, "outside");
     const distDir = makeDistDir(temp);
     mkdirSync(appDataDir, { recursive: true });
