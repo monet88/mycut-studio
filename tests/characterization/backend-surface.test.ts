@@ -74,7 +74,7 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       resourcesDir: temp,
       activeDistDir: distDir,
       sessionToken: token,
-      env: { CATCUT_FORBID_LEGACY_LOAD: "1" },
+      env: { CATCUT_FORBID_LEGACY_LOAD: "1", CATCUT_ALLOW_LEGACY_FALLBACK: "1" },
     });
     const srv = await listenEphemeral(instance.app);
 
@@ -118,7 +118,15 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       expect(tsAllowed.status).toBe(200);
       expect(instance.isLegacyLoaded()).toBe(false);
 
-      const allowed = await fetch(`${srv.baseUrl}/api/export-video`, {
+      const exportAllowed = await fetch(`${srv.baseUrl}/api/export-video`, {
+        method: "POST",
+        headers: { "x-catcut-session": token, "content-type": "application/json" },
+        body: "{}",
+      });
+      expect(exportAllowed.status).toBe(400);
+      expect(instance.isLegacyLoaded()).toBe(false);
+
+      const allowed = await fetch(`${srv.baseUrl}/api/__nonexistent_legacy_probe__`, {
         method: "POST",
         headers: { "x-catcut-session": token, "content-type": "application/json" },
         body: "{}",
@@ -272,6 +280,7 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       resourcesDir: temp,
       activeDistDir: distDir,
       sessionToken: "legacy-frozen-token",
+      env: { CATCUT_ALLOW_LEGACY_FALLBACK: "1" },
       legacyLoader: loader,
     });
     const srv = await listenEphemeral(instance.app);
@@ -372,11 +381,11 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
     try {
       expect(app1.isLegacyLoaded()).toBe(false);
       const tsRoutes = app1.getRegisteredRoutes({ loadLegacy: false });
-      expect(tsRoutes).toHaveLength(176);
+      expect(tsRoutes).toHaveLength(177);
       const routes = app1.getRegisteredRoutes({ loadLegacy: true });
       expect(app1.isLegacyLoaded()).toBe(true);
       expect(routes).toHaveLength(177);
-      expect(routes.length - tsRoutes.length).toBe(1);
+      expect(routes.length - tsRoutes.length).toBe(0);
       expect(routes).toEqual(snapshot.routes);
 
       const apiRoutes = routes.filter((r) => r.path.startsWith("/api"));
@@ -439,7 +448,7 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       activeDistDir: distDir,
       sessionToken: "start-tok",
       startupCleanupDelayMs: 10,
-      env: { CATCUT_FORBID_LEGACY_LOAD: "1" },
+      env: { CATCUT_FORBID_LEGACY_LOAD: "1", CATCUT_ALLOW_LEGACY_FALLBACK: "1" },
     });
 
     try {
@@ -506,6 +515,7 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       resourcesDir: temp,
       activeDistDir: distDir,
       sessionToken: "caller-own-token",
+      env: { CATCUT_ALLOW_LEGACY_FALLBACK: "1" },
       legacyPath: stubAuthPath,
     });
     const appTokenless = createApp({
@@ -513,6 +523,7 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       resourcesDir: temp,
       activeDistDir: distDir,
       sessionToken: "",
+      env: { CATCUT_ALLOW_LEGACY_FALLBACK: "1" },
       legacyPath: stubAuthPath,
     });
 
@@ -742,6 +753,7 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       resourcesDir: temp,
       activeDistDir: distDir,
       sessionToken: "",
+      env: { CATCUT_ALLOW_LEGACY_FALLBACK: "1" },
       legacyLoader: () => {
         const fake = express();
         fake.get("/api/err-bad-status", (_req, _res, next) => {

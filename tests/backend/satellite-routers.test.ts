@@ -871,41 +871,90 @@ describe("Phase 2.5 satellite routers (CATCUT_FORBID_LEGACY_LOAD=1)", () => {
   });
 });
 
-describe("Lazy legacy fallback integration (Phase 5 route & raw stream)", () => {
-  it("stays unloaded across boot and TS routes, then lazily serves unextracted routes with auth and intact raw stream", async () => {
+describe("Legacy fallback opt-in & zero-legacy default (Phase 5.5)", () => {
+  it("keeps legacy unloaded by default (CATCUT_ALLOW_LEGACY_FALLBACK unset) and blocks legacy when CATCUT_FORBID_LEGACY_LOAD=1 overrides", async () => {
     const temp = makeTempDir("catcut-lazy-");
     const appDataDir = path.join(temp, "User Data");
     const distDir = makeDistDir(temp);
     mkdirSync(path.join(appDataDir, "uploads"), { recursive: true });
     const token = "lazy-tok";
 
-    const instance = createApp({
+    // 1. Default (CATCUT_ALLOW_LEGACY_FALLBACK unset): 177/177 TS routes served directly, unknown /api/* returns 404, zero legacy load.
+    const defaultApp = createApp({
       appDataDir,
       resourcesDir: path.join(ROOT, "out", "runtime"),
       activeDistDir: distDir,
       sessionToken: token,
       legacyPath: LEGACY_SERVER_SRC,
     });
+    const defaultSrv = await listenEphemeral(defaultApp.app);
+    try {
+      expect(defaultApp.isLegacyLoaded()).toBe(false);
+      expect((await fetch(`${defaultSrv.baseUrl}/`)).status).toBe(200);
+      expect((await fetch(`${defaultSrv.baseUrl}/api/system/paths`, { headers: { "x-catcut-session": token } })).status).toBe(200);
+      expect((await fetch(`${defaultSrv.baseUrl}/api/settings`, { headers: { "x-catcut-session": token } })).status).toBe(200);
+      expect((await fetch(`${defaultSrv.baseUrl}/api/tts/voices`, { headers: { "x-catcut-session": token } })).status).toBe(200);
+      expect(
+        (await fetch(`${defaultSrv.baseUrl}/api/cloned-voices/preview-pools`, { headers: { "x-catcut-session": token } })).status,
+      ).toBe(200);
+      expect((await fetch(`${defaultSrv.baseUrl}/api/export-video`, {
+        method: "POST",
+        headers: { "x-catcut-session": token, "content-type": "application/json" },
+        body: "{}",
+      })).status).toBe(400);
+      const missingRes = await fetch(`${defaultSrv.baseUrl}/api/__nonexistent_legacy_probe__`, {
+        headers: { "x-catcut-session": token },
+      });
+      expect(missingRes.status).toBe(404);
+      expect(await missingRes.json()).toEqual({ error: "Not Found" });
+      expect(defaultApp.isLegacyLoaded()).toBe(false);
+    } finally {
+      await defaultSrv.close();
+      defaultApp.dispose();
+    }
+
+    // 2. CATCUT_ALLOW_LEGACY_FALLBACK=1 + CATCUT_FORBID_LEGACY_LOAD=1: forbid overrides and returns 503 without loading legacy.
+    const forbidApp = createApp({
+      appDataDir,
+      resourcesDir: path.join(ROOT, "out", "runtime"),
+      activeDistDir: distDir,
+      sessionToken: token,
+      env: { CATCUT_ALLOW_LEGACY_FALLBACK: "1", CATCUT_FORBID_LEGACY_LOAD: "1" },
+      legacyPath: LEGACY_SERVER_SRC,
+    });
+    const forbidSrv = await listenEphemeral(forbidApp.app);
+    try {
+      const blockedRes = await fetch(`${forbidSrv.baseUrl}/api/__nonexistent_legacy_probe__`, {
+        headers: { "x-catcut-session": token },
+      });
+      expect(blockedRes.status).toBe(503);
+      expect(forbidApp.isLegacyLoaded()).toBe(false);
+    } finally {
+      await forbidSrv.close();
+      forbidApp.dispose();
+    }
+
+    // 3. Opt-in CATCUT_ALLOW_LEGACY_FALLBACK=1 (without forbid): TS routes still stay TS, unknown route triggers legacy load.
+    const instance = createApp({
+      appDataDir,
+      resourcesDir: path.join(ROOT, "out", "runtime"),
+      activeDistDir: distDir,
+      sessionToken: token,
+      env: { CATCUT_ALLOW_LEGACY_FALLBACK: "1" },
+      legacyPath: LEGACY_SERVER_SRC,
+    });
     const srv = await listenEphemeral(instance.app);
 
     try {
       expect(instance.isLegacyLoaded()).toBe(false);
-      expect((await fetch(`${srv.baseUrl}/`)).status).toBe(200);
-      expect((await fetch(`${srv.baseUrl}/api/system/paths`, { headers: { "x-catcut-session": token } })).status).toBe(200);
-      expect((await fetch(`${srv.baseUrl}/api/settings`, { headers: { "x-catcut-session": token } })).status).toBe(200);
-      expect((await fetch(`${srv.baseUrl}/api/tts/voices`, { headers: { "x-catcut-session": token } })).status).toBe(200);
-      expect(
-        (await fetch(`${srv.baseUrl}/api/cloned-voices/preview-pools`, { headers: { "x-catcut-session": token } })).status,
-      ).toBe(200);
-      expect(instance.isLegacyLoaded()).toBe(false);
 
       // Auth blocks unauthenticated request before legacy loads
-      const unauth = await fetch(`${srv.baseUrl}/api/export-video`, { method: "POST" });
+      const unauth = await fetch(`${srv.baseUrl}/api/__nonexistent_legacy_probe__`, { method: "POST" });
       expect(unauth.status).toBe(403);
       expect(instance.isLegacyLoaded()).toBe(false);
 
-      // Authenticated Phase 5 route triggers lazy load
-      const legacyRes = await fetch(`${srv.baseUrl}/api/export-video`, {
+      // Authenticated unknown route triggers lazy load when opt-in fallback is enabled
+      const legacyRes = await fetch(`${srv.baseUrl}/api/__nonexistent_legacy_probe__`, {
         method: "POST",
         headers: { "x-catcut-session": token, "content-type": "application/json" },
         body: "{}",
@@ -913,7 +962,7 @@ describe("Lazy legacy fallback integration (Phase 5 route & raw stream)", () => 
       expect(legacyRes.status).not.toBe(403);
       expect(instance.isLegacyLoaded()).toBe(true);
 
-      // Raw binary upload stream passes through intact without JSON body parser interception
+      // TS raw binary upload stream passes through intact without JSON body parser interception
       const rawPayload = Buffer.from([0x52, 0x49, 0x46, 0x46, 0x00, 0x01, 0xfe, 0xff, 0x42, 0x43]);
       const uploadUnauth = await fetch(`${srv.baseUrl}/api/cloned-voices/upload-sample?name=raw.wav`, {
         method: "POST",

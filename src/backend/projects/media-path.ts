@@ -78,7 +78,6 @@ export function verifyProjectOrDirectLinkPath(
     deps.paths.publicDir,
     deps.paths.clonedVoicesDir,
     deps.paths.audioDraftsDir,
-    ...(deps.approvedExportDirs?.getAllowedRoots() ?? []),
   ];
   return resolveContainedPath(canonical, sharedRoots, fsImpl) ? canonical : null;
 }

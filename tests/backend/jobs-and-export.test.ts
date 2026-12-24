@@ -581,7 +581,7 @@ describe("core export HTTP routes", () => {
     }
   });
 
-  it("performs dual-lookup on export-progress and forwards export-cancel to legacy when loaded", async () => {
+  it("serves export-progress, export-cancel, and export-performance-report directly from TS without legacyBridge", async () => {
     const temp = makeTempDir("catcut-be-dual-");
     const appDataDir = path.join(temp, "appdata");
     const distDir = path.join(temp, "dist");
@@ -591,7 +591,6 @@ describe("core export HTTP routes", () => {
 
     const paths = createPathResolver({ appDataDir, resourcesDir: temp, homedir: temp, cwd: temp });
     const exportJobs = createExportJobManager({ paths, killTree: vi.fn() });
-    const legacyCancelCalls: Array<unknown> = [];
 
     const instance = createApp({
       appDataDir,
@@ -600,44 +599,20 @@ describe("core export HTTP routes", () => {
       sessionToken: "tok",
       paths,
       exportJobs,
-      legacyLoader: () => {
-        const legacy = express();
-        legacy.use(express.json());
-        legacy.get("/api/legacy-trigger", (_req, res) => {
-          res.json({ ok: true });
-        });
-        legacy.get("/api/export-progress/:jobId", (req, res) => {
-          if (req.params.jobId === "legacy-job-1") {
-            res.json({ progress: 73, stage: "legacy-render", updatedAt: 123 });
-            return;
-          }
-          res.json({ progress: 0, stage: "idle" });
-        });
-        legacy.post("/api/export-cancel", (req, res) => {
-          legacyCancelCalls.push(req.body);
-          res.json({ success: true, killed: 2 });
-        });
-        legacy.get("/api/export-performance-report-latest", (_req, res) => {
-          res.json({ jobId: "legacy-rep-latest" });
-        });
-        legacy.get("/api/export-performance-report/:jobId", (req, res) => {
-          res.json({ jobId: req.params.jobId, source: "legacy" });
-        });
-        return legacy;
-      },
+      env: { CATCUT_FORBID_LEGACY_LOAD: "1" },
     });
     const srv = await listenEphemeral(instance.app);
     const headers = { "x-catcut-session": "tok", "content-type": "application/json" };
 
     try {
-      // Before legacy load: missing job returns idle without triggering lazy legacy load.
+      // Missing job returns idle without triggering legacy load.
       expect(await (await fetch(`${srv.baseUrl}/api/export-progress/unknown`, { headers })).json()).toEqual({
         progress: 0,
         stage: "idle",
       });
       expect(instance.isLegacyLoaded()).toBe(false);
 
-      // Register TS job and verify progress + cancel before legacy loads.
+      // Register TS job and verify progress + cancel.
       const tsJob = exportJobs.registerJob("ts-job-1", { aliases: ["proj-ts"] });
       tsJob.processes.add(makeFakeChild(404));
       exportJobs.updateProgress("ts-job-1", 55, "ts-stage");
@@ -647,22 +622,7 @@ describe("core export HTTP routes", () => {
       });
       expect(instance.isLegacyLoaded()).toBe(false);
 
-      // Trigger legacy load via an unextracted route.
-      expect((await fetch(`${srv.baseUrl}/api/legacy-trigger`, { headers })).status).toBe(200);
-      expect(instance.isLegacyLoaded()).toBe(true);
-
-      // Legacy-owned job progress falls through cleanly while TS job stays preferred.
-      expect(await (await fetch(`${srv.baseUrl}/api/export-progress/legacy-job-1`, { headers })).json()).toEqual({
-        progress: 73,
-        stage: "legacy-render",
-        updatedAt: 123,
-      });
-      expect(await (await fetch(`${srv.baseUrl}/api/export-progress/ts-job-1`, { headers })).json()).toMatchObject({
-        progress: 55,
-        stage: "ts-stage",
-      });
-
-      // Cancel forwards to legacy AND kills TS job, merging killed counts.
+      // Cancel kills TS job and cleans up seam dir without loading legacy.
       const seamDir = path.join(appDataDir, "jobs", "gl_seams", "ts-job-1");
       mkdirSync(seamDir, { recursive: true });
       const cancelRes = await fetch(`${srv.baseUrl}/api/export-cancel`, {
@@ -671,31 +631,22 @@ describe("core export HTTP routes", () => {
         body: JSON.stringify({ jobId: "ts-job-1", projectId: "proj-ts" }),
       });
       expect(cancelRes.status).toBe(200);
-      expect(await cancelRes.json()).toEqual({ success: true, killed: 3 });
+      expect(await cancelRes.json()).toEqual({ success: true, killed: 1 });
       expect(tsJob.isCancelled()).toBe(true);
       expect(existsSync(seamDir)).toBe(false);
-      expect(legacyCancelCalls).toEqual([{ jobId: "ts-job-1", projectId: "proj-ts" }]);
 
-      // Performance reports fall back to legacy when TS store misses and legacy is loaded.
-      expect(await (await fetch(`${srv.baseUrl}/api/export-performance-report-latest`, { headers })).json()).toEqual({
-        jobId: "legacy-rep-latest",
-      });
-      expect(await (await fetch(`${srv.baseUrl}/api/export-performance-report/leg-99`, { headers })).json()).toEqual({
-        jobId: "leg-99",
-        source: "legacy",
-      });
+      // Missing performance reports return 404 from TS.
+      expect((await fetch(`${srv.baseUrl}/api/export-performance-report-latest`, { headers })).status).toBe(404);
+      expect((await fetch(`${srv.baseUrl}/api/export-performance-report/leg-99`, { headers })).status).toBe(404);
 
-      // Cancel with zero TS kills still forwards through merged count path and accepts form-encoded bodies.
-      const legacyOnlyCancel = await fetch(`${srv.baseUrl}/api/export-cancel`, {
+      // Cancel with zero TS kills accepts form-encoded bodies.
+      const emptyCancel = await fetch(`${srv.baseUrl}/api/export-cancel`, {
         method: "POST",
         headers: { "x-catcut-session": "tok", "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ jobId: "legacy-job-1" }).toString(),
+        body: new URLSearchParams({ jobId: "missing-job" }).toString(),
       });
-      expect(await legacyOnlyCancel.json()).toEqual({ success: true, killed: 2 });
-      expect(legacyCancelCalls).toEqual([
-        { jobId: "ts-job-1", projectId: "proj-ts" },
-        { jobId: "legacy-job-1" },
-      ]);
+      expect(await emptyCancel.json()).toEqual({ success: true, killed: 0 });
+      expect(instance.isLegacyLoaded()).toBe(false);
     } finally {
       await srv.close();
       instance.dispose();

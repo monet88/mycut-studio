@@ -1,8 +1,7 @@
 import nodeFs from "node:fs";
 import path from "node:path";
-import express, { type NextFunction, type Request, type Response, type Router } from "express";
+import express, { type Router } from "express";
 import { WINDOWS_RESERVED_NAME_RE } from "../../shared/contracts";
-import type { LegacyBridge } from "../app/legacy-bridge";
 import { errorMessage, HttpError, sendError } from "../core/errors";
 import { isPathInsideRoot, resolveContainedPath, type BackendPaths, type ContainFsLike } from "../core/paths";
 import type { ApprovedExportDirStore } from "./approved-dirs";
@@ -14,86 +13,7 @@ export interface ExportProgressRouterDeps {
   approvedExportDirs: ApprovedExportDirStore;
   exportJobs: ExportJobManager;
   exportReports: ExportReportStore;
-  legacyBridge: LegacyBridge;
   fs?: ContainFsLike & Pick<typeof nodeFs, "mkdirSync" | "writeFileSync">;
-}
-
-function forwardCancelWithMergedCount(
-  legacyBridge: LegacyBridge,
-  req: Request,
-  res: Response,
-  next: NextFunction,
-  tsKilled: number,
-): void {
-  const origWrite = res.write;
-  const origEnd = res.end;
-  const origWriteHead = res.writeHead;
-  const chunks: Buffer[] = [];
-  let savedStatusCode: number | undefined;
-  let restored = false;
-
-  const restore = () => {
-    if (restored) return;
-    restored = true;
-    res.write = origWrite;
-    res.end = origEnd;
-    res.writeHead = origWriteHead;
-  };
-
-  res.writeHead = ((statusCode: number, ...args: unknown[]) => {
-    savedStatusCode = statusCode;
-    const maybeHeaders = args.find(
-      (arg): arg is Record<string, string | number | readonly string[]> =>
-        Boolean(arg) && typeof arg === "object" && !Array.isArray(arg),
-    );
-    if (maybeHeaders) {
-      for (const [k, v] of Object.entries(maybeHeaders)) {
-        res.setHeader(k, v);
-      }
-    }
-    return res;
-  }) as typeof res.writeHead;
-
-  res.write = ((chunk: unknown) => {
-    if (chunk !== undefined && chunk !== null) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
-    }
-    return true;
-  }) as typeof res.write;
-
-  res.end = ((chunk?: unknown) => {
-    if (chunk !== undefined && chunk !== null && typeof chunk !== "function") {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
-    }
-    restore();
-    const status = savedStatusCode ?? res.statusCode ?? 200;
-    const raw = Buffer.concat(chunks);
-    if (status >= 200 && status < 300) {
-      try {
-        const parsed = JSON.parse(raw.toString("utf8")) as { killed?: unknown };
-        const legacyKilled =
-          typeof parsed.killed === "number" && Number.isFinite(parsed.killed) ? parsed.killed : 0;
-        res.removeHeader("content-length");
-        res.status(status).json({ ...parsed, success: true, killed: tsKilled + legacyKilled });
-        return res;
-      } catch {
-        // Fall through to sending the raw legacy payload.
-      }
-    }
-    res.status(status);
-    res.removeHeader("content-length");
-    return (origEnd as (this: Response, chunk?: unknown) => Response).call(res, raw);
-  }) as typeof res.end;
-
-  legacyBridge.handleRequest(req, res, (err?: unknown) => {
-    restore();
-    if (err !== undefined) {
-      next(err);
-      return;
-    }
-    if (res.headersSent) return;
-    res.json({ success: true, killed: tsKilled });
-  });
 }
 
 export function createExportProgressRouter(deps: ExportProgressRouterDeps): Router {
@@ -102,15 +22,11 @@ export function createExportProgressRouter(deps: ExportProgressRouterDeps): Rout
   const jsonParser = express.json({ limit: "50mb" });
   const urlencodedParser = express.urlencoded({ extended: true, limit: "50mb" });
 
-  router.get("/api/export-progress/:jobId", (req, res, next) => {
+  router.get("/api/export-progress/:jobId", (req, res) => {
     const jobId = String(req.params.jobId || "");
     const tsProgress = deps.exportJobs.getProgress(jobId);
     if (tsProgress) {
       res.json(tsProgress);
-      return;
-    }
-    if (deps.legacyBridge.isLegacyLoaded()) {
-      deps.legacyBridge.handleRequest(req, res, next);
       return;
     }
     res.json({ progress: 0, stage: "idle" });
@@ -247,41 +163,29 @@ export function createExportProgressRouter(deps: ExportProgressRouterDeps): Rout
     }
   });
 
-  router.get("/api/export-performance-report-latest", (req, res, next) => {
+  router.get("/api/export-performance-report-latest", (_req, res) => {
     const report = deps.exportReports.getLatest();
     if (!report) {
-      if (deps.legacyBridge.isLegacyLoaded()) {
-        deps.legacyBridge.handleRequest(req, res, next);
-        return;
-      }
       sendError(res, 404, "No export performance report found yet");
       return;
     }
     res.json(report);
   });
 
-  router.get("/api/export-performance-report/:jobId", (req, res, next) => {
+  router.get("/api/export-performance-report/:jobId", (req, res) => {
     const jobId = String(req.params.jobId || "");
     const report = deps.exportReports.get(jobId);
     if (!report) {
-      if (deps.legacyBridge.isLegacyLoaded()) {
-        deps.legacyBridge.handleRequest(req, res, next);
-        return;
-      }
       sendError(res, 404, `Report for job ${jobId} not found`);
       return;
     }
     res.json(report);
   });
 
-  router.post("/api/export-cancel", jsonParser, urlencodedParser, (req, res, next) => {
+  router.post("/api/export-cancel", jsonParser, urlencodedParser, (req, res) => {
     const body = (req.body ?? {}) as { projectId?: unknown; jobId?: unknown; audioJobId?: unknown };
     const { killed: tsKilled } = deps.exportJobs.cancelJobs(body);
-    if (!deps.legacyBridge.isLegacyLoaded()) {
-      res.json({ success: true, killed: tsKilled });
-      return;
-    }
-    forwardCancelWithMergedCount(deps.legacyBridge, req, res, next, tsKilled);
+    res.json({ success: true, killed: tsKilled });
   });
 
   return router;

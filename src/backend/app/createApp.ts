@@ -26,6 +26,7 @@ import { createExportProgressRouter } from "../export/progress-router";
 import { createExportReportStore, type ExportReportStore } from "../export/runner";
 import { createExportStillFrameRouter } from "../export/still-frame-router";
 import { createExportTimelineZipRouter } from "../export/timeline-zip-router";
+import { createExportVideoRouter } from "../export/video-export-router";
 import { createFeedbackRouter } from "../feedback/router";
 import { createFootageRouter } from "../footage/router";
 import { createDirectLinkRegistry, type DirectLinkRegistry } from "../media/direct-links";
@@ -339,7 +340,21 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
       approvedExportDirs,
       exportJobs,
       exportReports,
-      legacyBridge,
+    }),
+  );
+  app.use(
+    createExportVideoRouter({
+      paths,
+      runtime,
+      mediaProbe,
+      directLinks,
+      approvedExportDirs,
+      projectStore,
+      exportJobs,
+      exportReports,
+      proxyQueue,
+      shellAdapter,
+      totalMemBytes,
     }),
   );
   app.use(createExportCleanupRouter({ paths }));
@@ -459,9 +474,10 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
   app.use(reverseRouterHandle.router);
   app.use(createAiStubRouter());
 
-  // 4. Lazy legacy fallback for unextracted Phase 5 API & asset routes.
+  // 4. Opt-in legacy fallback (CATCUT_ALLOW_LEGACY_FALLBACK=1; default OFF). CATCUT_FORBID_LEGACY_LOAD=1 always overrides.
+  const allowLegacyFallback = env.CATCUT_ALLOW_LEGACY_FALLBACK === "1";
   app.use((req, res, next) => {
-    if (!isLegacyRoutePath(req.path)) {
+    if (!allowLegacyFallback || !isLegacyRoutePath(req.path)) {
       next();
       return;
     }

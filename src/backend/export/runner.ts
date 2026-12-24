@@ -31,6 +31,11 @@ export interface ExportHardwareStats {
   sampleCount: number;
 }
 
+export interface ExportWarning {
+  code: string;
+  message: string;
+}
+
 export interface ExportPerformanceReport {
   jobId: string;
   projectId: string;
@@ -64,6 +69,7 @@ export interface ExportPerformanceReport {
     totalMemoryMb: number;
     freeMemoryMb: number;
   };
+  warnings?: ExportWarning[];
 }
 
 export interface ExportReportStore {
@@ -313,6 +319,7 @@ export class ExportProfiler {
   private readonly stageStarts = new Map<string, number>();
   private readonly stageDurations = new Map<string, number>();
   private readonly processes: FfmpegProcessProfile[] = [];
+  private readonly warnings: ExportWarning[] = [];
   private readonly reportStore?: ExportReportStore;
   private readonly samples: number[] = [];
   private prevCpuTimes: { idle: number; total: number } | null = null;
@@ -375,6 +382,12 @@ export class ExportProfiler {
 
   recordProcess(profile: FfmpegProcessProfile): void {
     this.processes.push(profile);
+  }
+
+  addWarning(warning: ExportWarning): void {
+    if (!this.warnings.some((item) => item.code === warning.code && item.message === warning.message)) {
+      this.warnings.push(warning);
+    }
   }
 
   generateReport(): ExportPerformanceReport {
@@ -467,6 +480,7 @@ export class ExportProfiler {
         totalMemoryMb: Math.round(nodeOs.totalmem() / 1024 / 1024),
         freeMemoryMb: Math.round(nodeOs.freemem() / 1024 / 1024),
       },
+      ...(this.warnings.length > 0 ? { warnings: [...this.warnings] } : {}),
     };
     this.reportStore?.record(report);
     return report;

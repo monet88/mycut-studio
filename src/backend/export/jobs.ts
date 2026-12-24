@@ -3,10 +3,13 @@ import path from "node:path";
 import type { BackendPaths } from "../core/paths";
 import { JobRegistry, type KillTreeFn, type RegisterJobOptions, type RegisteredJob } from "../jobs/registry";
 
+import type { ExportWarning } from "./runner";
+
 export interface ExportProgressState {
   progress: number;
   stage: string;
   updatedAt: number;
+  warnings?: ExportWarning[];
 }
 
 export interface ExportJobManagerOptions {
@@ -29,6 +32,7 @@ export interface ExportJobManager {
   registerJob(id: string, opts?: RegisterJobOptions): RegisteredJob;
   completeJob(id: string): boolean;
   updateProgress(jobId: string, progress: number, stage: string, reset?: boolean): void;
+  addWarning(jobId: string, warning: ExportWarning): void;
   getProgress(jobId: string): ExportProgressState | undefined;
   cancelJobs(input: ExportCancelInput): { killed: number };
   pinDir(dirPath: string): () => void;
@@ -80,11 +84,25 @@ export function createExportJobManager(options: ExportJobManagerOptions): Export
     completeJob: (id) => registry.complete(id),
     updateProgress(jobId, progress, stage, reset = false): void {
       if (registry.isCancelled(jobId)) return;
-      const prev = reset ? 0 : (registry.getProgress(jobId)?.progress ?? 0);
+      const existing = registry.getProgress(jobId);
+      const prev = reset ? 0 : (existing?.progress ?? 0);
       registry.setProgress(jobId, {
         progress: Math.min(100, Math.max(prev, Math.round(progress))),
         stage,
         updatedAt: now(),
+        ...(existing?.warnings && existing.warnings.length > 0 ? { warnings: existing.warnings } : {}),
+      });
+    },
+    addWarning(jobId, warning): void {
+      if (registry.isCancelled(jobId)) return;
+      const existing = registry.getProgress(jobId);
+      const prevWarnings = existing?.warnings ?? [];
+      if (prevWarnings.some((item) => item.code === warning.code && item.message === warning.message)) return;
+      registry.setProgress(jobId, {
+        progress: existing?.progress ?? 0,
+        stage: existing?.stage ?? "Preparing export...",
+        updatedAt: now(),
+        warnings: [...prevWarnings, warning],
       });
     },
     getProgress: (jobId) => registry.getProgress(jobId),
