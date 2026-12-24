@@ -68,7 +68,8 @@ export function createApprovedExportDirStore(
     if (!fsImpl.existsSync(resolved)) {
       fsImpl.mkdirSync(resolved, { recursive: true });
     }
-    const realTarget = fsImpl.realpathSync(resolved);
+    const realpathFn = fsImpl.realpathSync?.native ?? fsImpl.realpathSync;
+    const realTarget = realpathFn(resolved);
     const allowedAfterCreate = roots.some((root) => {
       const realRoot = resolveCanonicalPath(root, fsImpl);
       return realRoot !== null && isPathInsideRoot(realRoot, realTarget);

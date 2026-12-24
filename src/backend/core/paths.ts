@@ -109,8 +109,9 @@ export function resolveCanonicalPath(
 
     if (exists) {
       try {
-        // realpathSync rejects dangling symlinks (lstat succeeded, target missing).
-        const realExisting = fsImpl.realpathSync(current);
+        // Prefer realpathSync.native so Windows 8.3 short paths (e.g. RUNNER~1) canonicalize consistently.
+        const realpathFn = fsImpl.realpathSync?.native ?? fsImpl.realpathSync;
+        const realExisting = realpathFn(current);
         return suffixParts.length > 0 ? path.join(realExisting, ...suffixParts.reverse()) : realExisting;
       } catch {
         return null;
