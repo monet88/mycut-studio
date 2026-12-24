@@ -341,7 +341,8 @@ export function EditorWorkspace({
                 ? { bitrateKbps: req.bitrateKbps }
                 : {}),
             ...(req.dir ? { exportTo: req.dir } : {}),
-            fileName: req.fileName,
+            name: req.fileName.trim() || curr.exportOptions?.name || curr.project.name,
+            fileName: req.fileName.trim() || curr.exportOptions?.name || curr.project.name,
           },
           mutedTracks: Array.isArray(activeTl?.mutedTracks) ? activeTl.mutedTracks : undefined,
           hiddenTracks: Array.isArray(activeTl?.hiddenTracks) ? activeTl.hiddenTracks : undefined,

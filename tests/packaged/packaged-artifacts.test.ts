@@ -55,13 +55,15 @@ const REQUIRED_UI_NEXT_JS_PREFIXES = [
   "VoiceStudioWorkspace-",
   "VoiceModelsTab-",
   "FootageFinderWorkspace-",
+  "EditorShell-",
 ];
 
 const REQUIRED_UI_NEXT_CSS_PREFIXES = [
   "index-",
   "VoiceStudioWorkspace-",
-  "VoiceModelsTab-",
+  "settings-",
   "FootageFinderWorkspace-",
+  "EditorShell-",
 ];
 
 function normalizeAsarEntry(entry: string): string {
@@ -160,7 +162,10 @@ describe("Packaged Windows artifacts (ADR 0004)", () => {
       const src = readFileSync(path.join(ROOT, "extracted", "backend", "data", dat));
       expect(readFileSync(path.join(RESOURCES_DIR, "server", "data", dat))).toEqual(src);
     }
+    expect(existsSync(path.join(ROOT, "out", "runtime", "scripts", "render_overlay_clip.py"))).toBe(true);
+    expect(existsSync(path.join(ROOT, "out", "runtime", "scripts", "_render_overlay_clip_core.pyd"))).toBe(true);
     expect(existsSync(path.join(RESOURCES_DIR, "scripts", "render_overlay_clip.py"))).toBe(true);
+    expect(existsSync(path.join(RESOURCES_DIR, "scripts", "_render_overlay_clip_core.pyd"))).toBe(true);
 
     const findPyCache = (dir: string, out: string[] = []): string[] => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {

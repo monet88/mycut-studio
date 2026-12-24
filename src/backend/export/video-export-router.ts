@@ -190,9 +190,16 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
 
     let destination: ApprovedExportDestination;
     try {
+      const rawName =
+        typeof options.name === "string" && options.name.trim()
+          ? options.name
+          : typeof (options as { fileName?: unknown }).fileName === "string" &&
+              (options as { fileName?: string }).fileName?.trim()
+            ? (options as { fileName?: string }).fileName
+            : undefined;
       destination = resolveApprovedExportDestination(
         options.exportTo,
-        options.name,
+        rawName,
         targetFormat,
         deps.approvedExportDirs,
         deps.paths.downloadDir,

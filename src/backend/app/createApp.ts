@@ -575,7 +575,7 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
     }
 
     const serveV2Dashboard = env.CATCUT_UI_DASHBOARD_V2 !== "0" && isDashboardV2Request(req);
-    const serveV2Editor = env.CATCUT_UI_EDITOR_V2 === "1" && isEditorV2Request(req);
+    const serveV2Editor = env.CATCUT_UI_EDITOR_V2 !== "0" && isEditorV2Request(req);
     if (serveV2Dashboard || serveV2Editor) {
       const uiNextDir = resolveUiNextDir(activeDistDir);
       if (uiNextDir) {
