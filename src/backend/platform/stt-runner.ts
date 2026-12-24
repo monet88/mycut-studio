@@ -6,10 +6,14 @@ import os from "node:os";
 import path from "node:path";
 import type { R2CatalogService } from "../catalog/r2";
 import { isSymlink, resolveContainedPath, type BackendPaths } from "../core/paths";
+import { getPinnedManifestAsset } from "./native-manifest";
 import type { RuntimeService } from "./runtime";
 
 const STDERR_RING_MAX_CHARS = 8_192;
-const WHISPER_MODEL_FILENAME = "ggml-small.bin";
+const PINNED_WHISPER_ASSET = getPinnedManifestAsset("whisper");
+const PINNED_WHISPER_FILENAME = PINNED_WHISPER_ASSET?.filename ?? "ggml-small-q5_1.bin";
+const LEGACY_WHISPER_FILENAME = "ggml-small.bin";
+const WHISPER_MODEL_FILENAMES = [PINNED_WHISPER_FILENAME, LEGACY_WHISPER_FILENAME] as const;
 const MIN_WHISPER_MODEL_BYTES = 100 * 1024 * 1024;
 
 const WHISPER_LANG_MAP: Record<string, string> = {
@@ -327,22 +331,51 @@ export function createSttRunner(deps: SttRunnerDeps): SttRunner {
   const getEnv = () => deps.env ?? process.env;
   const spawnFn = deps.spawnFn ?? nodeSpawn;
 
-  const getModelDir = (): string => path.join(deps.paths.modelsDir, "whisper-ggml");
-  const getModelPath = (): string => path.join(getModelDir(), WHISPER_MODEL_FILENAME);
-  const getVerifiedPath = (): string => path.join(getModelDir(), `${WHISPER_MODEL_FILENAME}.verified.json`);
+  const getModelRoots = (): Array<{ dir: string; allowedRoot: string }> => [
+    { dir: path.join(deps.paths.modelsDir, "whisper-ggml"), allowedRoot: deps.paths.appDataDir },
+    { dir: path.join(deps.paths.resourcesDir, "models", "whisper-ggml"), allowedRoot: deps.paths.resourcesDir },
+  ];
 
-  const isModelCached = (): boolean => {
-    const modelPath = getModelPath();
-    const verifiedPath = getVerifiedPath();
-    if (!fsImpl.existsSync(modelPath) || !fsImpl.existsSync(verifiedPath)) return false;
+  const isVerifiedModelFile = (filePath: string, filename: string, allowedRoot: string): boolean => {
+    const contained = resolveContainedPath(filePath, [allowedRoot], fsImpl);
+    if (!contained || isSymlink(contained, fsImpl) || !fsImpl.existsSync(contained)) return false;
     try {
-      const meta = JSON.parse(fsImpl.readFileSync(verifiedPath, "utf-8")) as { size?: unknown };
-      const stat = fsImpl.statSync(modelPath);
-      return stat.size >= MIN_WHISPER_MODEL_BYTES && stat.size === Number(meta?.size || 0);
+      const stat = fsImpl.statSync(contained);
+      if (!stat.isFile() || stat.size < MIN_WHISPER_MODEL_BYTES) return false;
+      if (
+        filename === PINNED_WHISPER_FILENAME &&
+        PINNED_WHISPER_ASSET?.size &&
+        stat.size === PINNED_WHISPER_ASSET.size
+      ) {
+        return true;
+      }
+      const verifiedPath = `${contained}.verified.json`;
+      if (fsImpl.existsSync(verifiedPath) && !isSymlink(verifiedPath, fsImpl)) {
+        const meta = JSON.parse(fsImpl.readFileSync(verifiedPath, "utf-8")) as { size?: unknown };
+        return stat.size === Number(meta?.size || 0);
+      }
+      return contained.startsWith(path.join(deps.paths.resourcesDir, "models"));
     } catch {
       return false;
     }
   };
+
+  const findVerifiedModelPath = (): string | null => {
+    for (const filename of WHISPER_MODEL_FILENAMES) {
+      for (const root of getModelRoots()) {
+        const candidate = path.join(root.dir, filename);
+        if (isVerifiedModelFile(candidate, filename, root.allowedRoot)) {
+          return candidate;
+        }
+      }
+    }
+    return null;
+  };
+
+  const getModelPath = (): string =>
+    findVerifiedModelPath() ?? path.join(deps.paths.modelsDir, "whisper-ggml", PINNED_WHISPER_FILENAME);
+
+  const isModelCached = (): boolean => findVerifiedModelPath() !== null;
 
   const isAvailable = (): boolean => {
     if (getEnv().CATCUT_STT_UNAVAILABLE === "1") return false;

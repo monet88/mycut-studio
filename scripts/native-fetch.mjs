@@ -82,8 +82,8 @@ async function verifyFile(filePath, expectedSize, expectedSha256) {
 }
 
 function resolveGitHubToken() {
-  if (process.env.GH_TOKEN) return process.env.GH_TOKEN.trim();
-  if (process.env.GITHUB_TOKEN) return process.env.GITHUB_TOKEN.trim();
+  if (process.env.GH_TOKEN !== undefined) return process.env.GH_TOKEN.trim();
+  if (process.env.GITHUB_TOKEN !== undefined) return process.env.GITHUB_TOKEN.trim();
   try {
     return execFileSync("gh", ["auth", "token"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
@@ -120,22 +120,16 @@ async function resolveAssetDownload(asset, apiBase) {
   if (asset.githubRelease) {
     const { owner, repo, tag, asset: assetName } = asset.githubRelease;
     const token = resolveGitHubToken();
-    if (!token) {
-      throw new Error(
-        `Authentication required for private GitHub Release ${owner}/${repo}@${tag}. Set GH_TOKEN/GITHUB_TOKEN or run 'gh auth login'.`,
-      );
-    }
+    const apiHeaders = {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "catcut-native-fetch",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
     const releaseApiUrl = `${apiBase}/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(tag)}`;
-    const releaseRes = await fetch(releaseApiUrl, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github+json",
-        "User-Agent": "catcut-native-fetch",
-      },
-    });
+    const releaseRes = await fetch(releaseApiUrl, { headers: apiHeaders });
     if (releaseRes.status === 401 || releaseRes.status === 403) {
       throw new Error(
-        `GitHub Release auth failed (${releaseRes.status}) for ${owner}/${repo}@${tag}. Check GH_TOKEN/GITHUB_TOKEN permissions (contents:read).`,
+        `GitHub Release auth failed (${releaseRes.status}) for ${owner}/${repo}@${tag}. Set GH_TOKEN/GITHUB_TOKEN or run 'gh auth login'.`,
       );
     }
     if (releaseRes.status === 404) {
@@ -156,9 +150,9 @@ async function resolveAssetDownload(asset, apiBase) {
     return {
       url: found.url || found.browser_download_url,
       headers: {
-        Authorization: `Bearer ${token}`,
         Accept: "application/octet-stream",
         "User-Agent": "catcut-native-fetch",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
     };
   }

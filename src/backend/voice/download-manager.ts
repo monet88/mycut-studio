@@ -7,6 +7,8 @@ import type { R2CatalogService } from "../catalog/r2";
 import type { SealedCatalogLoader } from "../catalog/sealed";
 import { errorMessage } from "../core/errors";
 import { isSymlink, resolveContainedPath, type BackendPaths } from "../core/paths";
+import { isAllowedServiceUrl } from "../core/settings";
+import { getPinnedManifestAsset, isValidSha256Hex } from "../platform/native-manifest";
 import { createCancelledError, spawnWithAbort } from "../platform/stt-runner";
 
 export type VoiceModelId = "vieneu" | "audio8";
@@ -23,6 +25,9 @@ export interface VoiceStudioModelDef {
   downloadUrl: string;
 }
 
+const DEFAULT_VIENEU = getPinnedManifestAsset("vieneu");
+const DEFAULT_AUDIO8 = getPinnedManifestAsset("audio8");
+
 export const VOICE_STUDIO_MODELS: readonly VoiceStudioModelDef[] = [
   {
     id: "vieneu",
@@ -33,7 +38,8 @@ export const VOICE_STUDIO_MODELS: readonly VoiceStudioModelDef[] = [
     dirs: ["vieneu-tts-v3-turbo", "moss-audio-tokenizer-nano-onnx"],
     sizeLabel: "~525 MB",
     fallbackVoiceCount: 730,
-    downloadUrl: "https://github.com/datnvpnp/catcut-models/releases/download/v1.0.0/vieneu-tts-v3-turbo.zip",
+    downloadUrl:
+      DEFAULT_VIENEU?.url ?? "https://github.com/datnvpnp/catcut-models/releases/download/v1.0.0/vieneu-tts-v3-turbo.zip",
   },
   {
     id: "audio8",
@@ -44,7 +50,8 @@ export const VOICE_STUDIO_MODELS: readonly VoiceStudioModelDef[] = [
     dirs: ["audio8-tts-0.6b-int4"],
     sizeLabel: "~895 MB",
     fallbackVoiceCount: 2867,
-    downloadUrl: "https://github.com/datnvpnp/catcut-models/releases/download/v1.0.0/audio8-tts-0.6b-int4.zip",
+    downloadUrl:
+      DEFAULT_AUDIO8?.url ?? "https://github.com/datnvpnp/catcut-models/releases/download/v1.0.0/audio8-tts-0.6b-int4.zip",
   },
 ];
 
@@ -60,10 +67,17 @@ export interface ModelStatusPayload {
   edgeVoiceCount: number;
 }
 
+export interface PinnedModelChecksum {
+  url?: string;
+  size?: number;
+  sha256?: string;
+}
+
 export interface ModelDownloadManagerDeps {
   paths: Pick<BackendPaths, "appDataDir" | "modelsDir" | "resourcesDir">;
   sealedCatalog: Pick<SealedCatalogLoader, "getVoices">;
   r2Catalog: Pick<R2CatalogService, "isConfigured" | "loadCatalog">;
+  pinnedAssets?: Partial<Record<VoiceModelId, PinnedModelChecksum>>;
   fetch?: typeof globalThis.fetch;
   fs?: typeof nodeFs;
   spawnFn?: typeof nodeSpawn;
@@ -270,15 +284,23 @@ export function createModelDownloadManager(deps: ModelDownloadManagerDeps): Mode
     const isOwner = (): boolean =>
       !disposed && activeControllers.get(engineId) === controller && !controller.signal.aborted;
 
-    let downloadUrl = def.downloadUrl;
+    const pinnedOverride = deps.pinnedAssets?.[def.id];
+    const manifestEntry = getPinnedManifestAsset(def.id);
+    const expectedSize = pinnedOverride?.size ?? manifestEntry?.size ?? 0;
+    const expectedSha256 = (pinnedOverride?.sha256 ?? manifestEntry?.sha256 ?? "").trim().toLowerCase();
+
+    let downloadUrl = pinnedOverride?.url ?? manifestEntry?.url ?? def.downloadUrl;
     let source = "fallback";
     try {
-      if (deps.r2Catalog.isConfigured()) {
+      if (!pinnedOverride?.url && deps.r2Catalog.isConfigured()) {
         const catalog = await deps.r2Catalog.loadCatalog<{
-          models?: Record<string, { downloadUrl?: unknown }>;
+          models?: Record<string, { downloadUrl?: unknown; sha256?: unknown }>;
         }>("models", { models: {} });
-        const r2Url = String(catalog.data?.models?.[engineId]?.downloadUrl ?? "").trim();
-        if (/^https?:\/\//i.test(r2Url)) {
+        const r2Entry = catalog.data?.models?.[engineId];
+        const r2Url = String(r2Entry?.downloadUrl ?? "").trim();
+        const r2Sha = typeof r2Entry?.sha256 === "string" ? r2Entry.sha256.trim().toLowerCase() : "";
+        const shaCompatible = !r2Sha || r2Sha === expectedSha256;
+        if (r2Url && isAllowedServiceUrl(r2Url) && shaCompatible) {
           downloadUrl = r2Url;
           source = catalog.source;
         }
@@ -316,6 +338,24 @@ export function createModelDownloadManager(deps: ModelDownloadManagerDeps): Mode
       };
     }
 
+    if (!isValidSha256Hex(expectedSha256) || expectedSize <= 0) {
+      if (activeControllers.get(engineId) === controller) {
+        activeControllers.delete(engineId);
+        if (!disposed) {
+          progressMap.set(engineId, {
+            state: "error",
+            progress: 0,
+            error: `Missing pinned SHA-256 checksum for ${def.name}.`,
+          });
+        }
+      }
+      return {
+        ok: false,
+        statusCode: 500,
+        body: { success: false, error: `Missing pinned SHA-256 checksum for ${def.name}.` },
+      };
+    }
+
     const runId = crypto.randomUUID();
     const zipPath = path.join(os.tmpdir(), `catcut_${engineId}_${runId}.zip`);
     const modelsDir = deps.paths.modelsDir;
@@ -327,8 +367,9 @@ export function createModelDownloadManager(deps: ModelDownloadManagerDeps): Mode
         if (!res.ok || !res.body) {
           throw new Error(`HTTP ${res.status} while downloading ${def.name}`);
         }
-        const totalBytes = Number(res.headers.get("content-length") || 0);
+        const totalBytes = Number(res.headers.get("content-length") || 0) || expectedSize;
         let receivedBytes = 0;
+        const hash = crypto.createHash("sha256");
         const writer = fsImpl.createWriteStream(zipPath);
         let writerError: Error | null = null;
         writer.on("error", (err) => {
@@ -343,7 +384,15 @@ export function createModelDownloadManager(deps: ModelDownloadManagerDeps): Mode
             if (done) break;
             if (writerError) throw writerError;
             if (value) {
-              if (!writer.write(Buffer.from(value))) {
+              receivedBytes += value.byteLength;
+              if (receivedBytes > expectedSize) {
+                throw new Error(
+                  `Downloaded size exceeded expected limit (${expectedSize} bytes) for ${def.name}.`,
+                );
+              }
+              const chunkBuf = Buffer.from(value);
+              hash.update(chunkBuf);
+              if (!writer.write(chunkBuf)) {
                 await new Promise<void>((resolve, reject) => {
                   const onDrain = () => {
                     writer.off("error", onErr);
@@ -357,7 +406,6 @@ export function createModelDownloadManager(deps: ModelDownloadManagerDeps): Mode
                   writer.once("error", onErr);
                 });
               }
-              receivedBytes += value.byteLength;
               const pct = totalBytes > 0 ? Math.min(90, Math.round((receivedBytes / totalBytes) * 90)) : 0;
               if (isOwner()) {
                 progressMap.set(engineId, { state: "downloading", progress: pct });
@@ -375,6 +423,18 @@ export function createModelDownloadManager(deps: ModelDownloadManagerDeps): Mode
         } catch (err) {
           writer.destroy();
           throw err;
+        }
+
+        if (receivedBytes !== expectedSize) {
+          throw new Error(
+            `Downloaded size mismatch for ${def.name}: expected ${expectedSize} bytes, got ${receivedBytes} bytes.`,
+          );
+        }
+        const actualSha256 = hash.digest("hex").toLowerCase();
+        if (actualSha256 !== expectedSha256) {
+          throw new Error(
+            `SHA-256 mismatch for ${def.name}: expected ${expectedSha256.slice(0, 8)}, got ${actualSha256.slice(0, 8)}.`,
+          );
         }
 
         if (!isOwner()) throw createCancelledError();

@@ -499,6 +499,68 @@ describe("native-assets.manifest.json & scripts/native-fetch.mjs", () => {
     expect(readFileSync(path.join(destRoot, "native", "bin", "ffmpeg.exe"))).toEqual(fileA);
   });
 
+  it("downloads public GitHub Release assets without GH_TOKEN/GITHUB_TOKEN", async () => {
+    const tmp = makeTempDir();
+    const cacheDir = path.join(tmp, "cache");
+    const destRoot = path.join(tmp, "dest");
+    const manifestFile = path.join(tmp, "manifest.json");
+    const payload = Buffer.from("public-release-ffmpeg");
+    const zipBuf = makeZip([{ name: "ffmpeg.exe", data: payload }]);
+    let sawAuthHeader = false;
+
+    const publicApi = await startServer((req, res) => {
+      if (req.headers.authorization) sawAuthHeader = true;
+      if (req.url === "/repos/monet88/mycut-studio/releases/tags/native-assets-v1") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            assets: [{ name: "native-win64-v1.zip", browser_download_url: `${publicApi.baseUrl}/download/native-win64-v1.zip` }],
+          }),
+        );
+        return;
+      }
+      if (req.url === "/download/native-win64-v1.zip") {
+        res.writeHead(200, { "Content-Length": String(zipBuf.length) }).end(zipBuf);
+        return;
+      }
+      res.writeHead(404).end();
+    });
+
+    writeFileSync(
+      manifestFile,
+      JSON.stringify({
+        schema: 1,
+        assets: [
+          {
+            id: "ffmpeg",
+            group: "ffmpeg",
+            required: true,
+            kind: "zip",
+            filename: "native-win64-v1.zip",
+            githubRelease: {
+              owner: "monet88",
+              repo: "mycut-studio",
+              tag: "native-assets-v1",
+              asset: "native-win64-v1.zip",
+            },
+            size: zipBuf.length,
+            sha256: sha256Hex(zipBuf),
+            extractTo: "native/bin",
+            files: [{ name: "ffmpeg.exe", size: payload.length, sha256: sha256Hex(payload), license: "GPL-3.0-only" }],
+          },
+        ],
+      }),
+    );
+
+    const anon = await runNativeFetch(
+      ["--manifest", manifestFile, "--cache-dir", cacheDir, "--dest-root", destRoot, "--api-base", publicApi.baseUrl],
+      { GH_TOKEN: "", GITHUB_TOKEN: "" },
+    );
+    expect(anon.status).toBe(0);
+    expect(sawAuthHeader).toBe(false);
+    expect(readFileSync(path.join(destRoot, "native", "bin", "ffmpeg.exe"))).toEqual(payload);
+  });
+
   it("fails --verify-only when a zip asset without files[] (like audio8) is missing or empty, and passes when populated", async () => {
     const tmp = makeTempDir();
     const cacheDir = path.join(tmp, "cache");
