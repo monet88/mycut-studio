@@ -767,11 +767,77 @@ test("Dashboard v2 handoffs & recovery: create project, import ZIP, legacy tab h
     expect(diagnostics.pageErrors).toEqual([]);
     expect(cspViolations).toEqual([]);
 
-    // 3. Deferred legacy tab handoff (no strict Dashboard v2 CSP header).
+    // 3. In-place Dashboard v2 Voice Studio & Clone tabs (zero 503, zero CSP/external requests).
+    await expect(mainWindow.getByTestId("nav-tts").locator(".dash-legacy-pill")).toHaveCount(0);
+    await expect(mainWindow.getByTestId("nav-clone-voices").locator(".dash-legacy-pill")).toHaveCount(0);
+    await expect(mainWindow.getByTestId("nav-footage-finder").locator(".dash-legacy-pill")).toHaveCount(1);
+
+    blockedExternalRequests.length = 0;
+    const ttsEnginesPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/voice-studio/engines",
+    );
+    const ttsHistoryPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/voice-studio/history",
+    );
+    const ttsClonedPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/cloned-voices",
+    );
+    const ttsVoicesPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/tts/voices",
+    );
+    const ttsDraftPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/voice-studio/draft-state",
+    );
+    await mainWindow.getByTestId("nav-tts").click();
+    await expect(mainWindow.getByTestId("voice-studio-workspace")).toBeVisible();
+    await expect(mainWindow.getByTestId("tts-panel")).toBeVisible();
+    const ttsResponses = await Promise.all([
+      ttsEnginesPromise,
+      ttsHistoryPromise,
+      ttsClonedPromise,
+      ttsVoicesPromise,
+      ttsDraftPromise,
+    ]);
+    for (const res of ttsResponses) {
+      expect(res.status()).toBe(200);
+    }
+    expect(new URL(mainWindow.url()).searchParams.get("legacy")).toBeNull();
+
+    const cloneEnginesPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/voice-studio/engines",
+    );
+    const cloneVoicesPromise = mainWindow.waitForResponse(
+      (res) => res.request().method() === "GET" && new URL(res.url()).pathname === "/api/cloned-voices",
+    );
+    const clonePoolsPromise = mainWindow.waitForResponse(
+      (res) =>
+        res.request().method() === "GET" &&
+        new URL(res.url()).pathname === "/api/cloned-voices/preview-pools",
+    );
+    await mainWindow.getByTestId("nav-clone-voices").click();
+    await expect(mainWindow.getByTestId("clone-panel")).toBeVisible();
+    const cloneResponses = await Promise.all([
+      cloneEnginesPromise,
+      cloneVoicesPromise,
+      clonePoolsPromise,
+    ]);
+    for (const res of cloneResponses) {
+      expect(res.status()).toBe(200);
+    }
+    expect(new URL(mainWindow.url()).searchParams.get("legacy")).toBeNull();
+
+    expect(blockedExternalRequests).toEqual([]);
+    assertNoUnexpectedExternalRequests(blockedExternalRequests, { allowGoogleFonts: false });
+    expect(api503Responses).toEqual([]);
+    expect(cspViolations).toEqual([]);
+    expect(diagnostics.consoleErrors).toEqual([]);
+    expect(diagnostics.pageErrors).toEqual([]);
+
+    // Deferred legacy handoff remains active for unmigrated Footage Finder tab (/#53).
     const legacyNavPromise = mainWindow.waitForResponse(
       (res) => res.request().isNavigationRequest() && new URL(res.url()).searchParams.get("legacy") === "1",
     );
-    await mainWindow.getByTestId("nav-tts").click();
+    await mainWindow.getByTestId("nav-footage-finder").click();
     const legacyNavRes = await legacyNavPromise;
     expect(legacyNavRes.status()).toBe(200);
     expect(legacyNavRes.headers()["content-security-policy"]).toBeUndefined();

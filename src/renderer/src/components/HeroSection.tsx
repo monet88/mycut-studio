@@ -33,7 +33,7 @@ export function HeroSection({ locale, onNavigateLegacy }: HeroSectionProps) {
             type="button"
             className="hero-tool-card"
             data-testid="hero-tool-tts"
-            onClick={onNavigateLegacy}
+            onClick={() => uiStore.dispatch({ type: "set_active_tab", tab: "tts" })}
           >
             <span className="hero-tool-icon">
               <MicIcon />

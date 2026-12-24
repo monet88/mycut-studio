@@ -504,23 +504,38 @@ describe("Dashboard shell (Phase 3.3)", () => {
     );
     expect(container.querySelector('[data-testid="projects-slot"]')).not.toBeNull();
 
-    for (const testId of [
-      "nav-tts",
-      "nav-clone-voices",
-      "nav-footage-finder",
-      "hero-tool-tts",
-      "hero-tool-footage",
-    ]) {
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="nav-tts"]')!.click();
+    });
+    expect(uiStore.getState().activeTab).toBe("tts");
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="nav-clone-voices"]')!.click();
+    });
+    expect(uiStore.getState().activeTab).toBe("clone_voices");
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="nav-video-home"]')!.click();
+    });
+    expect(uiStore.getState().activeTab).toBe("video_home");
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="hero-tool-tts"]')!.click();
+    });
+    expect(uiStore.getState().activeTab).toBe("tts");
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="nav-video-home"]')!.click();
+    });
+    expect(onNavigateLegacy).not.toHaveBeenCalled();
+
+    for (const testId of ["nav-footage-finder", "hero-tool-footage"]) {
       await act(async () => {
         container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!.click();
       });
     }
-    expect(onNavigateLegacy).toHaveBeenCalledTimes(5);
+    expect(onNavigateLegacy).toHaveBeenCalledTimes(2);
 
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="settings-button"]')!.click();
     });
-    expect(onNavigateLegacy).toHaveBeenCalledTimes(5);
+    expect(onNavigateLegacy).toHaveBeenCalledTimes(2);
     expect(uiStore.getState().modals).toEqual([{ type: "settings" }]);
     await act(async () => {
       uiStore.dispatch({ type: "pop" });
@@ -1333,11 +1348,13 @@ describe("Dashboard shell (Phase 3.3)", () => {
     const homeBtn = container.querySelector<HTMLButtonElement>('[data-testid="nav-video-home"]')!;
     const ttsBtn = container.querySelector<HTMLButtonElement>('[data-testid="nav-tts"]')!;
     const cloneBtn = container.querySelector<HTMLButtonElement>('[data-testid="nav-clone-voices"]')!;
+    const footageBtn = container.querySelector<HTMLButtonElement>('[data-testid="nav-footage-finder"]')!;
     expect(homeBtn.getAttribute("aria-current")).toBe("page");
     expect(homeBtn.className).toContain("dash-nav-item-active");
     expect(ttsBtn.getAttribute("aria-current")).toBeNull();
-    expect(ttsBtn.querySelector(".dash-legacy-pill")).not.toBeNull();
-    expect(cloneBtn.querySelector(".dash-legacy-pill")).not.toBeNull();
+    expect(ttsBtn.querySelector(".dash-legacy-pill")).toBeNull();
+    expect(cloneBtn.querySelector(".dash-legacy-pill")).toBeNull();
+    expect(footageBtn.querySelector(".dash-legacy-pill")).not.toBeNull();
     expect(container.querySelector('[data-testid="hero-create-project"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="projects-slot"]')).not.toBeNull();
 

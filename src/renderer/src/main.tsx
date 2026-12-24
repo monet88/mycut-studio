@@ -16,9 +16,10 @@ import { getInitialLocale } from "./i18n";
 import { navigateToEditor } from "./platform/bridge";
 import { installAppSplashHelper } from "./splash";
 import { settingsAuthStore } from "./state/settings";
-import type { ModalDescriptor } from "./state/ui";
+import type { DashboardTab, ModalDescriptor } from "./state/ui";
 
 const LazySettingsModal = lazy(() => import("./features/settings/SettingsModal"));
+const LazyVoiceStudioWorkspace = lazy(() => import("./features/voice/VoiceStudioWorkspace"));
 
 installAppSplashHelper();
 
@@ -91,8 +92,15 @@ function DashboardApp() {
     }
   };
 
+  const renderTab = (tab: Exclude<DashboardTab, "video_home">) => {
+    if (tab === "tts" || tab === "clone_voices") {
+      return <LazyVoiceStudioWorkspace api={apiClient} locale={locale} />;
+    }
+    return null;
+  };
+
   return (
-    <AppShell api={apiClient} renderModal={renderProjectModal}>
+    <AppShell api={apiClient} renderModal={renderProjectModal} renderTab={renderTab}>
       <ProjectsSection
         api={apiClient}
         locale={locale}

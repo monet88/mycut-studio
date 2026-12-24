@@ -226,26 +226,24 @@ export function Sidebar({ api, locale, onNavigateLegacy }: SidebarProps) {
           className={activeTab === "tts" ? "dash-nav-item dash-nav-item-active" : "dash-nav-item"}
           aria-current={activeTab === "tts" ? "page" : undefined}
           data-testid="nav-tts"
-          onClick={onNavigateLegacy}
+          onClick={() => uiStore.dispatch({ type: "set_active_tab", tab: "tts" })}
         >
           <span className="dash-nav-item-main">
             <MicIcon />
             <span>{t("sidebar.textToSpeech", undefined, locale)}</span>
           </span>
-          <span className="dash-legacy-pill">{t("sidebar.legacyBadge", undefined, locale)}</span>
         </button>
         <button
           type="button"
           className={activeTab === "clone_voices" ? "dash-nav-item dash-nav-item-active" : "dash-nav-item"}
           aria-current={activeTab === "clone_voices" ? "page" : undefined}
           data-testid="nav-clone-voices"
-          onClick={onNavigateLegacy}
+          onClick={() => uiStore.dispatch({ type: "set_active_tab", tab: "clone_voices" })}
         >
           <span className="dash-nav-item-main">
             <WaveformIcon />
             <span>{t("sidebar.voiceClone", undefined, locale)}</span>
           </span>
-          <span className="dash-legacy-pill">{t("sidebar.legacyBadge", undefined, locale)}</span>
         </button>
       </nav>
 
