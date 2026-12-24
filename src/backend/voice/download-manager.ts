@@ -148,7 +148,7 @@ export function createModelDownloadManager(deps: ModelDownloadManagerDeps): Mode
   let disposed = false;
 
   const getModelRoots = (): Array<{ dir: string; allowedRoot: string }> => [
-    { dir: deps.paths.modelsDir, allowedRoot: deps.paths.appDataDir },
+    { dir: deps.paths.modelsDir, allowedRoot: deps.paths.modelsDir },
     { dir: path.join(deps.paths.resourcesDir, "models"), allowedRoot: deps.paths.resourcesDir },
   ];
 
@@ -530,7 +530,7 @@ export function createModelDownloadManager(deps: ModelDownloadManagerDeps): Mode
     const modelsDir = deps.paths.modelsDir;
     if (fsImpl.existsSync(modelsDir) && !isSymlink(modelsDir, fsImpl)) {
       for (const subDir of def.dirs) {
-        const target = resolveContainedPath(path.join(modelsDir, subDir), [deps.paths.appDataDir], fsImpl);
+        const target = resolveContainedPath(path.join(modelsDir, subDir), [modelsDir], fsImpl);
         if (target && !isSymlink(target, fsImpl) && fsImpl.existsSync(target)) {
           fsImpl.rmSync(target, { recursive: true, force: true });
         }

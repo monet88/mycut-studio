@@ -349,6 +349,12 @@ export function createPathResolver(options: BackendPathsOptions = {}): BackendPa
       return path.join(getAppDataDir(), "public", "broll");
     },
     get modelsDir() {
+      const rawEnv = getEnv().CATCUT_MODELS_DIR?.trim();
+      if (rawEnv) return path.resolve(rawEnv);
+      const rawConfig = readRawServerConfig(getServerConfigPath(), fsImpl).modelsDir;
+      if (typeof rawConfig === "string" && rawConfig.trim() && path.isAbsolute(rawConfig.trim())) {
+        return path.resolve(rawConfig.trim());
+      }
       return path.join(getAppDataDir(), "models");
     },
     get voiceStudioDir() {

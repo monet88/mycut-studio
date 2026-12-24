@@ -116,7 +116,7 @@ export function createDashboardReadsRouter(deps: DashboardReadsRouterDeps): Rout
   const jsonParser = express.json({ limit: "1mb" });
 
   const getModelRoots = (): Array<{ dir: string; allowedRoot: string }> => [
-    { dir: deps.paths.modelsDir, allowedRoot: deps.paths.appDataDir },
+    { dir: deps.paths.modelsDir, allowedRoot: deps.paths.modelsDir },
     { dir: path.join(deps.paths.resourcesDir, "models"), allowedRoot: deps.paths.resourcesDir },
   ];
 

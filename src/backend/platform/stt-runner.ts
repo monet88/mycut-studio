@@ -332,7 +332,7 @@ export function createSttRunner(deps: SttRunnerDeps): SttRunner {
   const spawnFn = deps.spawnFn ?? nodeSpawn;
 
   const getModelRoots = (): Array<{ dir: string; allowedRoot: string }> => [
-    { dir: path.join(deps.paths.modelsDir, "whisper-ggml"), allowedRoot: deps.paths.appDataDir },
+    { dir: path.join(deps.paths.modelsDir, "whisper-ggml"), allowedRoot: deps.paths.modelsDir },
     { dir: path.join(deps.paths.resourcesDir, "models", "whisper-ggml"), allowedRoot: deps.paths.resourcesDir },
   ];
 

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -821,6 +821,53 @@ describe("Voice Studio & Voice Clone TS routers (Phase 5.1)", () => {
       expect(wavRes.status).toBe(200);
     } finally {
       await cloneSrv.close();
+      dlMgr.dispose();
+    }
+  });
+
+  it("resolves custom modelsDir from CATCUT_MODELS_DIR and server_config.json and confines deleteModel to modelsDir", () => {
+    const temp = makeTempDir("catcut-custom-models-");
+    const appDataDir = path.join(temp, "app");
+    const customModelsA = path.join(temp, "d-models-a");
+    const customModelsB = path.join(temp, "d-models-b");
+    mkdirSync(appDataDir, { recursive: true });
+    mkdirSync(path.join(customModelsA, "vieneu-tts-v3-turbo"), { recursive: true });
+    mkdirSync(path.join(customModelsA, "moss-audio-tokenizer-nano-onnx"), { recursive: true });
+    mkdirSync(path.join(customModelsB, "vieneu-tts-v3-turbo"), { recursive: true });
+    mkdirSync(path.join(customModelsB, "moss-audio-tokenizer-nano-onnx"), { recursive: true });
+    writeFileSync(path.join(customModelsA, "vieneu-tts-v3-turbo", "config.json"), "{}");
+    writeFileSync(path.join(customModelsA, "moss-audio-tokenizer-nano-onnx", "config.json"), "{}");
+    writeFileSync(path.join(customModelsB, "vieneu-tts-v3-turbo", "config.json"), "{}");
+    writeFileSync(path.join(customModelsB, "moss-audio-tokenizer-nano-onnx", "config.json"), "{}");
+
+    writeFileSync(path.join(appDataDir, "server_config.json"), JSON.stringify({ modelsDir: customModelsB }), "utf8");
+    const pathsFromConfig = createPathResolver({ appDataDir, resourcesDir: temp, homedir: temp, cwd: temp, env: {} });
+    expect(pathsFromConfig.modelsDir).toBe(path.resolve(customModelsB));
+
+    const pathsFromEnv = createPathResolver({
+      appDataDir,
+      resourcesDir: temp,
+      homedir: temp,
+      cwd: temp,
+      env: { CATCUT_MODELS_DIR: customModelsA },
+    });
+    expect(pathsFromEnv.modelsDir).toBe(path.resolve(customModelsA));
+    const runtime = createRuntimeService({ paths: pathsFromEnv, env: { LOCALAPPDATA: temp } });
+    expect(runtime.getSpawnEnv().CATCUT_MODELS_DIR).toBe(path.resolve(customModelsA));
+
+    const sealedCatalog = createSealedCatalogLoader({ paths: pathsFromEnv });
+    const r2Catalog = createR2CatalogService({
+      paths: pathsFromEnv,
+      settings: createSettingsService({ paths: pathsFromEnv }),
+      env: { R2_PUBLIC_DOMAIN: "off" },
+    });
+    const dlMgr = createModelDownloadManager({ paths: pathsFromEnv, sealedCatalog, r2Catalog });
+    try {
+      expect(dlMgr.isModelInstalled(["vieneu-tts-v3-turbo", "moss-audio-tokenizer-nano-onnx"])).toBe(true);
+      expect(dlMgr.deleteModel("vieneu")).toEqual({ ok: true });
+      expect(existsSync(path.join(customModelsA, "vieneu-tts-v3-turbo"))).toBe(false);
+      expect(existsSync(path.join(customModelsB, "vieneu-tts-v3-turbo"))).toBe(true);
+    } finally {
       dlMgr.dispose();
     }
   });

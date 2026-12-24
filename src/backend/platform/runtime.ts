@@ -347,6 +347,7 @@ export function createRuntimeService(options: RuntimeDiscoveryOptions): RuntimeS
     envCopy.FFPROBE_PATH = ffprobe;
     envCopy.PYTHON_PATH = python;
     envCopy.TTS_DEVICE = getConfiguredTtsDevice();
+    envCopy.CATCUT_MODELS_DIR = paths.modelsDir;
 
     const extraDirs: string[] = [];
     for (const bin of [ffmpeg, ffprobe, python]) {

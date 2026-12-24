@@ -8,11 +8,16 @@ This repository and its runtime artifacts incorporate third-party software and m
 - **License:** GNU General Public License v3.0 (`FFMPEG-LICENSE.txt`, staged alongside the binaries in `native/bin/`, `out/runtime/bin/`, and `release/win-unpacked/resources/bin/`).
 - **Notice:** This is a custom GPLv3 build (`--enable-gpl --enable-version3 --enable-shared`). Because the exact upstream patches and build recipe for `e1b5b99-catcut-lean` are not yet published in this repository, these binaries are **restricted to private/internal use only** until corresponding source compliance is verified.
 
-## 2. VieNeu TTS v3 Turbo — Apache-2.0 (with Legacy `voices.json` CC BY-NC 4.0 Exception)
+## 2. VieNeu TTS (`3.9.1`, `vieneu-tts-v3-turbo`) — Apache-2.0 (with Legacy `voices.json` CC BY-NC 4.0 Exception)
 
-- **Model & Tokenizer:** `vieneu-tts-v3-turbo` (`pnnbao97/VieNeu-TTS`, `pnnbao-ump/VieNeu-TTS-v3-Turbo`), `moss-audio-tokenizer-nano-onnx` (`OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano`), and `sea-g2p` (`pnnbao97/sea-g2p`).
+- **Source & Model:** `vieneu==3.9.1` & `vieneu_utils` pure-Python packages (`catcut-clone/server/packages/vieneu/`, `catcut-clone/server/packages/vieneu_utils/`, Apache-2.0), `vieneu-tts-v3-turbo` (`pnnbao97/VieNeu-TTS`, `pnnbao-ump/VieNeu-TTS-v3-Turbo`), `moss-audio-tokenizer-nano-onnx` (`OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano`), and `sea-g2p` (`pnnbao97/sea-g2p`).
 - **License:** Apache License 2.0. Retain upstream attribution to `pnnbao97/VieNeu-TTS` and `pnnbao-ump/VieNeu-TTS-v3-Turbo`.
 - **Legacy `voices.json` Warning (`CC BY-NC 4.0`):** `catcut-clone/server/packages/vieneu/assets/voices.json` declares `CC BY-NC 4.0` (**non-commercial use only**, attribution to `pnnbao-ump`). Do not treat `voices.json` as Apache-2.0 or mix it into commercial distributions.
+
+## 2a. ZeroTTS (`0.1.5`) — MIT
+
+- **Source & Model:** `zerotts==0.1.5` pure-Python package (`catcut-clone/server/packages/zerotts/`, MIT) and `zeroweight-ai/ZeroTTS` ONNX weights (`NOTICE` & `LICENSE.soe-vinorm` included in package).
+- **License:** MIT License. Retain upstream copyright and `soe-vinorm` notice.
 
 ## 3. Audio8 TTS Preview 0.6B INT4 — Apache-2.0
 
