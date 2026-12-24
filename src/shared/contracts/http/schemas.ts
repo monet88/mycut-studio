@@ -680,12 +680,14 @@ export type ClonedVoiceCreateRequest = z.infer<typeof ClonedVoiceCreateRequestSc
 
 export const VoiceSampleUploadResponseSchema = z.looseObject({
   audioUrl: z.string().optional(),
+  name: z.string().optional(),
   error: z.string().optional(),
 });
 export type VoiceSampleUploadResponse = z.infer<typeof VoiceSampleUploadResponseSchema>;
 
 export const VoiceSampleTranscribeResponseSchema = z.looseObject({
   transcript: z.string().optional(),
+  durationSec: z.number().optional(),
   detectedLanguage: z.string().optional(),
   error: z.string().optional(),
 });
@@ -693,6 +695,7 @@ export type VoiceSampleTranscribeResponse = z.infer<typeof VoiceSampleTranscribe
 
 export const VoiceTempSampleDeleteResponseSchema = z.looseObject({
   success: z.boolean().optional(),
+  deleted: z.boolean().optional(),
   error: z.string().optional(),
 });
 export type VoiceTempSampleDeleteResponse = z.infer<typeof VoiceTempSampleDeleteResponseSchema>;

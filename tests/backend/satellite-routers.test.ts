@@ -1711,29 +1711,35 @@ describe("Ticket #37 review regression guards", () => {
       instance.dispose();
     }
 
-    // Dual-lookup: when legacy IS loaded, /api/voice-studio/models/status delegates to legacyBridge.
+    // Status endpoint uses ModelDownloadManager (zero legacyBridge).
     const paths = createPathResolver({ appDataDir, resourcesDir: temp, env: {}, homedir: temp });
     const settings = createSettingsService({ paths, env: {} });
-    const delegateSpy = vi.fn((_req, res) => {
-      res.json({ delegated: true, models: { vieneu: { state: "downloading", progress: 42 } } });
-    });
     const dualApp = express();
     dualApp.use(
       createDashboardReadsRouter({
         paths,
         settings,
         sealedCatalog: { getVoices: () => [] },
-        legacyBridge: {
-          isLegacyLoaded: () => true,
-          handleRequest: delegateSpy,
+        modelDownloadManager: {
+          getStatus: () => ({
+            models: { vieneu: { id: "vieneu", name: "VieNeu TTS", state: "downloading", progress: 42 } },
+            modelsList: [{ id: "vieneu", name: "VieNeu TTS", state: "downloading", progress: 42 }],
+            edgeVoiceCount: 41,
+          }),
         },
       }),
     );
     const dualSrv = await listenEphemeral(dualApp);
     try {
-      const delegated = await (await fetch(`${dualSrv.baseUrl}/api/voice-studio/models/status`)).json();
-      expect(delegated).toEqual({ delegated: true, models: { vieneu: { state: "downloading", progress: 42 } } });
-      expect(delegateSpy).toHaveBeenCalledTimes(1);
+      const delegated = (await (await fetch(`${dualSrv.baseUrl}/api/voice-studio/models/status`)).json()) as {
+        models: { vieneu: unknown };
+      };
+      expect(delegated.models.vieneu).toEqual({
+        id: "vieneu",
+        name: "VieNeu TTS",
+        state: "downloading",
+        progress: 42,
+      });
     } finally {
       await dualSrv.close();
     }

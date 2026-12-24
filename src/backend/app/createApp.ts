@@ -35,6 +35,7 @@ import {
   type ShellAdapter,
 } from "../platform/adapters";
 import { createRuntimeService, type RuntimeService } from "../platform/runtime";
+import { createSttRunner, type SttRunner } from "../platform/stt-runner";
 import { createProjectHistoryRouter } from "../projects/history-router";
 import { createProjectsRouter } from "../projects/router";
 import { createProjectsStaticRouter } from "../projects/static-routes";
@@ -46,6 +47,9 @@ import {
   type FilmstripTelemetryStore,
 } from "../telemetry/router";
 import { createUpdateRouter } from "../update/router";
+import { createModelDownloadManager, type ModelDownloadManager } from "../voice/download-manager";
+import { createVoiceCloneRouter } from "../voice/voice-clone-router";
+import { createVoiceStudioRouter } from "../voice/voice-studio-router";
 import {
   createLegacyBridge,
   isLegacyRoutePath,
@@ -87,6 +91,8 @@ export interface CreateAppDeps extends LegacyBridgeOptions {
   proxyQueue?: ProxyJobQueue;
   sealedCatalog?: SealedCatalogLoader;
   r2Catalog?: R2CatalogService;
+  sttRunner?: SttRunner;
+  modelDownloadManager?: ModelDownloadManager;
   fetch?: typeof globalThis.fetch;
   homedir?: string;
   debugLogger?: (line: string) => void;
@@ -260,6 +266,10 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
   const sealedCatalog = deps.sealedCatalog ?? createSealedCatalogLoader({ paths });
   const r2Catalog =
     deps.r2Catalog ?? createR2CatalogService({ paths, settings, env: deps.env, fetch: deps.fetch });
+  const sttRunner = deps.sttRunner ?? createSttRunner({ paths, runtime, r2Catalog, env: deps.env, fetch: deps.fetch });
+  const modelDownloadManager =
+    deps.modelDownloadManager ??
+    createModelDownloadManager({ paths, sealedCatalog, r2Catalog, fetch: deps.fetch });
   const projectsRouterHandle = createProjectsRouter({
     paths,
     settings,
@@ -361,7 +371,29 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
   app.use(createUpdateRouter({ paths, env: deps.env, fetch: deps.fetch, onRelaunch: deps.onUpdateRelaunch }));
   app.use(createAuthRouter({ paths, settings, secretStore, fetch: deps.fetch }));
   app.use(createCatalogRouter({ settings, sealedCatalog, r2Catalog, fetch: deps.fetch }));
-  app.use(createDashboardReadsRouter({ paths, settings, sealedCatalog, legacyBridge }));
+  app.use(createDashboardReadsRouter({ paths, settings, sealedCatalog, modelDownloadManager }));
+  app.use(
+    createVoiceStudioRouter({
+      paths,
+      settings,
+      runtime,
+      mediaProbe,
+      directLinks,
+      projectStore,
+      modelDownloadManager,
+      fetch: deps.fetch,
+    }),
+  );
+  app.use(
+    createVoiceCloneRouter({
+      paths,
+      runtime,
+      mediaProbe,
+      sealedCatalog,
+      modelDownloadManager,
+      sttRunner,
+    }),
+  );
   app.use(createFeedbackRouter({ paths, settings, fetch: deps.fetch }));
 
   // 4. Lazy legacy fallback for unextracted Phase 5 API & asset routes.
@@ -532,6 +564,7 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
       projectStore.dispose();
       proxyQueue.dispose();
       r2Catalog.dispose();
+      modelDownloadManager.dispose();
       if (ownsSecretStore) secretStore.dispose();
       directLinks.clear();
       approvedExportDirs.dispose();

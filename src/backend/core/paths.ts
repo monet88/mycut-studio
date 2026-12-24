@@ -213,8 +213,8 @@ export function createPathResolver(options: BackendPathsOptions = {}): BackendPa
     const env = getEnv();
     return (
       env.LOCALAPPDATA ||
-      (getPlatform() === "win32"
-        ? path.join(env.USERPROFILE || "", "AppData", "Local")
+      (getPlatform() === "win32" && env.USERPROFILE
+        ? path.join(env.USERPROFILE, "AppData", "Local")
         : fallback)
     );
   };
@@ -226,7 +226,7 @@ export function createPathResolver(options: BackendPathsOptions = {}): BackendPa
     if (env.ELECTRON_USER_DATA) return path.resolve(env.ELECTRON_USER_DATA);
     const localAppData =
       env.LOCALAPPDATA ||
-      (getPlatform() === "win32" ? path.join(env.USERPROFILE || "", "AppData", "Local") : "");
+      (getPlatform() === "win32" && env.USERPROFILE ? path.join(env.USERPROFILE, "AppData", "Local") : "");
     return localAppData ? path.join(localAppData, "CatCut", "User Data") : getCwd();
   };
 
