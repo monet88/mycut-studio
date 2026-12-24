@@ -1,5 +1,11 @@
 import "../csp-init";
 import type { z } from "zod";
+import {
+  ExportProgressSchema,
+  ExportResponseSchema,
+  type ExportCancelRequest,
+  type ExportRequest,
+} from "../../../shared/contracts/domain/export";
 import { SettingsSchema } from "../../../shared/contracts/domain/settings";
 import {
   AppFavoritesSaveResponseSchema,
@@ -7,14 +13,22 @@ import {
   AuthGoogleStartResponseSchema,
   AuthSessionResponseSchema,
   AuthSignOutResponseSchema,
+  AutoCaptionsCancelResponseSchema,
   AutoCaptionsProgressResponseSchema,
+  AutoCaptionsStartResponseSchema,
+  BrollDeleteResponseSchema,
+  BrollFilesResponseSchema,
+  BrollUploadResponseSchema,
   ClonedVoiceCreateRequestSchema,
   ClonedVoiceMutationResponseSchema,
   ClonedVoicesResponseSchema,
   DiagnosticInfoResponseSchema,
   ExportCaptionsResponseSchema,
   ExportCheckUniqueNameResponseSchema,
+  ExportBenchmarkResponseSchema,
+  ExportCancelResponseSchema,
   ExportStillFrameResponseSchema,
+  ExportTimelineZipResponseSchema,
   FeedbackResponseSchema,
   FontFavoritesSaveResponseSchema,
   FontFavoritesSchema,
@@ -30,18 +44,27 @@ import {
   FootageProjectSaveRequestSchema,
   FootageProjectsResponseSchema,
   FootageSearchResponseSchema,
+  GenerateProxyResponseSchema,
   MediaCheckFileExistsResponseSchema,
   MediaRevealInFolderResponseSchema,
+  ProjectAuditMediaResponseSchema,
   ProjectCacheInfoResponseSchema,
+  ProjectCacheManifestResponseSchema,
   ProjectClearCacheResponseSchema,
   ProjectCreateResponseSchema,
   ProjectDeleteAssetResponseSchema,
   ProjectDeleteResponseSchema,
   ProjectDuplicateResponseSchema,
+  ProjectExtractFilmstripResponseSchema,
+  ProjectGenerateWaveformResponseSchema,
   ProjectGetResponseSchema,
   ProjectImportZipResponseSchema,
+  ProjectLinkMediaResponseSchema,
   ProjectListResponseSchema,
+  ProjectMediaTimingResponseSchema,
+  ProjectProxyStatusResponseSchema,
   ProjectSaveResponseSchema,
+  ProjectTimelineZoomResponseSchema,
   ProjectTouchOpenResponseSchema,
   ProjectUploadStreamResponseSchema,
   R2CacheStatusResponseSchema,
@@ -62,6 +85,8 @@ import {
   SystemPathsResponseSchema,
   TtsVoicesResponseSchema,
   VerifyModelsResponseSchema,
+  VideoReverseCancelResponseSchema,
+  VideoReverseStartResponseSchema,
   VoiceAddToEditorRequestSchema,
   VoiceAddToEditorResponseSchema,
   VoiceDraftStateSaveRequestSchema,
@@ -76,7 +101,10 @@ import {
   VoiceSampleUploadResponseSchema,
   VoiceSimpleSuccessResponseSchema,
   VoiceTempSampleDeleteResponseSchema,
+  WhisperModelsResponseSchema,
   type AppFavorites,
+  type AutoCaptionsStartRequest,
+  type BrollUploadRequest,
   type ExportCaptionsRequest,
   type ExportCheckUniqueNameRequest,
   type ExportStillFrameRequest,
@@ -87,16 +115,21 @@ import {
   type FootageExportZipRequest,
   type FootageOpenExportFolderRequest,
   type FootageSearchRequest,
+  type GenerateProxyRequest,
   type MediaCheckFileExistsRequest,
   type MediaRevealInFolderRequest,
   type ProjectCreateRequest,
   type ProjectDeleteAssetRequest,
+  type ProjectExtractFilmstripRequest,
+  type ProjectGenerateWaveformRequest,
+  type ProjectLinkMediaRequest,
   type ProjectSaveRequest,
   type R2NotificationsReadRequest,
   type R2PrefetchRequest,
   type SettingsSaveRequest,
   type SystemClearCacheRequest,
   type VerifyModelsRequest,
+  type VideoReverseStartRequest,
   type VoiceGenerateRequest,
 } from "../../../shared/contracts/http/schemas";
 import { UpdateManifestSchema } from "../../../shared/contracts/ipc/schemas";
@@ -476,6 +509,109 @@ export function createApiClient(fetchImpl?: typeof globalThis.fetch) {
       }),
     getAutoCaptionsProgress: (signal?: AbortSignal) =>
       request("/api/auto-captions/progress", AutoCaptionsProgressResponseSchema, {
+        cache: "no-store",
+        signal,
+      }),
+    linkProjectMedia: (projectId: string, payload: ProjectLinkMediaRequest, signal?: AbortSignal) =>
+      request(
+        `/api/projects/${encodeURIComponent(projectId)}/link-media`,
+        ProjectLinkMediaResponseSchema,
+        jsonPostInit(payload, signal),
+      ),
+    saveTimelineZoom: (projectId: string, timelineZoom: number, signal?: AbortSignal) =>
+      request(
+        `/api/projects/${encodeURIComponent(projectId)}/timeline-zoom`,
+        ProjectTimelineZoomResponseSchema,
+        jsonPostInit({ timelineZoom }, signal),
+      ),
+    auditProjectMedia: (projectId: string, isProxyEnabled?: boolean, signal?: AbortSignal) => {
+      const qs =
+        isProxyEnabled !== undefined ? `?isProxyEnabled=${isProxyEnabled ? "true" : "false"}` : "";
+      return request(
+        `/api/projects/${encodeURIComponent(projectId)}/audit-media${qs}`,
+        ProjectAuditMediaResponseSchema,
+        { cache: "no-store", signal },
+      );
+    },
+    getProxyStatus: (projectId: string, signal?: AbortSignal) =>
+      request(
+        `/api/projects/${encodeURIComponent(projectId)}/proxy-status`,
+        ProjectProxyStatusResponseSchema,
+        { cache: "no-store", signal },
+      ),
+    generateWaveform: (
+      projectId: string,
+      payload: ProjectGenerateWaveformRequest,
+      signal?: AbortSignal,
+    ) =>
+      request(
+        `/api/projects/${encodeURIComponent(projectId)}/cache/generate-waveform`,
+        ProjectGenerateWaveformResponseSchema,
+        jsonPostInit(payload, signal),
+      ),
+    extractFilmstrip: (
+      projectId: string,
+      payload: ProjectExtractFilmstripRequest,
+      signal?: AbortSignal,
+    ) =>
+      request(
+        `/api/projects/${encodeURIComponent(projectId)}/filmstrip-extract`,
+        ProjectExtractFilmstripResponseSchema,
+        jsonPostInit(payload, signal),
+      ),
+    getMediaTiming: (projectId: string, videoUrl: string, assetId?: string, signal?: AbortSignal) => {
+      const params = new URLSearchParams({ videoUrl });
+      if (assetId) params.set("assetId", assetId);
+      return request(
+        `/api/projects/${encodeURIComponent(projectId)}/media-timing?${params.toString()}`,
+        ProjectMediaTimingResponseSchema,
+        { cache: "no-store", signal },
+      );
+    },
+    getCacheManifest: (projectId: string, signal?: AbortSignal) =>
+      request(
+        `/api/projects/${encodeURIComponent(projectId)}/cache/manifest`,
+        ProjectCacheManifestResponseSchema,
+        { cache: "no-store", signal },
+      ),
+    generateProxy: (payload: GenerateProxyRequest, signal?: AbortSignal) =>
+      request("/api/generate-proxy", GenerateProxyResponseSchema, jsonPostInit(payload, signal)),
+    getBrollFiles: (signal?: AbortSignal) =>
+      request("/api/broll-files", BrollFilesResponseSchema, { cache: "no-store", signal }),
+    uploadBroll: (payload: BrollUploadRequest, signal?: AbortSignal) =>
+      request("/api/upload-broll", BrollUploadResponseSchema, jsonPostInit(payload, signal)),
+    deleteBroll: (name: string, signal?: AbortSignal) =>
+      request(`/api/delete-broll/${encodeURIComponent(name)}`, BrollDeleteResponseSchema, {
+        method: "DELETE",
+        signal,
+      }),
+    startVideoExport: (payload: ExportRequest, signal?: AbortSignal) =>
+      request("/api/export-video", ExportResponseSchema, jsonPostInit(payload, signal)),
+    getExportProgress: (jobId: string, signal?: AbortSignal) =>
+      request(`/api/export-progress/${encodeURIComponent(jobId)}`, ExportProgressSchema, {
+        cache: "no-store",
+        signal,
+      }),
+    cancelExport: (payload: ExportCancelRequest, signal?: AbortSignal) =>
+      request("/api/export-cancel", ExportCancelResponseSchema, jsonPostInit(payload, signal)),
+    exportTimelineZip: (payload: Record<string, unknown>, signal?: AbortSignal) =>
+      request("/api/export-timeline-zip", ExportTimelineZipResponseSchema, jsonPostInit(payload, signal)),
+    exportBenchmark10s: (payload: { mediaPath?: string } = {}, signal?: AbortSignal) =>
+      request("/api/export-benchmark-10s", ExportBenchmarkResponseSchema, jsonPostInit(payload, signal)),
+    startVideoReverse: (payload: VideoReverseStartRequest, signal?: AbortSignal) =>
+      request("/api/video/reverse", VideoReverseStartResponseSchema, jsonPostInit(payload, signal)),
+    cancelVideoReverse: (jobId?: string, signal?: AbortSignal) =>
+      request(
+        "/api/video/reverse/cancel",
+        VideoReverseCancelResponseSchema,
+        jsonPostInit(jobId ? { jobId } : {}, signal),
+      ),
+    startAutoCaptions: (payload: AutoCaptionsStartRequest, signal?: AbortSignal) =>
+      request("/api/auto-captions", AutoCaptionsStartResponseSchema, jsonPostInit(payload, signal)),
+    cancelAutoCaptions: (signal?: AbortSignal) =>
+      request("/api/auto-captions/cancel", AutoCaptionsCancelResponseSchema, jsonPostInit({}, signal)),
+    getWhisperModels: (signal?: AbortSignal) =>
+      request("/api/auto-captions/whisper-models", WhisperModelsResponseSchema, {
         cache: "no-store",
         signal,
       }),

@@ -1678,7 +1678,7 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
                     originalUrl: streamUrl,
                     proxyUrl: asset.proxyUrl || clip.proxyUrl,
                     proxyStatus: asset.proxyStatus || clip.proxyStatus,
-                    name: asset.name,
+                    name: assetName,
                     isMissing: false,
                     mediaLost: false,
                   }

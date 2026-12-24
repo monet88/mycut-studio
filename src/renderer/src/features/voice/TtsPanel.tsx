@@ -103,12 +103,14 @@ export interface TtsPanelProps {
   api?: ApiClient;
   locale?: Locale;
   store?: VoiceStore;
+  onBeforeAddToEditor?: (projectId: string) => Promise<void>;
 }
 
 export function TtsPanel({
   api = apiClient,
   locale = getLocale(),
   store = voiceStore,
+  onBeforeAddToEditor,
 }: TtsPanelProps) {
   const state = store.useStore();
   const [error, setError] = useState<string | null>(null);
@@ -740,6 +742,9 @@ export function TtsPanel({
     setAddBusy(true);
     setAddError(null);
     try {
+      if (onBeforeAddToEditor) {
+        await onBeforeAddToEditor(selectedProjectId);
+      }
       const res = await api.addVoiceToEditor({
         mode: "existing",
         targetProjectId: selectedProjectId,

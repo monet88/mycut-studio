@@ -107,6 +107,7 @@ export interface FootageEditorViewProps {
   store: FootageStore;
   projectId: string;
   onBack: () => void;
+  onBeforeAddToEditor?: (projectId: string) => Promise<void>;
 }
 
 export function FootageEditorView({
@@ -115,6 +116,7 @@ export function FootageEditorView({
   store,
   projectId,
   onBack,
+  onBeforeAddToEditor,
 }: FootageEditorViewProps) {
   const activeProject = store.useStore((s) => s.activeProject);
   const filters = store.useStore((s) => s.filters);
@@ -711,6 +713,9 @@ export function FootageEditorView({
     setNotice(null);
     setZipReady(null);
     try {
+      if (editorMode === "existing" && targetProjectId && onBeforeAddToEditor) {
+        await onBeforeAddToEditor(targetProjectId);
+      }
       const res = await api.addFootageToEditor({
         mode: editorMode,
         footageProjectId: projectId,

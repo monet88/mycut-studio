@@ -42,6 +42,11 @@ export interface ProjectSettingsSavePayload {
   clearCache: boolean;
 }
 
+export interface UpdateProjectSettingsCommand {
+  type: "UPDATE_PROJECT_SETTINGS";
+  payload: ProjectSettingsSavePayload;
+}
+
 export interface ProjectSettingsModalProps {
   isOpen?: boolean;
   isTopmost?: boolean;
@@ -50,7 +55,8 @@ export interface ProjectSettingsModalProps {
   timelines?: Timeline[];
   activeTimelineId?: string;
   api?: ApiClient;
-  onSave: (payload: ProjectSettingsSavePayload) => void | Promise<void>;
+  onSave?: (payload: ProjectSettingsSavePayload) => void | Promise<void>;
+  onApplySettings?: (command: UpdateProjectSettingsCommand) => void | Promise<void>;
   onClearCache?: (
     projectId: string,
   ) => Promise<{ freedBytes: number; freedFormatted: string } | void>;
@@ -67,6 +73,7 @@ export function ProjectSettingsModal({
   activeTimelineId,
   api = apiClient,
   onSave,
+  onApplySettings,
   onClearCache,
   onRevealFolder,
   onClose,
@@ -229,13 +236,18 @@ export function ProjectSettingsModal({
     const shouldClearCache = clearCachePending;
 
     try {
+      const payload: ProjectSettingsSavePayload = {
+        name: finalName,
+        ...(selectedTimelineId ? { timelineId: selectedTimelineId } : {}),
+        exportOptions,
+        clearCache: shouldClearCache,
+      };
       try {
-        await onSave({
-          name: finalName,
-          ...(selectedTimelineId ? { timelineId: selectedTimelineId } : {}),
-          exportOptions,
-          clearCache: shouldClearCache,
-        });
+        if (onApplySettings) {
+          await onApplySettings({ type: "UPDATE_PROJECT_SETTINGS", payload });
+        } else if (onSave) {
+          await onSave(payload);
+        }
       } catch (err) {
         if (mountedRef.current) {
           setError(

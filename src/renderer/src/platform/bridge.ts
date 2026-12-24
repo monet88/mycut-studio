@@ -90,6 +90,11 @@ export function navigateToLegacyDashboard(): void {
   window.location.assign("/?legacy=1");
 }
 
+export function navigateToLegacyEditor(projectId: string): void {
+  if (typeof window === "undefined") return;
+  window.location.assign(`/project/${encodeURIComponent(projectId)}?legacy=1`);
+}
+
 export function navigateToEditor(projectId: string): void {
   if (typeof window === "undefined") return;
   window.location.assign(`/project/${encodeURIComponent(projectId)}`);

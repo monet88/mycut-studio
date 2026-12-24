@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient, type ApiClient } from "../../api/client";
 import { ModalDialog } from "../../components/ModalDialog";
 import { t, type Locale, type TranslationKey } from "../../i18n";
+import { getCatCutBridge } from "../../platform/bridge";
 import {
   clampProgress,
   clampVideoBitrateKbps,
@@ -20,8 +21,13 @@ export type ExportShellTab = "video" | "audio" | "captions" | "zip";
 export type ExportVideoFormat = "mp4" | "webm";
 export type ExportAudioFormat = "mp3" | "wav";
 export type ExportCaptionFormat = "srt" | "txt";
-export type ExportResolution = "720p" | "1080p" | "2K" | "4K";
+export type ExportResolution = "480p" | "720p" | "1080p" | "2K" | "4K" | "8K";
 export type ExportFps = 24 | 25 | 30 | 50 | 60;
+
+export interface ExportWarningItem {
+  code: string;
+  message: string;
+}
 
 export type ExportShellStartRequest =
   | {
@@ -62,14 +68,19 @@ export interface ExportModalShellProps {
   defaultFileName?: string;
   defaultExportDir?: string;
   hasMasks?: boolean;
+  warnings?: readonly ExportWarningItem[];
+  exportedFilePath?: string | null;
+  projectId?: string;
   captions?: readonly SubtitleCue[];
   isExporting?: boolean;
   progress?: number;
   stage?: string;
   api?: ApiClient;
   onPickFolder?: () => Promise<string | null>;
+  onBeforeExport?: () => Promise<void>;
   onStartExport?: (request: ExportShellStartRequest) => void | Promise<void>;
   onCancelExport?: () => void | Promise<void>;
+  onRunBenchmark?: () => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -97,14 +108,19 @@ export function ExportModalShell({
   defaultFileName = "CatCut_Export",
   defaultExportDir = "",
   hasMasks = false,
+  warnings,
+  exportedFilePath = null,
+  projectId,
   captions = EMPTY_CAPTIONS,
   isExporting = false,
   progress = 0,
   stage = "",
   api = apiClient,
   onPickFolder,
+  onBeforeExport,
   onStartExport,
   onCancelExport,
+  onRunBenchmark,
   onClose,
 }: ExportModalShellProps) {
   const [activeTab, setActiveTab] = useState<ExportShellTab>(defaultTab);
@@ -274,6 +290,22 @@ export function ExportModalShell({
     const trimmedName = fileName.trim();
     const trimmedDir = exportDir.trim();
 
+    if (onBeforeExport) {
+      busyRef.current = true;
+      setSubmitting(true);
+      try {
+        await onBeforeExport();
+      } catch (err) {
+        if (mountedRef.current) {
+          setError(formatErrorText(err, t("editorModals.export.startFailed", undefined, locale)));
+        }
+        return;
+      } finally {
+        busyRef.current = false;
+        if (mountedRef.current) setSubmitting(false);
+      }
+    }
+
     if (activeTab === "captions") {
       if (!captionContent.trim()) {
         setError(t("editorModals.export.captionEmpty", undefined, locale));
@@ -305,6 +337,31 @@ export function ExportModalShell({
     }
 
     if (!onStartExport) {
+      if (activeTab === "zip" && projectId) {
+        busyRef.current = true;
+        setSubmitting(true);
+        try {
+          const res = await api.exportTimelineZip({
+            projectId,
+            projectName: trimmedName,
+            includeMedia: zipIncludeMedia,
+            options: trimmedDir ? { exportTo: trimmedDir } : undefined,
+          });
+          if (mountedRef.current) {
+            setSuccessMessage(
+              res.message || t("editorModals.common.savedTo", { path: res.zipName }, locale),
+            );
+          }
+        } catch (err) {
+          if (mountedRef.current) {
+            setError(formatErrorText(err, t("editorModals.export.startFailed", undefined, locale)));
+          }
+        } finally {
+          busyRef.current = false;
+          if (mountedRef.current) setSubmitting(false);
+        }
+        return;
+      }
       setError(t("editorModals.export.runnerUnavailable", undefined, locale));
       return;
     }
@@ -343,6 +400,23 @@ export function ExportModalShell({
     setSubmitting(true);
     try {
       await onStartExport(request);
+    } catch (err) {
+      if (mountedRef.current) {
+        setError(formatErrorText(err, t("editorModals.export.startFailed", undefined, locale)));
+      }
+    } finally {
+      busyRef.current = false;
+      if (mountedRef.current) setSubmitting(false);
+    }
+  };
+
+  const handleBenchmark = async () => {
+    if (!onRunBenchmark || busyRef.current) return;
+    setError(null);
+    busyRef.current = true;
+    setSubmitting(true);
+    try {
+      await onRunBenchmark();
     } catch (err) {
       if (mountedRef.current) {
         setError(formatErrorText(err, t("editorModals.export.startFailed", undefined, locale)));
@@ -519,10 +593,12 @@ export function ExportModalShell({
                   value={resolution}
                   onChange={(e) => setResolution(e.target.value as ExportResolution)}
                 >
+                  <option value="480p">{t("editorModals.export.res480p", undefined, locale)}</option>
                   <option value="720p">{t("editorModals.export.res720p", undefined, locale)}</option>
                   <option value="1080p">{t("editorModals.export.res1080p", undefined, locale)}</option>
                   <option value="2K">{t("editorModals.export.res2k", undefined, locale)}</option>
                   <option value="4K">{t("editorModals.export.res4k", undefined, locale)}</option>
+                  <option value="8K">{t("editorModals.export.res8k", undefined, locale)}</option>
                 </select>
               </label>
 
@@ -667,6 +743,12 @@ export function ExportModalShell({
           </div>
         ) : null}
 
+        {warnings?.map((w) => (
+          <div key={w.code} className="notice-box em-warning-box" role="note" data-testid={`export-warning-${w.code}`}>
+            {w.message}
+          </div>
+        ))}
+
         {isExporting ? (
           <div className="em-progress-wrap">
             <div className="em-progress-meta">
@@ -699,11 +781,39 @@ export function ExportModalShell({
 
         {successMessage ? (
           <div className="notice-box notice-success" role="status" data-testid="export-success">
-            {successMessage}
+            <span>{successMessage}</span>
+            {exportedFilePath ? (
+              <button
+                type="button"
+                className="btn-link"
+                data-testid="export-show-in-folder-btn"
+                onClick={() => {
+                  const bridge = getCatCutBridge();
+                  if (typeof bridge?.showItemInFolder === "function") {
+                    void bridge.showItemInFolder(exportedFilePath);
+                  } else {
+                    void api.revealInFolder({ filePath: exportedFilePath });
+                  }
+                }}
+              >
+                {t("editorModals.export.showInFolder", undefined, locale)}
+              </button>
+            ) : null}
           </div>
         ) : null}
 
         <div className="em-footer">
+          {onRunBenchmark ? (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={busy}
+              data-testid="export-benchmark-btn"
+              onClick={() => void handleBenchmark()}
+            >
+              {t("editorModals.export.benchmarkBtn", undefined, locale)}
+            </button>
+          ) : null}
           <div className="em-footer-end">
             {isExporting && onCancelExport ? (
               <button
