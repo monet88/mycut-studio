@@ -31,6 +31,8 @@ export interface ExportJobManager {
   updateProgress(jobId: string, progress: number, stage: string, reset?: boolean): void;
   getProgress(jobId: string): ExportProgressState | undefined;
   cancelJobs(input: ExportCancelInput): { killed: number };
+  pinDir(dirPath: string): () => void;
+  isDirPinned(dirPath: string): boolean;
   dispose(): void;
 }
 
@@ -44,11 +46,23 @@ export function createExportJobManager(options: ExportJobManagerOptions): Export
     now,
     killTree: options.killTree,
   });
+  const pinnedDirs = new Map<string, number>();
 
   const cleanupSeamDir = (id: string, retriesLeft = 3, delayMs = 400): void => {
     const sanitized = id.replace(/[^a-zA-Z0-9_-]/g, "_");
     if (!sanitized) return;
     const seamDir = path.join(paths.jobsDir, "gl_seams", sanitized);
+    const resolvedSeamDir = path.resolve(seamDir);
+    const prefix = resolvedSeamDir.endsWith(path.sep) ? resolvedSeamDir : `${resolvedSeamDir}${path.sep}`;
+    const hasPin = Array.from(pinnedDirs.entries()).some(
+      ([pinned, count]) => count > 0 && (pinned === resolvedSeamDir || pinned.startsWith(prefix)),
+    );
+    if (hasPin) {
+      if (retriesLeft > 0) {
+        registry.scheduleTimeout(() => cleanupSeamDir(id, retriesLeft - 1, delayMs * 2), delayMs);
+      }
+      return;
+    }
     try {
       if (fsImpl.existsSync(seamDir)) {
         fsImpl.rmSync(seamDir, { recursive: true, force: true });
@@ -100,6 +114,25 @@ export function createExportJobManager(options: ExportJobManagerOptions): Export
       }
       return { killed };
     },
-    dispose: () => registry.dispose(),
+    pinDir(dirPath: string): () => void {
+      const key = path.resolve(dirPath);
+      pinnedDirs.set(key, (pinnedDirs.get(key) ?? 0) + 1);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        const next = (pinnedDirs.get(key) ?? 1) - 1;
+        if (next <= 0) {
+          pinnedDirs.delete(key);
+        } else {
+          pinnedDirs.set(key, next);
+        }
+      };
+    },
+    isDirPinned: (dirPath: string): boolean => (pinnedDirs.get(path.resolve(dirPath)) ?? 0) > 0,
+    dispose: () => {
+      pinnedDirs.clear();
+      registry.dispose();
+    },
   };
 }

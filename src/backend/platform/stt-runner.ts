@@ -48,6 +48,7 @@ export interface SpawnWithAbortOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
   spawnFn?: typeof nodeSpawn;
+  stdinData?: Buffer | readonly Buffer[];
 }
 
 export interface SpawnResult {
@@ -145,12 +146,13 @@ export async function spawnWithAbort(
   }
 
   const spawnFn = options.spawnFn ?? nodeSpawn;
+  const hasStdin = options.stdinData !== undefined;
   const spawnOpts: SpawnOptions = {
     cwd,
     env,
     shell: false,
     windowsHide: true,
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [hasStdin ? "pipe" : "ignore", "pipe", "pipe"],
   };
 
   const proc = spawnFn(bin, [...args], spawnOpts);
@@ -189,6 +191,45 @@ export async function spawnWithAbort(
     void killProcessTreeAndWait(proc, { spawnFn });
   };
   signal?.addEventListener("abort", onAbort, { once: true });
+
+  if (hasStdin && proc.stdin) {
+    const stdin = proc.stdin;
+    stdin.on("error", () => {
+      // Ignore EPIPE when child exits early.
+    });
+    const chunks: Buffer[] = Array.isArray(options.stdinData)
+      ? [...options.stdinData]
+      : [options.stdinData as Buffer];
+    const CHUNK_SIZE = 4 * 1024 * 1024;
+    let chunkIdx = 0;
+    let byteOffset = 0;
+    const pumpStdin = () => {
+      while (chunkIdx < chunks.length) {
+        if (aborted || closed || stdin.destroyed) return;
+        const buf = chunks[chunkIdx]!;
+        if (buf.length === 0) {
+          chunkIdx += 1;
+          byteOffset = 0;
+          continue;
+        }
+        const end = Math.min(buf.length, byteOffset + CHUNK_SIZE);
+        const slice = byteOffset === 0 && end === buf.length ? buf : buf.subarray(byteOffset, end);
+        const ok = stdin.write(slice);
+        if (end >= buf.length) {
+          chunkIdx += 1;
+          byteOffset = 0;
+        } else {
+          byteOffset = end;
+        }
+        if (!ok) {
+          stdin.once("drain", pumpStdin);
+          return;
+        }
+      }
+      stdin.end();
+    };
+    pumpStdin();
+  }
 
   try {
     const [code] = (await once(proc, "close")) as [number | null];

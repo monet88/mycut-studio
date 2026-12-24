@@ -19,11 +19,13 @@ import {
   type ApprovedExportDirStore,
   type ParentPortLike,
 } from "../export/approved-dirs";
+import { createExportCacheRouter } from "../export/cache-router";
 import { createExportCleanupRouter } from "../export/cleanup-router";
 import { createExportJobManager, type ExportJobManager } from "../export/jobs";
 import { createExportProgressRouter } from "../export/progress-router";
 import { createExportReportStore, type ExportReportStore } from "../export/runner";
 import { createExportStillFrameRouter } from "../export/still-frame-router";
+import { createExportTimelineZipRouter } from "../export/timeline-zip-router";
 import { createFeedbackRouter } from "../feedback/router";
 import { createFootageRouter } from "../footage/router";
 import { createDirectLinkRegistry, type DirectLinkRegistry } from "../media/direct-links";
@@ -347,6 +349,27 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
       approvedExportDirs,
       projectStore,
       homedir: deps.homedir ? () => deps.homedir! : undefined,
+    }),
+  );
+  app.use(
+    createExportCacheRouter({
+      paths,
+      runtime,
+      mediaProbe,
+      directLinks,
+      approvedExportDirs,
+      projectStore,
+      exportJobs,
+    }),
+  );
+  app.use(
+    createExportTimelineZipRouter({
+      paths,
+      runtime,
+      directLinks,
+      approvedExportDirs,
+      projectStore,
+      exportJobs,
     }),
   );
   // Mount history before projects & static routes so /:type/:historyId resolves cleanly.

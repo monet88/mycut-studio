@@ -118,7 +118,7 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
       expect(tsAllowed.status).toBe(200);
       expect(instance.isLegacyLoaded()).toBe(false);
 
-      const allowed = await fetch(`${srv.baseUrl}/api/export/sticker-cache-check`, {
+      const allowed = await fetch(`${srv.baseUrl}/api/export-video`, {
         method: "POST",
         headers: { "x-catcut-session": token, "content-type": "application/json" },
         body: "{}",
@@ -372,11 +372,11 @@ describe("Backend hybrid host characterization (Phase 2.1)", () => {
     try {
       expect(app1.isLegacyLoaded()).toBe(false);
       const tsRoutes = app1.getRegisteredRoutes({ loadLegacy: false });
-      expect(tsRoutes).toHaveLength(162);
+      expect(tsRoutes).toHaveLength(176);
       const routes = app1.getRegisteredRoutes({ loadLegacy: true });
       expect(app1.isLegacyLoaded()).toBe(true);
       expect(routes).toHaveLength(177);
-      expect(routes.length - tsRoutes.length).toBe(15);
+      expect(routes.length - tsRoutes.length).toBe(1);
       expect(routes).toEqual(snapshot.routes);
 
       const apiRoutes = routes.filter((r) => r.path.startsWith("/api"));

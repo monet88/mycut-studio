@@ -322,7 +322,7 @@ test("CatCut TS main/preload E2E smoke: boot, preload, auth, project creation, o
 
     // Confirm CATCUT_FORBID_LEGACY_LOAD=1 reached the utilityProcess backend and blocks Phase 5 legacy routes.
     const legacyBlockStatus = await mainWindow.evaluate(async () => {
-      const res = await fetch("/api/export/sticker-cache-check", {
+      const res = await fetch("/api/export-video", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: "{}",

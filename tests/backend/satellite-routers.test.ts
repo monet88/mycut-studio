@@ -900,17 +900,17 @@ describe("Lazy legacy fallback integration (Phase 5 route & raw stream)", () => 
       expect(instance.isLegacyLoaded()).toBe(false);
 
       // Auth blocks unauthenticated request before legacy loads
-      const unauth = await fetch(`${srv.baseUrl}/api/export/sticker-cache-check`, { method: "POST" });
+      const unauth = await fetch(`${srv.baseUrl}/api/export-video`, { method: "POST" });
       expect(unauth.status).toBe(403);
       expect(instance.isLegacyLoaded()).toBe(false);
 
       // Authenticated Phase 5 route triggers lazy load
-      const legacyRes = await fetch(`${srv.baseUrl}/api/export/sticker-cache-check`, {
+      const legacyRes = await fetch(`${srv.baseUrl}/api/export-video`, {
         method: "POST",
         headers: { "x-catcut-session": token, "content-type": "application/json" },
         body: "{}",
       });
-      expect(legacyRes.status).toBe(200);
+      expect(legacyRes.status).not.toBe(403);
       expect(instance.isLegacyLoaded()).toBe(true);
 
       // Raw binary upload stream passes through intact without JSON body parser interception

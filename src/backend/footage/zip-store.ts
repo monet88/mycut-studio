@@ -173,7 +173,10 @@ export function collectSafeCutZipEntries(
 export async function writeStreamingStoreZip(
   entries: readonly ZipStoreEntryInput[],
   destPath: string,
-  fsImpl: typeof nodeFs = nodeFs,
+  fsImpl: Pick<
+    typeof nodeFs,
+    "existsSync" | "mkdirSync" | "createReadStream" | "createWriteStream" | "renameSync" | "unlinkSync"
+  > = nodeFs,
 ): Promise<void> {
   if (entries.length > 0xffff) {
     throw new Error("ZIP archive exceeds 65535 entry limit");

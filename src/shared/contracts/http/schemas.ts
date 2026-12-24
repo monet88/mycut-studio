@@ -1094,3 +1094,36 @@ export const AutoCaptionsProgressResponseSchema = z.looseObject({
   updatedAt: z.number().optional(),
 });
 export type AutoCaptionsProgressResponse = z.infer<typeof AutoCaptionsProgressResponseSchema>;
+
+// Phase 5.4: Export Cache, Benchmark & Timeline ZIP
+export const ExportBenchmarkResultSchema = z.looseObject({
+  variant: z.string(),
+  wallMs: z.number(),
+  fps: z.number().nullable(),
+  speedX: z.number().nullable(),
+  hwNotes: z.array(z.string()),
+});
+export type ExportBenchmarkResult = z.infer<typeof ExportBenchmarkResultSchema>;
+
+export const ExportBenchmarkResponseSchema = z.looseObject({
+  status: z.literal("success"),
+  sourceFile: z.string(),
+  testedDurationSec: z.number(),
+  detectedEncoder: z.string(),
+  results: z.array(ExportBenchmarkResultSchema),
+  summary: z.looseObject({
+    padSpeedupOverOverlay: z.string(),
+    gpuSpeedupOverCpu: z.string(),
+    recommendation: z.string(),
+  }),
+});
+export type ExportBenchmarkResponse = z.infer<typeof ExportBenchmarkResponseSchema>;
+
+export const ExportTimelineZipResponseSchema = z.looseObject({
+  status: z.literal("success"),
+  message: z.string(),
+  downloadUrl: z.string(),
+  zipName: z.string(),
+  totalFiles: z.number(),
+});
+export type ExportTimelineZipResponse = z.infer<typeof ExportTimelineZipResponseSchema>;
