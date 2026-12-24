@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -13,6 +13,8 @@ const INDEX_HTML_PATH = path.join(RENDERER_OUT_DIR, "index.html");
 const LEGACY_ROOT_JS_GZIP_BYTES = 1_419_973;
 const BUDGET_MULTIPLIER = 1.1;
 const MAX_ROOT_JS_GZIP_BYTES = Math.floor(LEGACY_ROOT_JS_GZIP_BYTES * BUDGET_MULTIPLIER);
+const MAX_V2_ROOT_JS_GZIP_BYTES = 260 * 1024;
+const MAX_EDITOR_SHELL_JS_GZIP_BYTES = 200 * 1024;
 
 function parseTagAttributes(rawAttrs: string): Record<string, string> {
   const attrs: Record<string, string> = {};
@@ -319,6 +321,17 @@ describe("Dashboard v2 renderer bundle budget", () => {
     expect(totalJsRaw).toBeGreaterThan(0);
     expect(totalCssRaw).toBeGreaterThan(0);
     expect(totalJsGzip).toBeLessThanOrEqual(MAX_ROOT_JS_GZIP_BYTES);
+    expect(totalJsGzip).toBeLessThanOrEqual(MAX_V2_ROOT_JS_GZIP_BYTES);
     expect(totalCssGzip).toBeGreaterThan(0);
+
+    expect(scripts.some((s) => /EditorShell-/i.test(s))).toBe(false);
+    expect(moduleEntries.some((s) => /EditorShell-/i.test(s))).toBe(false);
+
+    const v2AssetsDir = path.join(RENDERER_OUT_DIR, "v2-assets");
+    const editorChunks = readdirSync(v2AssetsDir).filter((name) => /^EditorShell-[^/]+\.js$/i.test(name));
+    expect(editorChunks.length).toBe(1);
+    const editorGzip = zlib.gzipSync(readFileSync(path.join(v2AssetsDir, editorChunks[0]!))).length;
+    expect(editorGzip).toBeGreaterThan(0);
+    expect(editorGzip).toBeLessThanOrEqual(MAX_EDITOR_SHELL_JS_GZIP_BYTES);
   });
 });
