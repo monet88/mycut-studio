@@ -310,37 +310,18 @@ export function FootageProjectList({
 
   return (
     <div className="footage-workspace" data-testid="footage-project-list">
-      <div className="footage-header">
-        <div className="footage-header-copy">
-          <h1 className="footage-title">{t("footage.title", undefined, locale)}</h1>
-          <p className="muted-text">{t("footage.subtitle", undefined, locale)}</p>
-        </div>
-        <div className="footage-header-actions">
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={loading || submitting}
-            data-testid="footage-refresh-btn"
-            onClick={() => {
-              setBannerError(null);
-              void onRefresh();
-            }}
-          >
-            <RefreshIcon width={14} height={14} />
-            <span>{t("footage.refresh", undefined, locale)}</span>
-          </button>
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={submitting}
-            data-testid="footage-create-btn"
-            onClick={openCreateModal}
-          >
-            <PlusIcon width={14} height={14} />
-            <span>{t("footage.createProject", undefined, locale)}</span>
-          </button>
-        </div>
-      </div>
+      <button
+        type="button"
+        className="hero-banner"
+        disabled={submitting}
+        data-testid="footage-create-btn"
+        onClick={openCreateModal}
+      >
+        <span className="hero-banner-icon" aria-hidden="true">
+          <PlusIcon width={15} height={15} />
+        </span>
+        <span className="hero-banner-label">{t("footage.createProject", undefined, locale)}</span>
+      </button>
 
       {displayError ? (
         <div className="notice-box notice-error" role="alert" data-testid="footage-error-banner">
@@ -355,17 +336,37 @@ export function FootageProjectList({
       ) : null}
 
       <div className="footage-toolbar">
-        <input
-          type="search"
-          className="form-input footage-search-input"
-          value={projectFilter}
-          placeholder={t("footage.searchProjectsPlaceholder", undefined, locale)}
-          aria-label={t("footage.searchProjectsAria", undefined, locale)}
-          data-testid="footage-projects-search"
-          onChange={(event) =>
-            store.dispatch({ type: "set_project_filter", filter: event.target.value })
-          }
-        />
+        <div className="projects-heading-group">
+          <h1 className="footage-title">{t("footage.title", undefined, locale)}</h1>
+          <span className="projects-count">{projects.length}</span>
+        </div>
+        <div className="footage-header-actions">
+          <input
+            type="search"
+            className="form-input footage-search-input"
+            value={projectFilter}
+            placeholder={t("footage.searchProjectsPlaceholder", undefined, locale)}
+            aria-label={t("footage.searchProjectsAria", undefined, locale)}
+            data-testid="footage-projects-search"
+            onChange={(event) =>
+              store.dispatch({ type: "set_project_filter", filter: event.target.value })
+            }
+          />
+          <button
+            type="button"
+            className="dash-icon-btn"
+            aria-label={t("footage.refresh", undefined, locale)}
+            title={t("footage.refresh", undefined, locale)}
+            disabled={loading || submitting}
+            data-testid="footage-refresh-btn"
+            onClick={() => {
+              setBannerError(null);
+              void onRefresh();
+            }}
+          >
+            <RefreshIcon width={14} height={14} />
+          </button>
+        </div>
       </div>
 
       {selectedIds.length > 0 ? (
@@ -404,16 +405,6 @@ export function FootageProjectList({
           <div className="footage-state-box" data-testid="footage-empty">
             <FilmIcon />
             <h2 className="footage-card-title">{t("footage.emptyTitle", undefined, locale)}</h2>
-            <p className="muted-text">{t("footage.emptyDesc", undefined, locale)}</p>
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={submitting}
-              onClick={openCreateModal}
-            >
-              <PlusIcon width={14} height={14} />
-              <span>{t("footage.createProject", undefined, locale)}</span>
-            </button>
           </div>
         )
       ) : visibleProjects.length === 0 ? (

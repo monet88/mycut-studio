@@ -28,7 +28,7 @@ export function VoiceStudioWorkspace({
       data-testid="voice-studio-workspace"
       data-subtab={subTab}
     >
-      <div className="voice-subtabs-bar">
+      <div className="voice-subtabs-bar" hidden>
         <div className="voice-subtabs" role="tablist" aria-label={t("voice.workspaceAria", undefined, locale)}>
           <button
             type="button"

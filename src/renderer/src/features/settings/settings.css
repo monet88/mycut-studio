@@ -1,7 +1,7 @@
 .settings-layout {
   display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
-  gap: var(--space-5);
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 16px;
   min-height: 400px;
   max-height: 60vh;
 }
@@ -10,8 +10,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding-right: var(--space-3);
-  border-right: var(--hairline) solid var(--glass-border);
+  padding-right: 8px;
+  border-right: none;
   overflow-y: auto;
 }
 
@@ -25,8 +25,8 @@
   margin: 0 0 var(--space-1);
   padding: 0 var(--space-2);
   font-size: 11px;
-  font-weight: 600;
-  color: var(--ui-gray);
+  font-weight: 500;
+  color: var(--ui-muted);
 }
 
 .settings-nav-btn {
@@ -34,13 +34,13 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  height: 32px;
+  height: 30px;
   padding: 0 var(--space-2);
   border: none;
-  border-radius: var(--radius-lg);
+  border-radius: 8px;
   background: transparent;
   color: var(--ui-milky);
-  font-size: 12.5px;
+  font-size: 12px;
   text-align: left;
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast);
@@ -48,13 +48,13 @@
 
 .settings-nav-btn:hover {
   background: var(--dash-ctrl-idle);
-  color: var(--text-primary);
+  color: #ffffff;
 }
 
 .settings-nav-btn-active {
   background: var(--dash-ctrl-active);
-  color: var(--text-primary);
-  font-weight: 600;
+  color: #ffffff;
+  font-weight: 500;
 }
 
 .settings-nav-btn > svg {
@@ -80,6 +80,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  padding: 16px;
+  border-radius: 12px;
+  background: #141416;
 }
 
 .settings-fieldset {
@@ -108,8 +111,8 @@
 }
 
 .settings-label {
-  font-size: 12.5px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 400;
   color: var(--ui-milky);
 }
 
@@ -221,9 +224,9 @@
   justify-content: center;
   gap: var(--space-3);
   padding: var(--space-6);
-  border-radius: var(--radius-xl);
+  border-radius: 12px;
   background: var(--glass-card);
-  border: var(--hairline) solid var(--glass-border);
+  border: 1px solid transparent;
   text-align: center;
 }
 
@@ -240,8 +243,8 @@
 
 .settings-placeholder-title {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-primary);
 }
 
@@ -250,9 +253,9 @@
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3);
-  border-radius: var(--radius-xl);
+  border-radius: 12px;
   background: var(--glass-card);
-  border: var(--hairline) solid var(--glass-border);
+  border: 1px solid transparent;
 }
 
 .settings-diag-title {
@@ -286,9 +289,9 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-3);
-  border-radius: var(--radius-xl);
+  border-radius: 12px;
   background: var(--glass-card);
-  border: var(--hairline) solid var(--glass-border);
+  border: 1px solid transparent;
 }
 
 .settings-cache-size {
@@ -299,10 +302,10 @@
 }
 
 .settings-table-wrap {
-  border: var(--hairline) solid var(--glass-border);
-  border-radius: var(--radius-xl);
+  border: var(--hairline) solid #28282c;
+  border-radius: 12px;
   overflow: hidden;
-  background: var(--surface-base);
+  background: #141417;
 }
 
 .settings-table-header {
@@ -313,7 +316,7 @@
   font-size: 11.5px;
   font-weight: 500;
   color: var(--text-secondary);
-  border-bottom: var(--hairline) solid var(--glass-border);
+  border-bottom: var(--hairline) solid #28282c;
 }
 
 .settings-cache-list {
@@ -372,9 +375,9 @@
 .settings-voice-list {
   display: flex;
   flex-direction: column;
-  border: var(--hairline) solid var(--glass-border);
-  border-radius: var(--radius-xl);
-  background: var(--surface-base);
+  border: var(--hairline) solid #28282c;
+  border-radius: 12px;
+  background: #141417;
 }
 
 .settings-voice-row {
@@ -454,14 +457,29 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: var(--hairline) solid var(--glass-border);
+  padding-top: 12px;
+  border-top: none;
+}
+
+.settings-footer > .btn-secondary {
+  background: transparent;
+  color: var(--ui-muted);
+}
+
+.settings-footer > .btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
 }
 
 .settings-footer-actions {
   display: flex;
+  flex-direction: row-reverse;
   align-items: center;
   gap: var(--space-2);
+}
+
+.settings-footer-actions > button {
+  min-width: 110px;
 }
 
 .settings-stat-row {
@@ -480,9 +498,9 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-4);
-  border-radius: var(--radius-xl);
-  background: var(--surface-base);
-  border: var(--hairline) solid var(--glass-border);
+  border-radius: 12px;
+  background: #141417;
+  border: var(--hairline) solid #28282c;
 }
 
 .settings-project-path-box {

@@ -10,7 +10,6 @@ import {
   CloseIcon,
   DownloadIcon,
   PlusIcon,
-  RotateCcwIcon,
   TrashIcon,
 } from "../../components/icons";
 import { ModalDialog } from "../../components/ModalDialog";
@@ -121,6 +120,7 @@ export function TtsPanel({
   const [promptDismissedLocally, setPromptDismissedLocally] = useState(false);
   const [historyBusyId, setHistoryBusyId] = useState<string | null>(null);
   const [clearingHistory, setClearingHistory] = useState(false);
+  const [rightTab, setRightTab] = useState<"settings" | "history">("settings");
 
   // Add-to-Editor modal state
   const [addModalItem, setAddModalItem] = useState<VoiceHistoryItem | null>(null);
@@ -849,21 +849,16 @@ export function TtsPanel({
         </div>
       ) : null}
 
-      <div className="voice-layout">
-        <section className="voice-card" aria-label={t("voice.scriptLabel", undefined, locale)}>
-          <div className="voice-card-header">
-            <label htmlFor="tts-script-input" className="voice-card-title">
-              {t("voice.scriptLabel", undefined, locale)}
-            </label>
-            <span className="voice-item-meta">
-              {t("voice.scriptChars", { count: state.scriptText.length }, locale)}
-            </span>
-          </div>
-
+      <div className="voice-layout voice-layout-tts">
+        <section
+          className="voice-card voice-card-script"
+          aria-label={t("voice.scriptLabel", undefined, locale)}
+        >
           <textarea
             id="tts-script-input"
             ref={textareaRef}
-            className="form-textarea voice-script-textarea"
+            className="voice-script-textarea"
+            aria-label={t("voice.scriptLabel", undefined, locale)}
             value={state.scriptText}
             placeholder={t("voice.scriptPlaceholder", undefined, locale)}
             data-testid="tts-script-input"
@@ -872,33 +867,41 @@ export function TtsPanel({
             }
           />
 
-          <div className="voice-pause-bar">
-            <span className="voice-pause-label">{t("voice.insertPause", undefined, locale)}</span>
-            {PAUSE_TAGS.map((item) => (
+          {showModels ? (
+            <div className="voice-models-drawer" data-testid="tts-models-drawer">
+              <VoiceModelsTab api={api} locale={locale} />
+            </div>
+          ) : null}
+
+          <div className="voice-script-footer">
+            <div className="voice-pause-bar">
+              {PAUSE_TAGS.map((item) => (
+                <button
+                  key={item.tag}
+                  type="button"
+                  className="voice-chip-btn"
+                  data-testid={item.testId}
+                  onClick={() => handleInsertPauseTag(item.tag)}
+                >
+                  <PlusIcon width={12} height={12} />
+                  <span>{t(item.labelKey, undefined, locale)}</span>
+                </button>
+              ))}
               <button
-                key={item.tag}
                 type="button"
                 className="voice-chip-btn"
-                data-testid={item.testId}
-                onClick={() => handleInsertPauseTag(item.tag)}
+                aria-expanded={showModels}
+                data-testid="tts-manage-models-toggle"
+                onClick={() => setShowModels((prev) => !prev)}
               >
-                <PlusIcon width={12} height={12} />
-                <span>{t(item.labelKey, undefined, locale)}</span>
+                {t(showModels ? "voice.hideModels" : "voice.manageModels", undefined, locale)}
               </button>
-            ))}
-          </div>
+            </div>
 
-          <div className="voice-actions-row">
-            <button
-              type="button"
-              className="btn-secondary"
-              aria-expanded={showModels}
-              data-testid="tts-manage-models-toggle"
-              onClick={() => setShowModels((prev) => !prev)}
-            >
-              {t(showModels ? "voice.hideModels" : "voice.manageModels", undefined, locale)}
-            </button>
             <div className="voice-inline-actions">
+              <span className="voice-item-meta">
+                {t("voice.scriptChars", { count: state.scriptText.length }, locale)}
+              </span>
               {isGenerating ? (
                 <button
                   type="button"
@@ -911,7 +914,7 @@ export function TtsPanel({
               ) : null}
               <button
                 type="button"
-                className="btn-primary"
+                className="btn-primary voice-generate-btn"
                 disabled={isGenerating}
                 data-testid="tts-generate-btn"
                 onClick={() => void handleGenerate()}
@@ -920,32 +923,48 @@ export function TtsPanel({
               </button>
             </div>
           </div>
-
-          {showModels ? (
-            <div className="voice-models-drawer" data-testid="tts-models-drawer">
-              <VoiceModelsTab api={api} locale={locale} />
-            </div>
-          ) : null}
         </section>
 
-        <div className="voice-card">
-          <div className="voice-card-header">
-            <h3 className="voice-card-title">{t("voice.settingsHeading", undefined, locale)}</h3>
-            <button
-              type="button"
-              className="voice-chip-btn"
-              data-testid="tts-reset-params-btn"
-              onClick={() => store.dispatch({ type: "reset_params" })}
-            >
-              <RotateCcwIcon width={12} height={12} />
-              <span>{t("voice.resetParams", undefined, locale)}</span>
-            </button>
+        <div className="voice-card voice-card-sidebar">
+          <div className="voice-sidebar-tabs-bar">
+            <div className="voice-sidebar-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={rightTab === "settings"}
+                className={`voice-sidebar-tab${rightTab === "settings" ? " voice-sidebar-tab-active" : ""}`}
+                data-testid="tts-sidebar-tab-settings"
+                onClick={() => setRightTab("settings")}
+              >
+                {t("voice.settingsHeading", undefined, locale)}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={rightTab === "history"}
+                className={`voice-sidebar-tab${rightTab === "history" ? " voice-sidebar-tab-active" : ""}`}
+                data-testid="tts-sidebar-tab-history"
+                onClick={() => setRightTab("history")}
+              >
+                {`${t("voice.historyHeading", undefined, locale)} (${state.history.length})`}
+              </button>
+            </div>
           </div>
 
+          <div className="voice-sidebar-body" hidden={rightTab !== "settings"}>
+            <div className="voice-card-header">
+              <span className="form-label">{t("voice.engineLabel", undefined, locale)}</span>
+              <button
+                type="button"
+                className="btn-link"
+                data-testid="tts-reset-params-btn"
+                onClick={() => store.dispatch({ type: "reset_params" })}
+              >
+                {t("voice.resetParams", undefined, locale)}
+              </button>
+            </div>
+
           <div className="form-field">
-            <label htmlFor="tts-engine-select" className="form-label">
-              {t("voice.engineLabel", undefined, locale)}
-            </label>
             <select
               id="tts-engine-select"
               className="form-select"
@@ -1143,30 +1162,30 @@ export function TtsPanel({
               }
             />
           </div>
-        </div>
-      </div>
-
-      <section className="voice-card" aria-label={t("voice.historyHeading", undefined, locale)}>
-        <div className="voice-card-header">
-          <div className="voice-inline-actions">
-            <h3 className="voice-card-title">{t("voice.historyHeading", undefined, locale)}</h3>
-            <span className="voice-tag">
-              {t("voice.historyCount", { count: state.history.length }, locale)}
-            </span>
           </div>
-          {state.history.length > 0 ? (
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={clearingHistory || historyBusyId !== null}
-              data-testid="tts-history-clear-btn"
-              onClick={() => void handleClearHistory()}
-            >
-              <TrashIcon />
-              <span>{t("voice.historyClearAll", undefined, locale)}</span>
-            </button>
-          ) : null}
-        </div>
+
+          <section
+            className="voice-sidebar-body"
+            hidden={rightTab !== "history"}
+            aria-label={t("voice.historyHeading", undefined, locale)}
+          >
+            <div className="voice-card-header">
+              <span className="voice-tag">
+                {t("voice.historyCount", { count: state.history.length }, locale)}
+              </span>
+              {state.history.length > 0 ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={clearingHistory || historyBusyId !== null}
+                  data-testid="tts-history-clear-btn"
+                  onClick={() => void handleClearHistory()}
+                >
+                  <TrashIcon />
+                  <span>{t("voice.historyClearAll", undefined, locale)}</span>
+                </button>
+              ) : null}
+            </div>
 
         {state.history.length === 0 ? (
           <p className="muted-text">{t("voice.historyEmpty", undefined, locale)}</p>
@@ -1248,7 +1267,9 @@ export function TtsPanel({
             })}
           </div>
         )}
-      </section>
+          </section>
+        </div>
+      </div>
 
       {addModalItem ? (
         <ModalDialog

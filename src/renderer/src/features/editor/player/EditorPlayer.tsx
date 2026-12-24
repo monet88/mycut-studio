@@ -425,6 +425,24 @@ export function EditorPlayer({
         </div>
       </div>
 
+      <div className="ep-scrubber-row">
+        <input
+          type="range"
+          className="ep-scrubber"
+          aria-label={tEditor("editor.player.seekAria", undefined, locale)}
+          min={0}
+          max={Math.max(0.1, state.duration)}
+          step={0.01}
+          value={Math.min(state.playheadSec, Math.max(0.1, state.duration))}
+          onChange={(e) =>
+            editorStore.applyCommand((_curr) => ({
+              isPlaying: false,
+              playheadSec: Number(e.target.value),
+            }))
+          }
+        />
+      </div>
+
       <div className="ep-controls" data-testid="player-controls">
         <div className="ep-controls-group">
           <button

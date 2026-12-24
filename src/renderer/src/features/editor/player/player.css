@@ -25,8 +25,8 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
-  background: #0a0b0e;
-  border-radius: var(--radius-md);
+  background: #1b1b1e;
+  border-radius: 12px;
   overflow: hidden;
   user-select: none;
 }
@@ -36,10 +36,13 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: 6px var(--space-3);
-  border-bottom: var(--hairline) solid var(--glass-border);
-  background: rgba(16, 18, 24, 0.85);
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: none;
+  background: #222226;
+  color: var(--ui-milky);
   font-size: 12px;
+  flex-shrink: 0;
 }
 
 .ep-mode-group {
@@ -75,7 +78,7 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: radial-gradient(circle at center, #141720 0%, #090a0d 100%);
+  background: #1b1b1e;
   cursor: default;
 }
 
@@ -225,14 +228,26 @@
   cursor: nwse-resize;
 }
 
+.ep-scrubber-row {
+  display: flex;
+  align-items: center;
+  padding: 2px 12px;
+  background: #1b1b1e;
+}
+
+.ep-scrubber {
+  width: 100%;
+}
+
 .ep-controls {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: 6px var(--space-3);
-  border-top: var(--hairline) solid var(--glass-border);
-  background: rgba(16, 18, 24, 0.92);
+  min-height: 36px;
+  padding: 6px 12px;
+  border-top: var(--hairline) solid #28282c;
+  background: #1b1b1e;
   flex-wrap: wrap;
 }
 
@@ -247,28 +262,30 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 26px;
+  height: 24px;
   padding: 0 8px;
-  border-radius: var(--radius-sm);
-  border: var(--hairline) solid var(--glass-border);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-primary);
-  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: #222226;
+  color: var(--ui-milky);
+  font-size: 11.5px;
   cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
 
 .ep-ctrl-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: #2c2c34;
+  color: #ffffff;
 }
 
 .ep-select {
-  height: 26px;
+  height: 24px;
   padding: 0 6px;
-  border-radius: var(--radius-sm);
-  border: var(--hairline) solid var(--glass-border);
-  background: var(--surface-input, #181b23);
-  color: var(--text-primary);
-  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: #222226;
+  color: var(--ui-milky);
+  font-size: 11.5px;
 }
 
 .ep-timecode {

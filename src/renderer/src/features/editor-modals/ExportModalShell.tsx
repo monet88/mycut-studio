@@ -433,7 +433,7 @@ export function ExportModalShell({
       title={t("editorModals.export.title", undefined, locale)}
       locale={locale}
       onClose={safeClose}
-      maxWidth={580}
+      maxWidth={640}
       isTopmost={isTopmost}
     >
       <div className="em-stack">

@@ -189,6 +189,7 @@ export const editorEn = {
   // Player & Stage
   "editor.player.stepBack": "Previous frame",
   "editor.player.stepForward": "Next frame",
+  "editor.player.seekAria": "Seek playback",
   "editor.player.aspectRatio": "Aspect ratio",
   "editor.player.zoom": "Preview zoom",
   "editor.player.zoomReset": "Reset view",
@@ -539,6 +540,7 @@ export const editorVi: Record<EditorTranslationKey, string> = {
   // Player & Stage
   "editor.player.stepBack": "Khung hình trước",
   "editor.player.stepForward": "Khung hình sau",
+  "editor.player.seekAria": "Tua vị trí phát",
   "editor.player.aspectRatio": "Tỷ lệ khung hình",
   "editor.player.zoom": "Thu phóng xem trước",
   "editor.player.zoomReset": "Đặt lại góc nhìn",

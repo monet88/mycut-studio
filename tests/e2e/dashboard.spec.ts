@@ -305,6 +305,31 @@ test("Dashboard v2 parity: strict CSP, zero external requests, screenshots, sear
     for (const { width, height } of SCREENSHOT_SIZES) {
       await mainWindow.setViewportSize({ width, height });
       await waitForScreenshotReady(mainWindow);
+      const layoutWidths = await mainWindow.evaluate(() => {
+        type ElLike = {
+          clientWidth: number;
+          getBoundingClientRect: () => { width: number };
+        };
+        const g = globalThis as unknown as {
+          document: { querySelector: (sel: string) => ElLike | null };
+          getComputedStyle: (el: ElLike) => { paddingLeft: string; paddingRight: string };
+        };
+        const main = g.document.querySelector(".dash-main");
+        const hero = g.document.querySelector(".hero-section");
+        const slot = g.document.querySelector(".dash-workspace-slot");
+        if (!main || !hero || !slot) return null;
+        const style = g.getComputedStyle(main);
+        const innerWidth =
+          main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        return {
+          innerWidth,
+          heroWidth: hero.getBoundingClientRect().width,
+          slotWidth: slot.getBoundingClientRect().width,
+        };
+      });
+      expect(layoutWidths).not.toBeNull();
+      expect(Math.abs(layoutWidths!.innerWidth - layoutWidths!.heroWidth)).toBeLessThanOrEqual(2);
+      expect(Math.abs(layoutWidths!.innerWidth - layoutWidths!.slotWidth)).toBeLessThanOrEqual(2);
       await expect(mainWindow).toHaveScreenshot(`dashboard-${width}x${height}.png`, {
         maxDiffPixelRatio: 0.02,
         animations: "disabled",

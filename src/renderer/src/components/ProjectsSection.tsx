@@ -39,6 +39,10 @@ const NORMAL_RAM_THUMB_CAP = 40;
 const TOUCH_OPEN_TIMEOUT_MS = 1500;
 const MENU_FLIP_THRESHOLD_PX = 220;
 
+function formatProjectSize(sizeFormatted?: string): string {
+  return sizeFormatted || "0.0M";
+}
+
 function formatDuration(seconds: number): string {
   const safe = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
   const hrs = Math.floor(safe / 3600);
@@ -47,7 +51,7 @@ function formatDuration(seconds: number): string {
   if (hrs > 0) {
     return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   }
-  return `${mins}:${String(secs).padStart(2, "0")}`;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 function formatModifiedDate(project: Project, locale: Locale): string {
@@ -788,12 +792,7 @@ export function ProjectsSection({
                           })
                         }
                       />
-                    ) : (
-                      <span className="project-card-thumb-placeholder" aria-hidden="true">
-                        <FilmIcon />
-                      </span>
-                    )}
-                    <span className="project-card-duration">{formatDuration(project.duration)}</span>
+                    ) : null}
                   </button>
 
                   <button
@@ -833,9 +832,10 @@ export function ProjectsSection({
                       {project.name}
                     </span>
                     <span className="project-card-sub">
-                      {modifiedLabel}
-                      {modifiedLabel && project.sizeFormatted ? " · " : ""}
-                      {project.sizeFormatted ?? ""}
+                      {formatProjectSize(project.sizeFormatted)}
+                      {" | "}
+                      {formatDuration(project.duration)}
+                      {viewMode === "list" && modifiedLabel ? ` | ${modifiedLabel}` : ""}
                     </span>
                   </div>
 

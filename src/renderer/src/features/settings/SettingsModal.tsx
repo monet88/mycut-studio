@@ -555,7 +555,7 @@ export function SettingsModal({
         locale={locale}
         isTopmost={isTopmost && confirmAction === null}
         onClose={safeClose}
-        maxWidth={780}
+        maxWidth={680}
       >
         <div className="settings-layout">
           <nav

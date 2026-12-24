@@ -106,7 +106,7 @@ function ClipItemView({
 
   return (
     <div
-      className={`tl-clip${selected ? " tl-clip-selected" : ""}${clip.disabled ? " tl-clip-disabled" : ""}${isLocked ? " tl-clip-locked" : ""}`}
+      className={`tl-clip tl-clip-${clip.type || "video"}${selected ? " tl-clip-selected" : ""}${clip.disabled ? " tl-clip-disabled" : ""}${isLocked ? " tl-clip-locked" : ""}`}
       data-testid={`timeline-clip-${clipId}`}
       data-clip-id={clipId}
       style={{ left: `${leftPx}px`, width: `${widthPx}px` }}

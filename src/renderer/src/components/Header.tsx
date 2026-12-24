@@ -481,7 +481,7 @@ export function Header({ api, locale, onVersionChange }: HeaderProps) {
       <header className="dash-header">
         <div className="dash-header-brand">
           <span className="dash-logo">
-            <CatCutMarkIcon />
+            <CatCutMarkIcon width={17} height={17} />
             <span>CatCut</span>
           </span>
           {appVersion ? (
@@ -628,7 +628,8 @@ export function Header({ api, locale, onVersionChange }: HeaderProps) {
 
           <button
             type="button"
-            className="dash-chip-btn"
+            className="dash-icon-btn"
+            aria-label={t("header.feedback", undefined, locale)}
             title={t("header.sendFeedback", undefined, locale)}
             data-testid="feedback-button"
             onClick={() => {
@@ -637,7 +638,7 @@ export function Header({ api, locale, onVersionChange }: HeaderProps) {
             }}
           >
             <MessageIcon />
-            <span>{t("header.feedback", undefined, locale)}</span>
+            <span className="sr-only">{t("header.feedback", undefined, locale)}</span>
           </button>
 
           <button

@@ -906,8 +906,8 @@ export function VoiceClonePanel({
         </div>
       ) : null}
 
-      <div className="voice-layout">
-        <section className="voice-card" aria-label={t("voice.cloneHeading", undefined, locale)}>
+      <div className="voice-layout voice-layout-clone">
+        <section className="voice-card voice-card-clone-form" aria-label={t("voice.cloneHeading", undefined, locale)}>
           <div className="voice-card-header">
             <div>
               <h3 className="voice-card-title">{t("voice.cloneHeading", undefined, locale)}</h3>
@@ -1209,7 +1209,7 @@ export function VoiceClonePanel({
             <span>{t("voice.cloneConsentLabel", undefined, locale)}</span>
           </label>
 
-          <div className="voice-inline-actions">
+          <div className="voice-inline-actions voice-clone-footer">
             <button
               type="button"
               className="btn-primary"
@@ -1224,14 +1224,16 @@ export function VoiceClonePanel({
           </div>
         </section>
 
-        <section className="voice-card" aria-label={t("voice.clonedListHeading", undefined, locale)}>
+        <section className="voice-card voice-card-clone-list" aria-label={t("voice.clonedListHeading", undefined, locale)}>
           <div className="voice-card-header">
             <h3 className="voice-card-title">{t("voice.clonedListHeading", undefined, locale)}</h3>
             <span className="voice-tag">{clonedVoices.length}</span>
           </div>
 
           {clonedVoices.length === 0 ? (
-            <p className="muted-text">{t("voice.clonedListEmpty", undefined, locale)}</p>
+            <div className="voice-empty-center">
+              <p className="muted-text">{t("voice.clonedListEmpty", undefined, locale)}</p>
+            </div>
           ) : (
             <div className="voice-list">
               {clonedVoices.map((voice, index) => {

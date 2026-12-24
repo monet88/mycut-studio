@@ -3,16 +3,24 @@ import type { MediaAsset, OverlayClip } from "../../../../shared/contracts/domai
 import type { ApiClient } from "../../api/client";
 import {
   CatCutMarkIcon,
+  CloseIcon,
+  CopyIcon,
+  DownloadIcon,
   EditIcon,
   FilmIcon,
+  GridIcon,
   HeartIcon,
+  MaximizeIcon,
   MessageIcon,
+  MinimizeIcon,
   PlusIcon,
+  RestoreIcon,
   RotateCcwIcon,
+  SearchFilmIcon,
   SettingsIcon,
   WaveformIcon,
 } from "../../components/icons";
-import type { Locale } from "../../i18n";
+import { t, type Locale } from "../../i18n";
 import { tEditor, type EditorTranslationKey } from "../../i18n/namespaces/editor";
 import {
   getCatCutBridge,
@@ -98,8 +106,14 @@ function renderRailIcon(tab: EditorRailTab) {
       return <HeartIcon width={16} height={16} />;
     case "audio":
       return <WaveformIcon width={16} height={16} />;
+    case "effects":
+      return <CopyIcon width={16} height={16} />;
+    case "transitions":
+      return <GridIcon width={16} height={16} />;
     case "captions":
       return <MessageIcon width={16} height={16} />;
+    case "filters":
+      return <SearchFilmIcon width={16} height={16} />;
     default:
       return <PlusIcon width={16} height={16} />;
   }
@@ -160,6 +174,8 @@ export function EditorWorkspace({
     pendingReversedDuration?: number;
   } | null>(null);
 
+  const [isMaximized, setIsMaximized] = useState(false);
+
   const exportPollTimerRef = useRef<number | null>(null);
   const exportGenerationRef = useRef(0);
   const reverseGenerationRef = useRef(0);
@@ -169,7 +185,27 @@ export function EditorWorkspace({
 
   useEffect(() => {
     mountedRef.current = true;
+    const bridge = getCatCutBridge();
+    let cancelled = false;
+    let hasPush = false;
+    if (typeof bridge?.isMaximized === "function") {
+      bridge
+        .isMaximized()
+        .then((maximized) => {
+          if (!cancelled && !hasPush) setIsMaximized(Boolean(maximized));
+        })
+        .catch(() => {});
+    }
+    const unsubMax =
+      typeof bridge?.onMaximizedChange === "function"
+        ? bridge.onMaximizedChange((maximized) => {
+            hasPush = true;
+            setIsMaximized(Boolean(maximized));
+          })
+        : undefined;
     return () => {
+      cancelled = true;
+      unsubMax?.();
       mountedRef.current = false;
       exportGenerationRef.current += 1;
       reverseGenerationRef.current += 1;
@@ -244,6 +280,25 @@ export function EditorWorkspace({
     await editorStore.flushAutosave({ skipCoverCapture: true });
     void getCatCutBridge()?.close?.();
   }, []);
+
+  const handleMinimizeWindow = useCallback(() => {
+    Promise.resolve(getCatCutBridge()?.minimize?.()).catch(() => {});
+  }, []);
+
+  const handleMaximizeWindow = useCallback(async () => {
+    const bridge = getCatCutBridge();
+    if (typeof bridge?.maximize !== "function") return;
+    try {
+      const next = await bridge.maximize();
+      setIsMaximized(Boolean(next));
+    } catch {
+      // Ignore failed window IPC call.
+    }
+  }, []);
+
+  const handleCloseWindow = useCallback(() => {
+    void handleQuit();
+  }, [handleQuit]);
 
   const handleExportClick = useCallback(() => {
     setHeaderNotice(null);
@@ -934,6 +989,16 @@ export function EditorWorkspace({
             ) : null}
           </div>
 
+          <span
+            className="editor-autosave-badge"
+            data-testid="editor-autosave-badge"
+            data-status={autosaveStatus}
+          >
+            {autosaveLabel}
+          </span>
+        </div>
+
+        <div className="editor-header-center">
           {renaming ? (
             <input
               ref={renameInputRef}
@@ -964,17 +1029,6 @@ export function EditorWorkspace({
               {project.name || tEditor("editor.project.untitled", undefined, locale)}
             </button>
           )}
-
-          <span
-            className="editor-autosave-badge"
-            data-testid="editor-autosave-badge"
-            data-status={autosaveStatus}
-          >
-            {autosaveLabel}
-          </span>
-        </div>
-
-        <div className="editor-header-center">
           {headerNotice ? (
             <div className="notice-box" role="status" data-testid="editor-header-notice">
               {headerNotice}
@@ -1013,49 +1067,93 @@ export function EditorWorkspace({
           </button>
           <button
             type="button"
-            className="btn-primary"
+            className="btn-primary editor-export-btn"
             data-testid="editor-export-btn"
             onClick={handleExportClick}
           >
-            {tEditor("editor.exportButton", undefined, locale)}
+            <DownloadIcon width={13} height={13} />
+            <span>{tEditor("editor.exportButton", undefined, locale)}</span>
           </button>
+          <span className="editor-win-sep" aria-hidden="true" />
+          <div className="editor-win-controls">
+            <button
+              type="button"
+              className="editor-win-btn"
+              aria-label={t("header.minimize", undefined, locale)}
+              data-testid="editor-win-minimize"
+              onClick={handleMinimizeWindow}
+            >
+              <MinimizeIcon />
+            </button>
+            <button
+              type="button"
+              className="editor-win-btn"
+              aria-label={
+                isMaximized
+                  ? t("header.restore", undefined, locale)
+                  : t("header.maximize", undefined, locale)
+              }
+              data-testid="editor-win-maximize"
+              onClick={() => void handleMaximizeWindow()}
+            >
+              {isMaximized ? <RestoreIcon /> : <MaximizeIcon />}
+            </button>
+            <button
+              type="button"
+              className="editor-win-btn editor-win-btn-close"
+              aria-label={t("header.close", undefined, locale)}
+              data-testid="editor-win-close"
+              onClick={handleCloseWindow}
+            >
+              <CloseIcon />
+            </button>
+          </div>
         </div>
       </header>
 
-      <div className="editor-main-row" data-testid="editor-main-row">
-        <nav
-          className="editor-rail"
-          aria-label={tEditor("editor.rail.aria", undefined, locale)}
-          data-testid="editor-left-rail"
-        >
-          <div className="editor-rail-tabs" role="tablist">
-            {EDITOR_RAIL_TABS.map((tab) => (
+      <div className="editor-body">
+        <div className="editor-main-row" data-testid="editor-main-row">
+          <div className="editor-left-card">
+            <nav
+              className="editor-rail"
+              aria-label={tEditor("editor.rail.aria", undefined, locale)}
+              data-testid="editor-left-rail"
+            >
+              <div className="editor-rail-tabs" role="tablist">
+                {EDITOR_RAIL_TABS.map((tab) => {
+                  const tabLabel = tEditor(RAIL_LABEL_KEYS[tab], undefined, locale);
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === tab}
+                      aria-label={tabLabel}
+                      title={tabLabel}
+                      data-testid={`editor-rail-tab-${tab}`}
+                      className={`editor-rail-btn${activeTab === tab ? " editor-rail-btn-active" : ""}`}
+                      onClick={() => setActiveTab(tab)}
+                    >
+                      {renderRailIcon(tab)}
+                      <span className="sr-only">{tabLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
               <button
-                key={tab}
                 type="button"
-                role="tab"
-                aria-selected={activeTab === tab}
-                data-testid={`editor-rail-tab-${tab}`}
-                className={`editor-rail-btn${activeTab === tab ? " editor-rail-btn-active" : ""}`}
-                onClick={() => setActiveTab(tab)}
+                className="editor-rail-btn"
+                aria-label={tEditor("editor.settingsButton", undefined, locale)}
+                title={tEditor("editor.settingsButton", undefined, locale)}
+                data-testid="editor-project-settings-btn"
+                onClick={() => setProjectSettingsOpen(true)}
               >
-                {renderRailIcon(tab)}
-                <span>{tEditor(RAIL_LABEL_KEYS[tab], undefined, locale)}</span>
+                <SettingsIcon width={16} height={16} />
+                <span className="sr-only">{tEditor("editor.settingsButton", undefined, locale)}</span>
               </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="editor-rail-btn"
-            data-testid="editor-project-settings-btn"
-            onClick={() => setProjectSettingsOpen(true)}
-          >
-            <SettingsIcon width={16} height={16} />
-            <span>{tEditor("editor.settingsButton", undefined, locale)}</span>
-          </button>
-        </nav>
+            </nav>
 
-        <aside className="editor-left-panel" data-testid="editor-left-panel">
+            <aside className="editor-left-panel" data-testid="editor-left-panel">
           {activeTab === "media" ? (
             <MediaBinPanel
               projectId={project.id}
@@ -1177,7 +1275,8 @@ export function EditorWorkspace({
               onApply={(item) => handleApplyCatalogItem("filter", item)}
             />
           ) : null}
-        </aside>
+          </aside>
+        </div>
 
         <section className="editor-player-slot" data-testid="editor-player-slot">
           {renderPlayer ? (
@@ -1211,30 +1310,31 @@ export function EditorWorkspace({
             />
           )}
         </aside>
-      </div>
+        </div>
 
-      <section className="editor-timeline-slot" data-testid="editor-timeline-slot">
-        {renderTimeline ? (
-          renderTimeline()
-        ) : (
-          <TimelinePanel
-            api={api}
-            locale={locale}
-            hasOpenModal={
-              shortcutsOpen ||
-              projectSettingsOpen ||
-              appSettingsOpen ||
-              exportOpen ||
-              Boolean(stillFrameState) ||
-              Boolean(cropClipId) ||
-              Boolean(reverseState)
-            }
-            onOpenProjectSettings={() => setProjectSettingsOpen(true)}
-            onOpenCropModal={handleOpenCropModal}
-            onOpenReverseModal={() => void handleOpenReverseModal()}
-          />
-        )}
-      </section>
+        <section className="editor-timeline-slot" data-testid="editor-timeline-slot">
+          {renderTimeline ? (
+            renderTimeline()
+          ) : (
+            <TimelinePanel
+              api={api}
+              locale={locale}
+              hasOpenModal={
+                shortcutsOpen ||
+                projectSettingsOpen ||
+                appSettingsOpen ||
+                exportOpen ||
+                Boolean(stillFrameState) ||
+                Boolean(cropClipId) ||
+                Boolean(reverseState)
+              }
+              onOpenProjectSettings={() => setProjectSettingsOpen(true)}
+              onOpenCropModal={handleOpenCropModal}
+              onOpenReverseModal={() => void handleOpenReverseModal()}
+            />
+          )}
+        </section>
+      </div>
 
       <KeyboardShortcutsModal
         isOpen={shortcutsOpen}

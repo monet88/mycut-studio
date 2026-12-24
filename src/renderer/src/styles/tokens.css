@@ -19,22 +19,33 @@
 }
 
 :root {
-  /* Core palette & semantic glass tokens */
+  /* Core palette & semantic glass tokens (CatCut 1.0.3 desktop parity) */
   --ui-milky: #e0e0e0;
   --ui-milky-soft: #d4d4d4;
   --ui-gray: #8e8e93;
   --ui-muted: #8e92a4;
   --ui-accent: #00c8ff;
   --ui-accent-hover: #26d2ff;
+  --accent-primary: #00c8ff;
 
   --dash-ctrl-idle: #ffffff0b;
   --dash-ctrl-active: #ffffff14;
   --glass-card: #ffffff0a;
   --glass-card-hover: #ffffff14;
   --glass-border: #ffffff14;
+  --editor-ctrl-idle: #222226;
+  --editor-ctrl-active: #2c2c34;
+  --editor-menu-item-hover: #ffffff14;
 
   --surface-base: #121214;
+  --surface-editor-bg: #0e0f14;
   --surface-modal: #1b1b1e;
+  --surface-panel: #1b1b1e;
+  --surface-panel-header: #222226;
+  --surface-elevated: #222226;
+  --surface-inset: #141417;
+  --surface-input: #141417;
+  --border-subtle: #28282c;
   --surface-shell-gradient: linear-gradient(
     #132125,
     #111a1d,
@@ -44,7 +55,7 @@
   );
 
   --text-primary: #e2e8f0;
-  --text-secondary: #94a3b8;
+  --text-secondary: #8e92a4;
   --text-disabled: #52525b;
 
   --danger: #e11d48;

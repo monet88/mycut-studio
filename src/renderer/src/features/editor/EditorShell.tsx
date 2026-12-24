@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import type { ApiClient } from "../../api/client";
 import type { Locale } from "../../i18n";
 import { tEditor } from "../../i18n/namespaces/editor";
+import { dismissAppSplash } from "../../splash";
 import { EditorWorkspace } from "./EditorWorkspace";
 import { editorStore } from "./editorStore";
 
@@ -13,6 +14,10 @@ export interface EditorShellProps {
 
 export default function EditorShell({ projectId, api, locale }: EditorShellProps) {
   const state = editorStore.useStore();
+
+  useEffect(() => {
+    dismissAppSplash();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();

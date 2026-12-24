@@ -1,9 +1,12 @@
 .ei-root {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 0;
+  height: 100%;
   min-height: 0;
-  color: var(--text-primary);
+  overflow-y: auto;
+  background: #1b1b1e;
+  color: var(--ui-milky);
   font-size: 12px;
 }
 
@@ -12,65 +15,123 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding-bottom: var(--space-2);
-  border-bottom: var(--hairline) solid var(--glass-border);
+  height: 36px;
+  padding: 0 12px;
+  background: #222226;
+  border-bottom: none;
+  flex-shrink: 0;
 }
 
 .ei-title {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-milky);
 }
 
 .ei-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 8px;
+  padding: 6px 12px 0;
+  background: #222226;
+  border-bottom: var(--hairline) solid #28282c;
 }
 
-.ei-tab-btn,
-.ei-subtab-btn,
-.ei-btn {
-  border: var(--hairline) solid var(--glass-border);
-  background: var(--surface-elevated);
-  color: var(--text-secondary);
-  border-radius: 6px;
-  padding: 4px 8px;
-  font-size: 11px;
+.ei-tab-btn {
+  height: 26px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ui-muted);
+  border-radius: 0;
+  padding: 0 2px;
+  font-size: 12px;
   cursor: pointer;
+  transition: color 120ms, border-color 120ms;
 }
 
-.ei-tab-btn.ei-active,
-.ei-subtab-btn.ei-active,
-.ei-btn.ei-active {
-  background: var(--accent-primary);
+.ei-tab-btn:hover {
   color: #ffffff;
+}
+
+.ei-tab-btn.ei-active {
+  color: #ffffff;
+  border-bottom-color: var(--ui-accent);
+  background: transparent;
+}
+
+.ei-subtab-btn {
+  flex: 1;
+  height: 24px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #c0c4d6;
+  border-radius: 6px;
+  padding: 0 8px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 120ms, color 120ms;
+}
+
+.ei-subtab-btn:hover {
+  color: #ffffff;
+}
+
+.ei-btn {
+  height: 24px;
+  border: 1px solid transparent;
+  background: #222226;
+  color: var(--ui-milky);
+  border-radius: 6px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background-color 120ms, color 120ms;
+}
+
+.ei-btn:hover {
+  background: #2c2c34;
+  color: #ffffff;
+}
+
+.ei-subtab-btn.ei-active {
+  background: #2e303b;
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.ei-btn.ei-active {
+  background: var(--ui-accent);
+  color: #0b1016;
   border-color: transparent;
 }
 
 .ei-subtabs {
   display: flex;
-  gap: 4px;
-  padding-bottom: 4px;
+  gap: 2px;
+  margin: 8px 12px 0;
+  padding: 3px;
+  border-radius: 8px;
+  background: #222226;
 }
 
 .ei-section {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
-  border: var(--hairline) solid var(--glass-border);
+  padding: 10px 12px;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  border-bottom: var(--hairline) solid rgba(255, 255, 255, 0.06);
 }
 
 .ei-section-title {
   margin: 0;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-milky-soft);
 }
 
 .ei-field-row {
@@ -118,16 +179,19 @@
 .ei-input,
 .ei-select,
 .ei-textarea {
-  background: var(--surface-elevated);
-  color: var(--text-primary);
-  border: var(--hairline) solid var(--glass-border);
-  border-radius: 6px;
+  background: #141417;
+  color: #ffffff;
+  border: 1px solid transparent;
+  border-radius: 4px;
   padding: 4px 6px;
-  font-size: 11px;
+  font-size: 11.5px;
 }
 
 .ei-num-input {
-  width: 58px;
+  height: 22px;
+  width: 60px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .ei-textarea {
