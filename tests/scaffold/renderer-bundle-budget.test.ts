@@ -328,10 +328,28 @@ describe("Dashboard v2 renderer bundle budget", () => {
     expect(moduleEntries.some((s) => /EditorShell-/i.test(s))).toBe(false);
 
     const v2AssetsDir = path.join(RENDERER_OUT_DIR, "v2-assets");
-    const editorChunks = readdirSync(v2AssetsDir).filter((name) => /^EditorShell-[^/]+\.js$/i.test(name));
+    const v2Assets = readdirSync(v2AssetsDir);
+    const editorChunks = v2Assets.filter((name) => /^EditorShell-[^/]+\.js$/i.test(name));
     expect(editorChunks.length).toBe(1);
     const editorGzip = zlib.gzipSync(readFileSync(path.join(v2AssetsDir, editorChunks[0]!))).length;
     expect(editorGzip).toBeGreaterThan(0);
     expect(editorGzip).toBeLessThanOrEqual(MAX_EDITOR_SHELL_JS_GZIP_BYTES);
+
+    // Phase 7.7: each of the 6 catalog panels is emitted in its own dynamic chunk, and sticker .webp assets live in v2-assets.
+    for (const prefix of [
+      "TextPresetsPanel-",
+      "StickersCatalogPanel-",
+      "AudioCatalogPanel-",
+      "VideoEffectsCatalogPanel-",
+      "TransitionsCatalogPanel-",
+      "FiltersCatalogPanel-",
+    ]) {
+      expect(
+        v2Assets.some((name) => name.startsWith(prefix) && name.endsWith(".js")),
+        `Missing lazy catalog chunk ${prefix}*.js in v2-assets`,
+      ).toBe(true);
+    }
+    const stickerWebps = v2Assets.filter((name) => name.endsWith(".webp"));
+    expect(stickerWebps.length).toBeGreaterThanOrEqual(40);
   });
 });

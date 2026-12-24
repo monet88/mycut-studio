@@ -311,6 +311,39 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
       )
       .toBe(true);
 
+    // 5b. Verify all 6 lazy offline catalog tabs (Stickers, Effects, Transitions, Filters, Audio) and place a built-in .webp sticker.
+    await mainWindow.getByTestId("editor-rail-tab-stickers").click();
+    const heartSticker = mainWindow.locator('[data-catalog-card="red_heart"]');
+    await expect(heartSticker).toBeVisible({ timeout: 10_000 });
+    await heartSticker.locator('[data-catalog-action="red_heart"]').click();
+    await expect(timelineClips).toHaveCount(4);
+
+    await mainWindow.getByTestId("editor-rail-tab-effects").click();
+    await expect(mainWindow.locator('[data-catalog-category="earth-3d"]')).toBeVisible({ timeout: 10_000 });
+    await expect(mainWindow.locator("[data-catalog-card]").first()).toBeVisible();
+
+    await mainWindow.getByTestId("editor-rail-tab-transitions").click();
+    await expect(mainWindow.locator('[data-catalog-category="slide-wipe"]')).toBeVisible({ timeout: 10_000 });
+    await expect(mainWindow.locator("[data-catalog-card]").first()).toBeVisible();
+
+    await mainWindow.getByTestId("editor-rail-tab-filters").click();
+    await expect(mainWindow.locator("[data-filter-preview]").first()).toBeVisible({ timeout: 10_000 });
+
+    await mainWindow.getByTestId("editor-rail-tab-audio").click();
+    await expect(mainWindow.locator('[data-catalog-category="imported"]')).toBeVisible({ timeout: 10_000 });
+
+    await expect
+      .poll(
+        () => {
+          const raw = JSON.parse(readFileSync(configPath, "utf8")) as {
+            overlayClips?: Array<{ type?: string; stickerId?: string }>;
+          };
+          return (raw.overlayClips ?? []).some((c) => c.type === "sticker" && c.stickerId === "red_heart");
+        },
+        { timeout: 15_000, intervals: [250] },
+      )
+      .toBe(true);
+
     // 6. Real FFmpeg Still Frame export via ExportStillFrameModal (opened from Player overflow menu).
     await mainWindow.getByTestId("player-overflow-menu-btn").click();
     await mainWindow.getByTestId("player-capture-still-btn").click();

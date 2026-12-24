@@ -4,7 +4,7 @@ import nodeOs from "node:os";
 import path from "node:path";
 import express, { type Request, type Response, type Router } from "express";
 import { errorMessage, HttpError, sendError } from "../core/errors";
-import type { BackendPaths } from "../core/paths";
+import { resolveContainedPath, type BackendPaths } from "../core/paths";
 import type { DirectLinkRegistry } from "../media/direct-links";
 import type { MediaProbeService } from "../media/ffprobe";
 import type { ProxyJobQueue } from "../media/proxy";
@@ -116,6 +116,72 @@ function buildAudioClipFilterChain(clip: ExportClipInput, isReversedSource: bool
   }
   filters.push("alimiter=limit=0.95");
   return filters.join(",");
+}
+
+function resolveOnDiskStickerPath(
+  clip: ExportClipInput,
+  paths: BackendPaths,
+  fsImpl: VideoExportFsLike,
+): string | null {
+  const candidates = [clip.localUrl, clip.url, clip.originalUrl, clip.imageUrl];
+  for (const raw of candidates) {
+    if (typeof raw !== "string") continue;
+    const clean = raw.trim().split(/[?#]/, 1)[0] ?? "";
+    if (!clean) continue;
+    if (clean.startsWith("/v2-assets/")) {
+      const rel = clean.slice("/v2-assets/".length);
+      if (!rel || rel.includes("..") || rel.includes("\\")) continue;
+      const distDir = paths.activeDistDir();
+      if (!distDir) continue;
+      for (const base of [path.join(distDir, "ui-next", "v2-assets"), path.join(distDir, "v2-assets")]) {
+        const resolved = resolveContainedPath(path.join(base, rel), [base], fsImpl);
+        if (resolved && !resolved.toLowerCase().includes(".asar") && fsImpl.existsSync(resolved)) {
+          return resolved;
+        }
+      }
+    } else if (clean.startsWith("/public/stickers/")) {
+      const rel = clean.slice("/public/".length);
+      if (!rel || rel.includes("..") || rel.includes("\\")) continue;
+      const resolved = resolveContainedPath(path.join(paths.publicDir, rel), [paths.publicDir], fsImpl);
+      if (resolved && fsImpl.existsSync(resolved)) {
+        return resolved;
+      }
+    }
+  }
+  return null;
+}
+
+function normalizeStickerClipForExport(
+  c: ExportClipInput,
+  stickerPath: string,
+  isVideo: boolean,
+  dims: { width: number; height: number },
+): ExportClipInput {
+  const aspect = dims.width / Math.max(1, dims.height);
+  const ratioFactor =
+    aspect >= 1.55
+      ? 1
+      : aspect <= 0.48
+        ? 0.68
+        : aspect <= 0.6
+          ? 0.68 + ((aspect - 0.48) / 0.12) * 0.04
+          : 0.72 + ((aspect - 0.6) / 0.95) * 0.28;
+  const normScale = (280 * ratioFactor) / (dims.height > dims.width ? 1920 : 1080);
+  const s = Number(c.scale ?? 100);
+  const sx = c.uniformScale !== false ? s : Number(c.scaleX ?? s);
+  const sy = c.uniformScale !== false ? s : Number(c.scaleY ?? s);
+  return {
+    ...c,
+    type: isVideo ? "video" : "image",
+    isStickerClip: true,
+    isStickerLoop: isVideo,
+    url: stickerPath,
+    originalUrl: stickerPath,
+    localUrl: stickerPath,
+    scale: s * normScale,
+    scaleX: sx * normScale,
+    scaleY: sy * normScale,
+  };
 }
 
 function resolveClipMedia(
@@ -266,32 +332,14 @@ export function createExportVideoRouter(deps: ExportVideoRouterDeps): Router {
             };
           }
           const sticker = c.id ? stickerMediaMap[String(c.id)] : undefined;
-          if (c.type === "sticker" && sticker?.path) {
-            const aspect = dims.width / Math.max(1, dims.height);
-            const ratioFactor =
-              aspect >= 1.55
-                ? 1
-                : aspect <= 0.48
-                  ? 0.68
-                  : aspect <= 0.6
-                    ? 0.68 + ((aspect - 0.48) / 0.12) * 0.04
-                    : 0.72 + ((aspect - 0.6) / 0.95) * 0.28;
-            const normScale = (280 * ratioFactor) / (dims.height > dims.width ? 1920 : 1080);
-            const s = Number(c.scale ?? 100);
-            const sx = c.uniformScale !== false ? s : Number(c.scaleX ?? s);
-            const sy = c.uniformScale !== false ? s : Number(c.scaleY ?? s);
-            return {
-              ...c,
-              type: sticker.isVideo ? "video" : "image",
-              isStickerClip: true,
-              isStickerLoop: Boolean(sticker.isVideo),
-              url: sticker.path,
-              originalUrl: sticker.path,
-              localUrl: sticker.path,
-              scale: s * normScale,
-              scaleX: sx * normScale,
-              scaleY: sy * normScale,
-            };
+          if (c.type === "sticker") {
+            if (sticker?.path) {
+              return normalizeStickerClipForExport(c, sticker.path, Boolean(sticker.isVideo), dims);
+            }
+            const fallbackPath = resolveOnDiskStickerPath(c, deps.paths, fsImpl);
+            if (fallbackPath) {
+              return normalizeStickerClipForExport(c, fallbackPath, false, dims);
+            }
           }
           return c;
         });

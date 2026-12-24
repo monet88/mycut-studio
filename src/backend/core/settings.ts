@@ -86,6 +86,7 @@ export interface StoredSettings extends Record<string, unknown> {
   defaultFrameRate: 30 | 60;
   defaultImageDuration: number;
   telemetryEnabled: boolean;
+  r2PublicDomain?: string;
   ttsSettings?: Record<string, unknown>;
   voiceAiKeys?: Record<string, unknown>;
   knownDraftsDirs?: string[];
@@ -131,11 +132,14 @@ export interface SettingsService {
   writeAppFavorites(patch: Partial<AppFavorites>): AppFavorites;
 }
 
+function isDisabledEndpointFlag(raw: unknown): boolean {
+  const lower = String(raw ?? "").trim().toLowerCase();
+  return lower === "off" || lower === "disabled" || lower === "false" || lower === "0";
+}
+
 function normalizeEndpoint(raw: unknown): string {
   const trimmed = String(raw ?? "").trim();
-  if (!trimmed) return "";
-  const lower = trimmed.toLowerCase();
-  if (lower === "off" || lower === "disabled" || lower === "false" || lower === "0") return "";
+  if (!trimmed || isDisabledEndpointFlag(trimmed)) return "";
   return trimmed.replace(/\/+$/, "");
 }
 
@@ -282,6 +286,7 @@ export function maskSettings(
     defaultFrameRate: settings.defaultFrameRate,
     defaultImageDuration: settings.defaultImageDuration,
     telemetryEnabled: settings.telemetryEnabled === true,
+    r2PublicDomain: normalizeEndpoint(settings.r2PublicDomain),
     importedAudio: settings.importedAudio,
     shortcutsConfig:
       settings.shortcutsConfig && typeof settings.shortcutsConfig === "object"
@@ -352,6 +357,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       defaultFrameRate: 30,
       defaultImageDuration: 5,
       telemetryEnabled: false,
+      r2PublicDomain: "",
     };
 
     if (!fsImpl.existsSync(paths.serverConfigPath)) {
@@ -404,6 +410,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
         defaultImageDuration: clampImageDuration(raw.defaultImageDuration),
         // ADR 0009: telemetry stays off unless explicitly opted in.
         telemetryEnabled: raw.telemetryEnabled === true,
+        r2PublicDomain: normalizeEndpoint(raw.r2PublicDomain),
       };
     } catch {
       return defaults;
@@ -647,6 +654,7 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       defaultFrameRate: 30,
       defaultImageDuration: 5,
       telemetryEnabled: current.telemetryEnabled === true,
+      r2PublicDomain: normalizeEndpoint(current.r2PublicDomain),
       ...(current.installId ? { installId: current.installId } : {}),
       ...(current.voiceAiKeys ? { voiceAiKeys: current.voiceAiKeys } : {}),
       ttsSettings: nextTts,
@@ -684,7 +692,25 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       if (!endpoints.telemetryUrl) return false;
       return endpoints.telemetryEnabledEnv || read().telemetryEnabled === true;
     },
-    getExternalEndpoints: () => resolveExternalEndpoints(getEnv()),
+    getExternalEndpoints(): ExternalServiceEndpoints {
+      const env = getEnv();
+      const endpoints = resolveExternalEndpoints(env);
+      const rawEnvR2 = String(env.R2_PUBLIC_DOMAIN ?? "").trim();
+      if (rawEnvR2 && isDisabledEndpointFlag(rawEnvR2)) {
+        return { ...endpoints, r2PublicDomain: "" };
+      }
+      if (endpoints.r2PublicDomain) {
+        return {
+          ...endpoints,
+          r2PublicDomain: isAllowedServiceUrl(endpoints.r2PublicDomain) ? endpoints.r2PublicDomain : "",
+        };
+      }
+      const storedR2 = normalizeEndpoint(readStored().r2PublicDomain);
+      return {
+        ...endpoints,
+        r2PublicDomain: storedR2 && isAllowedServiceUrl(storedR2) ? storedR2 : "",
+      };
+    },
     readFontFavorites(): string[] {
       const filePath = fontFavoritesPath();
       try {

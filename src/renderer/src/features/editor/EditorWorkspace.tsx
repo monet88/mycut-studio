@@ -28,12 +28,6 @@ import {
   getCatCutBridge,
   navigateToEditor,
 } from "../../platform/bridge";
-import { AudioCatalogPanel } from "../catalogs/AudioCatalogPanel";
-import { FiltersCatalogPanel } from "../catalogs/FiltersCatalogPanel";
-import { StickersCatalogPanel } from "../catalogs/StickersCatalogPanel";
-import { TextPresetsPanel } from "../catalogs/TextPresetsPanel";
-import { TransitionsCatalogPanel } from "../catalogs/TransitionsCatalogPanel";
-import { VideoEffectsCatalogPanel } from "../catalogs/VideoEffectsCatalogPanel";
 import type { CatalogItem } from "../catalogs/types";
 import { AutoCaptionsPanel } from "../editor-modals/AutoCaptionsPanel";
 import { CropModal, type CropApplyResult } from "../editor-modals/CropModal";
@@ -59,6 +53,53 @@ import "./editor.css";
 
 const LazySettingsModal = lazy(() => import("../settings/SettingsModal"));
 const LazyExportModalShell = lazy(() => import("../editor-modals/ExportModalShell"));
+const LazyTextPresetsPanel = lazy(() =>
+  import("../catalogs/TextPresetsPanel").then((m) => ({ default: m.TextPresetsPanel })),
+);
+const LazyStickersCatalogPanel = lazy(() =>
+  import("../catalogs/StickersCatalogPanel").then((m) => ({ default: m.StickersCatalogPanel })),
+);
+const LazyAudioCatalogPanel = lazy(() =>
+  import("../catalogs/AudioCatalogPanel").then((m) => ({ default: m.AudioCatalogPanel })),
+);
+const LazyVideoEffectsCatalogPanel = lazy(() =>
+  import("../catalogs/VideoEffectsCatalogPanel").then((m) => ({
+    default: m.VideoEffectsCatalogPanel,
+  })),
+);
+const LazyTransitionsCatalogPanel = lazy(() =>
+  import("../catalogs/TransitionsCatalogPanel").then((m) => ({
+    default: m.TransitionsCatalogPanel,
+  })),
+);
+const LazyFiltersCatalogPanel = lazy(() =>
+  import("../catalogs/FiltersCatalogPanel").then((m) => ({ default: m.FiltersCatalogPanel })),
+);
+
+async function renderStickerUrlToPngBlob(url: string, size = 256): Promise<Blob | null> {
+  if (typeof document === "undefined" || typeof Image === "undefined") return null;
+  const img = await new Promise<HTMLImageElement | null>((resolve) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => resolve(null);
+    el.src = url;
+  });
+  if (!img) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, size, size);
+  ctx.drawImage(img, 0, 0, size, size);
+  return new Promise<Blob | null>((resolve) => {
+    if (typeof canvas.toBlob !== "function") {
+      resolve(null);
+      return;
+    }
+    canvas.toBlob((blob) => resolve(blob && blob.size > 0 ? blob : null), "image/png");
+  });
+}
 
 function captureLivePlayerCover(): string | null {
   try {
@@ -487,6 +528,57 @@ export function EditorWorkspace({
         warnings: [],
       });
 
+      let stickerMediaMap: Record<string, { path: string; isVideo?: boolean }> | undefined;
+      if (
+        req.tab === "video" &&
+        typeof api.stickerCacheCheck === "function" &&
+        typeof api.stickerUpload === "function"
+      ) {
+        const stickerClips = curr.overlayClips.filter(
+          (c) => !c.disabled && c.type === "sticker" && (Number(c.duration) || 0) > 0,
+        );
+        if (stickerClips.length > 0) {
+          const builtMap: Record<string, { path: string; isVideo?: boolean }> = {};
+          for (const clip of stickerClips) {
+            if (!clip.id) continue;
+            const stickerId = String(clip.stickerId || clip.id || "sticker");
+            const stickerSrc = clip.url || clip.localUrl || clip.originalUrl || clip.imageUrl;
+            try {
+              const checkRes = await api.stickerCacheCheck({
+                stickerId,
+                animated: false,
+                fps: req.fps || 30,
+                size: 256,
+              });
+              if (checkRes.hit && checkRes.path) {
+                builtMap[clip.id] = { path: checkRes.path, isVideo: Boolean(checkRes.isVideo) };
+                continue;
+              }
+              if (typeof stickerSrc === "string" && stickerSrc.trim()) {
+                const pngBlob = await renderStickerUrlToPngBlob(stickerSrc.trim(), 256);
+                if (pngBlob) {
+                  const uploaded = await api.stickerUpload(checkRes.cacheKey, pngBlob, {
+                    animated: false,
+                    fps: req.fps || 30,
+                  });
+                  if (uploaded.path) {
+                    builtMap[clip.id] = {
+                      path: uploaded.path,
+                      isVideo: Boolean(uploaded.isVideo),
+                    };
+                  }
+                }
+              }
+            } catch {
+              // Fall back to backend on-disk sticker resolution if pre-upload fails.
+            }
+          }
+          if (Object.keys(builtMap).length > 0) {
+            stickerMediaMap = builtMap;
+          }
+        }
+      }
+
       let res: Awaited<ReturnType<typeof api.startVideoExport>>;
       try {
         res = await api.startVideoExport({
@@ -495,6 +587,7 @@ export function EditorWorkspace({
           overlayClips: curr.overlayClips,
           segments: curr.segments,
           projectMediaAssets: curr.project.mediaAssets,
+          ...(stickerMediaMap ? { stickerMediaMap } : {}),
           options: {
             ...curr.exportOptions,
             format: req.format,
@@ -1300,45 +1393,55 @@ export function EditorWorkspace({
                   <span>{tEditor("editor.text.quickAdd", undefined, locale)}</span>
                 </button>
               </div>
-              <TextPresetsPanel
-                locale={locale}
-                api={api}
-                onApply={(item) => handleAddTextOverlay(item)}
-              />
+              <Suspense fallback={null}>
+                <LazyTextPresetsPanel
+                  locale={locale}
+                  api={api}
+                  onApply={(item) => handleAddTextOverlay(item)}
+                />
+              </Suspense>
             </div>
           ) : null}
 
           {activeTab === "stickers" ? (
-            <StickersCatalogPanel
-              locale={locale}
-              api={api}
-              onApply={(item) => handleApplyCatalogItem("sticker", item)}
-            />
+            <Suspense fallback={null}>
+              <LazyStickersCatalogPanel
+                locale={locale}
+                api={api}
+                onApply={(item) => handleApplyCatalogItem("sticker", item)}
+              />
+            </Suspense>
           ) : null}
 
           {activeTab === "audio" ? (
-            <AudioCatalogPanel
-              locale={locale}
-              api={api}
-              projectId={project.id}
-              onApply={(item) => handleApplyCatalogItem("audio", item)}
-            />
+            <Suspense fallback={null}>
+              <LazyAudioCatalogPanel
+                locale={locale}
+                api={api}
+                projectId={project.id}
+                onApply={(item) => handleApplyCatalogItem("audio", item)}
+              />
+            </Suspense>
           ) : null}
 
           {activeTab === "effects" ? (
-            <VideoEffectsCatalogPanel
-              locale={locale}
-              api={api}
-              onApply={(item) => handleApplyCatalogItem("effect", item)}
-            />
+            <Suspense fallback={null}>
+              <LazyVideoEffectsCatalogPanel
+                locale={locale}
+                api={api}
+                onApply={(item) => handleApplyCatalogItem("effect", item)}
+              />
+            </Suspense>
           ) : null}
 
           {activeTab === "transitions" ? (
-            <TransitionsCatalogPanel
-              locale={locale}
-              api={api}
-              onApply={(item) => handleApplyCatalogItem("transition", item)}
-            />
+            <Suspense fallback={null}>
+              <LazyTransitionsCatalogPanel
+                locale={locale}
+                api={api}
+                onApply={(item) => handleApplyCatalogItem("transition", item)}
+              />
+            </Suspense>
           ) : null}
 
           {activeTab === "captions" ? (
@@ -1382,11 +1485,13 @@ export function EditorWorkspace({
           ) : null}
 
           {activeTab === "filters" ? (
-            <FiltersCatalogPanel
-              locale={locale}
-              api={api}
-              onApply={(item) => handleApplyCatalogItem("filter", item)}
-            />
+            <Suspense fallback={null}>
+              <LazyFiltersCatalogPanel
+                locale={locale}
+                api={api}
+                onApply={(item) => handleApplyCatalogItem("filter", item)}
+              />
+            </Suspense>
           ) : null}
           </aside>
         </div>

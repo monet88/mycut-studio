@@ -395,6 +395,44 @@ describe("core/settings", () => {
       expect(settings.isTelemetryEnabled()).toBe(false);
     }
   });
+
+  it("resolves r2PublicDomain from server_config.json via isAllowedServiceUrl and enforces R2_PUBLIC_DOMAIN=off precedence", () => {
+    const temp = makeTempDir("catcut-settings-r2-");
+    const env: NodeJS.ProcessEnv = {};
+    const paths = createPathResolver({ appDataDir: temp, resourcesDir: temp, env, cwd: temp, homedir: temp });
+    const settings = createSettingsService({ paths, env, totalMemBytes: 8 * 1024 ** 3 });
+
+    // Default clean install: empty r2PublicDomain
+    expect(settings.read().r2PublicDomain).toBe("");
+    expect(settings.getExternalEndpoints().r2PublicDomain).toBe("");
+
+    // Valid HTTPS URL in server_config.json is accepted and trailing slash normalized
+    settings.write({ r2PublicDomain: "https://cdn.example.test/" });
+    expect(settings.getExternalEndpoints().r2PublicDomain).toBe("https://cdn.example.test");
+
+    // Invalid / disallowed URL in server_config.json is rejected
+    settings.write({ r2PublicDomain: "http://remote-insecure.example.test" });
+    expect(settings.getExternalEndpoints().r2PublicDomain).toBe("");
+
+    // Restore valid URL in server_config.json, then test explicit R2_PUBLIC_DOMAIN=off|disabled|false|0 override
+    settings.write({ r2PublicDomain: "https://cdn.example.test" });
+    for (const flag of ["off", "OFF", "disabled", "false", "0"]) {
+      const overridden = createSettingsService({
+        paths,
+        env: { R2_PUBLIC_DOMAIN: flag },
+        totalMemBytes: 8 * 1024 ** 3,
+      });
+      expect(overridden.getExternalEndpoints().r2PublicDomain).toBe("");
+    }
+
+    // Explicit env URL overrides server_config.json
+    const envOverride = createSettingsService({
+      paths,
+      env: { R2_PUBLIC_DOMAIN: "https://env-cdn.example.test/" },
+      totalMemBytes: 8 * 1024 ** 3,
+    });
+    expect(envOverride.getExternalEndpoints().r2PublicDomain).toBe("https://env-cdn.example.test");
+  });
 });
 
 describe("platform/runtime", () => {

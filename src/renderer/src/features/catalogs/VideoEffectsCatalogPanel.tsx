@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { getLocale, t } from "../../i18n";
+import { BUILTIN_EFFECTS } from "./builtinEffects";
 import { CatalogShell, useR2CatalogPanel } from "./CatalogShell";
 import type { CatalogCategory, CatalogPanelBaseProps } from "./types";
 
@@ -22,6 +23,7 @@ export function VideoEffectsCatalogPanel({
       defaultCategory: "camera",
       favoriteKey: "effects",
       api,
+      builtinItems: BUILTIN_EFFECTS,
       itemsProp,
       categoriesProp,
       favoritesProp,
@@ -32,9 +34,11 @@ export function VideoEffectsCatalogPanel({
   const defaultCategories = useMemo<readonly CatalogCategory[]>(
     () => [
       { id: "trending", label: t("catalog.trending", undefined, locale) },
+      { id: "earth-3d", label: t("catalog.categoryEarth3d", undefined, locale) },
       { id: "camera", label: t("catalog.categoryCamera", undefined, locale) },
-      { id: "lens", label: t("catalog.categoryLens", undefined, locale) },
-      { id: "glitch", label: t("catalog.categoryGlitch", undefined, locale) },
+      { id: "camera-hud", label: t("catalog.categoryCameraHud", undefined, locale) },
+      { id: "lens-light", label: t("catalog.categoryLensLight", undefined, locale) },
+      { id: "glitch-vhs", label: t("catalog.categoryGlitchVhs", undefined, locale) },
       { id: "distortion", label: t("catalog.categoryDistortion", undefined, locale) },
       { id: "weather", label: t("catalog.categoryWeather", undefined, locale) },
       { id: "particles", label: t("catalog.categoryParticles", undefined, locale) },

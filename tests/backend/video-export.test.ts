@@ -451,4 +451,115 @@ describe.skipIf(!binDir)("POST /api/export-video (Phase 5.5 TS Migration & ADR 0
       instance.dispose();
     }
   });
+
+  it("resolves placed built-in stickers via stickerMediaMap and on-disk /v2-assets/ fallback during FFmpeg export", async () => {
+    const binDir = resolveNativeBinDir();
+    if (!binDir) return;
+    const temp = makeTempDir();
+    const appDataDir = path.join(temp, "User Data");
+    const approvedDir = path.join(temp, "Exports");
+    const distDir = path.join(temp, "dist");
+    const uiNextAssetsDir = path.join(distDir, "ui-next", "v2-assets");
+    mkdirSync(appDataDir, { recursive: true });
+    mkdirSync(approvedDir, { recursive: true });
+    mkdirSync(uiNextAssetsDir, { recursive: true });
+    writeFileSync(path.join(distDir, "ui-next", "index.html"), "<html></html>");
+
+    // 1x1 valid PNG bytes (used as both uploaded sticker PNG and on-disk v2-assets sticker)
+    const png1x1 = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const v2StickerPath = path.join(uiNextAssetsDir, "red_heart-test.png");
+    writeFileSync(v2StickerPath, png1x1);
+
+    const instance = createApp({
+      appDataDir,
+      resourcesDir: temp,
+      activeDistDir: distDir,
+      sessionToken: "stk-tok",
+      env: {
+        LOCALAPPDATA: temp,
+        R2_PUBLIC_DOMAIN: "off",
+        FFMPEG_PATH: path.join(binDir, "ffmpeg.exe"),
+        FFPROBE_PATH: path.join(binDir, "ffprobe.exe"),
+      },
+    });
+    instance.approveExportDir(approvedDir);
+
+    const proj = instance.projectStore.createProject("StickerExportProj");
+    const projDir = instance.projectStore.findExistingProjectDir(proj.id)!;
+    const vidPath = path.join(projDir, "videos", "base.mp4");
+    mkdirSync(path.dirname(vidPath), { recursive: true });
+    createSyntheticMp4(path.join(binDir, "ffmpeg.exe"), vidPath, 1.0);
+
+    const srv = await listenEphemeral(instance.app);
+    const headers = { "x-catcut-session": "stk-tok" };
+
+    try {
+      // 1) Cache miss -> upload sticker PNG via /api/export/sticker-upload
+      const checkRes = await fetch(`${srv.baseUrl}/api/export/sticker-cache-check`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({ stickerId: "red_heart", animated: false, fps: 30, size: 64 }),
+      });
+      expect(checkRes.status).toBe(200);
+      const checkJson = (await checkRes.json()) as { hit: boolean; cacheKey: string };
+      expect(checkJson.hit).toBe(false);
+
+      const uploadRes = await fetch(`${srv.baseUrl}/api/export/sticker-upload`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/octet-stream", "x-cache-key": checkJson.cacheKey, "x-animated": "0" },
+        body: png1x1,
+      });
+      expect(uploadRes.status).toBe(200);
+      const uploadJson = (await uploadRes.json()) as { path: string; isVideo: boolean };
+      expect(uploadJson.path).toBeTruthy();
+
+      // 2) Export with BOTH a stickerMediaMap-mapped sticker AND an unmapped /v2-assets/ sticker
+      const exportRes = await fetch(`${srv.baseUrl}/api/export-video`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({
+          projectId: proj.id,
+          jobId: "job-sticker-1",
+          overlayClips: [
+            { id: "v1", type: "video", url: `/projects/${proj.id}/videos/base.mp4`, timelineStart: 0, duration: 1 },
+            { id: "s_mapped", type: "sticker", stickerId: "red_heart", url: "/v2-assets/red_heart-test.png", timelineStart: 0, duration: 1 },
+            { id: "s_fallback", type: "sticker", stickerId: "red_heart", url: "/v2-assets/red_heart-test.png", timelineStart: 0, duration: 1 },
+          ],
+          stickerMediaMap: {
+            s_mapped: { path: uploadJson.path, isVideo: uploadJson.isVideo },
+          },
+          options: { format: "mp4", resolution: "480P", name: "sticker_out", exportTo: approvedDir, skipOpenFolder: true },
+        }),
+      });
+      expect(exportRes.status).toBe(200);
+
+      // Poll until done
+      let finalStage = "";
+      let finalWarnings: unknown[] = [];
+      for (let i = 0; i < 40; i += 1) {
+        const progRes = await fetch(`${srv.baseUrl}/api/export-progress/job-sticker-1`, { headers });
+        const prog = (await progRes.json()) as {
+          stage?: string;
+          isExporting?: boolean;
+          error?: string;
+          warnings?: unknown[];
+        };
+        finalStage = prog.stage ?? "";
+        finalWarnings = Array.isArray(prog.warnings) ? prog.warnings : [];
+        if (!prog.isExporting) {
+          expect(prog.error).toBeUndefined();
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      expect(finalStage).toBe("Export completed!");
+      expect(finalWarnings).toEqual([]);
+    } finally {
+      await srv.close();
+      instance.dispose();
+    }
+  }, 30_000);
 });

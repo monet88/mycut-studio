@@ -8,6 +8,7 @@ import { errorMessage, scrubSecret, sendError } from "../core/errors";
 import { isSymlink, resolveContainedPath, type BackendPaths } from "../core/paths";
 import {
   DEFAULT_GEMINI_MODELS,
+  isAllowedServiceUrl,
   isMaskedSecret,
   maskSettings,
   type SettingsService,
@@ -468,6 +469,17 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
         );
       }
       if (body.telemetryEnabled !== undefined) patch.telemetryEnabled = Boolean(body.telemetryEnabled);
+      if (body.r2PublicDomain !== undefined) {
+        const trimmed = String(body.r2PublicDomain ?? "").trim().replace(/\/+$/, "");
+        if (!trimmed) {
+          patch.r2PublicDomain = "";
+        } else if (!isAllowedServiceUrl(trimmed)) {
+          sendError(res, 400, "Invalid R2 public domain URL");
+          return;
+        } else {
+          patch.r2PublicDomain = trimmed;
+        }
+      }
       if (body.shortcutsConfig !== undefined && body.shortcutsConfig && typeof body.shortcutsConfig === "object") {
         patch.shortcutsConfig = body.shortcutsConfig;
       }

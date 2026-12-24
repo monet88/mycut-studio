@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { getLocale, t } from "../../i18n";
+import { BUILTIN_TRANSITIONS } from "./builtinTransitions";
 import { CatalogShell, useR2CatalogPanel } from "./CatalogShell";
 import type { CatalogCategory, CatalogPanelBaseProps } from "./types";
 
@@ -22,6 +23,7 @@ export function TransitionsCatalogPanel({
       defaultCategory: "basic",
       favoriteKey: "transitions",
       api,
+      builtinItems: BUILTIN_TRANSITIONS,
       itemsProp,
       categoriesProp,
       favoritesProp,
@@ -33,13 +35,11 @@ export function TransitionsCatalogPanel({
     () => [
       { id: "trending", label: t("catalog.trending", undefined, locale) },
       { id: "basic", label: t("catalog.categoryBasic", undefined, locale) },
-      { id: "fade", label: t("catalog.categoryFade", undefined, locale) },
-      { id: "smooth", label: t("catalog.categorySmooth", undefined, locale) },
-      { id: "slide", label: t("catalog.categorySlide", undefined, locale) },
-      { id: "wipe", label: t("catalog.categoryWipe", undefined, locale) },
-      { id: "camera", label: t("catalog.categoryCamera", undefined, locale) },
-      { id: "blur", label: t("catalog.categoryBlur", undefined, locale) },
+      { id: "slide-wipe", label: t("catalog.categorySlideWipe", undefined, locale) },
+      { id: "camera-blur", label: t("catalog.categoryCameraBlur", undefined, locale) },
+      { id: "3d", label: t("catalog.category3d", undefined, locale) },
       { id: "glitch", label: t("catalog.categoryGlitch", undefined, locale) },
+      { id: "open-close", label: t("catalog.categoryOpenClose", undefined, locale) },
       { id: "creative", label: t("catalog.categoryCreative", undefined, locale) },
     ],
     [locale],

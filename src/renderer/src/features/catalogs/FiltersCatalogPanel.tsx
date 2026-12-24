@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiClient } from "../../api/client";
+import { HeartIcon, PlusIcon } from "../../components/icons";
 import { getLocale, t } from "../../i18n";
+import { BUILTIN_FILTERS } from "./builtinFilters";
 import { CatalogShell, useR2CatalogPanel } from "./CatalogShell";
 import type { CatalogCategory, CatalogPanelBaseProps } from "./types";
 
@@ -62,6 +64,7 @@ export function FiltersCatalogPanel({
       catalog: "filters",
       defaultCategory: "film",
       api,
+      builtinItems: BUILTIN_FILTERS,
       itemsProp,
       categoriesProp,
       favoritesProp: favoritesProp ?? settingsFavorites,
@@ -105,6 +108,75 @@ export function FiltersCatalogPanel({
       onPreview={onPreview}
       onToggleFavorite={handleToggleFavorite}
       onDragStartPayload={onDragStartPayload}
+      renderItem={({ item, isFavorite, toggleFavorite, triggerPrimaryAction, triggerPreview, handleDragStart }) => {
+        const cssFilter = typeof item.metadata?.cssFilter === "string" ? item.metadata.cssFilter : undefined;
+        const swatch =
+          typeof item.metadata?.swatch === "string"
+            ? item.metadata.swatch
+            : "linear-gradient(135deg, #3b82f6, #f59e0b)";
+        return (
+          <article
+            key={item.id}
+            role="listitem"
+            className="catalog-card"
+            draggable
+            data-catalog-card={item.id}
+            onDragStart={handleDragStart}
+          >
+            <button
+              type="button"
+              className="catalog-preview-btn"
+              data-catalog-preview={item.id}
+              aria-label={t("catalog.previewItem", { name: item.name }, locale)}
+              onClick={triggerPreview}
+            >
+              {item.thumbnailUrl ? (
+                <img className="catalog-preview-img" src={item.thumbnailUrl} alt={item.name} loading="lazy" />
+              ) : (
+                <span
+                  className="catalog-preview-placeholder"
+                  data-filter-preview={item.id}
+                  style={{ background: swatch, filter: cssFilter, width: "100%", height: "100%", borderRadius: "6px" }}
+                />
+              )}
+            </button>
+
+            <div className="catalog-card-meta">
+              <p className="catalog-card-title" title={item.name}>
+                {item.name}
+              </p>
+            </div>
+
+            <div className="catalog-card-actions">
+              <button
+                type="button"
+                className={`catalog-icon-btn${isFavorite ? " catalog-icon-btn-active" : ""}`}
+                aria-pressed={isFavorite}
+                aria-label={
+                  isFavorite
+                    ? t("catalog.removeFromFavorites", undefined, locale)
+                    : t("catalog.addToFavorites", undefined, locale)
+                }
+                data-catalog-fav={item.id}
+                onClick={toggleFavorite}
+              >
+                <HeartIcon width={12} height={12} fill={isFavorite ? "currentColor" : "none"} />
+              </button>
+
+              <button
+                type="button"
+                className="catalog-action-btn catalog-action-btn-primary"
+                aria-label={t("catalog.applyItem", { name: item.name }, locale)}
+                data-catalog-action={item.id}
+                onClick={triggerPrimaryAction}
+              >
+                <PlusIcon width={12} height={12} />
+                <span>{t("catalog.addToTrack", undefined, locale)}</span>
+              </button>
+            </div>
+          </article>
+        );
+      }}
     />
   );
 }

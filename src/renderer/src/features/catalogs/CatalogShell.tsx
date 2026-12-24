@@ -443,6 +443,7 @@ export interface UseR2CatalogOptions {
   defaultCategory: string;
   favoriteKey?: Exclude<keyof NormalizedAppFavorites, "voices">;
   api?: ApiClient;
+  builtinItems?: readonly CatalogItem[];
   itemsProp?: readonly CatalogItem[];
   categoriesProp?: readonly CatalogCategory[];
   favoritesProp?: readonly string[];
@@ -450,21 +451,47 @@ export interface UseR2CatalogOptions {
   locale: Locale;
 }
 
+function mergeCatalogItems(
+  builtin: readonly CatalogItem[],
+  remote: readonly CatalogItem[],
+): CatalogItem[] {
+  if (builtin.length === 0) return [...remote];
+  if (remote.length === 0) return [...builtin];
+  const seen = new Set<string>();
+  const out: CatalogItem[] = [];
+  for (const item of remote) {
+    seen.add(item.id);
+    out.push(item);
+  }
+  for (const item of builtin) {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
 export function useR2CatalogPanel({
   catalog,
   defaultCategory,
   favoriteKey,
   api = apiClient,
+  builtinItems,
   itemsProp,
   categoriesProp,
   favoritesProp,
   onToggleFavorite,
   locale,
 }: UseR2CatalogOptions) {
-  const [loadedItems, setLoadedItems] = useState<CatalogItem[]>([]);
+  const [loadedItems, setLoadedItems] = useState<CatalogItem[]>(() =>
+    builtinItems ? [...builtinItems] : [],
+  );
   const [loadedCategories, setLoadedCategories] = useState<CatalogCategory[]>([]);
   const [loadedFavorites, setLoadedFavorites] = useState<string[]>([]);
-  const [status, setStatus] = useState<CatalogLoadStatus>(itemsProp ? "ready" : "loading");
+  const [status, setStatus] = useState<CatalogLoadStatus>(
+    itemsProp || (builtinItems && builtinItems.length > 0) ? "ready" : "loading",
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const mountedRef = useRef(true);
@@ -485,26 +512,37 @@ export function useR2CatalogPanel({
       return;
     }
     const controller = new AbortController();
-    setStatus("loading");
+    const hasBuiltin = Boolean(builtinItems && builtinItems.length > 0);
+    if (!hasBuiltin) {
+      setStatus("loading");
+    }
     setNotice(null);
 
     api
       .getR2Catalog(catalog, false, controller.signal)
       .then((res) => {
         if (controller.signal.aborted || !mountedRef.current) return;
-        setLoadedItems(normalizeRawCatalogItems(res.items, defaultCategory));
+        const normalized = normalizeRawCatalogItems(res.items, defaultCategory);
+        setLoadedItems(mergeCatalogItems(builtinItems ?? [], normalized));
         setLoadedCategories(normalizeRawCategories(res.categories));
         setStatus("ready");
       })
       .catch((err) => {
         if (controller.signal.aborted || !mountedRef.current) return;
-        setStatus(classifyCatalogError(err));
+        const errKind = classifyCatalogError(err);
+        if (hasBuiltin) {
+          setLoadedItems([...(builtinItems ?? [])]);
+          setStatus("ready");
+          setNotice(t(errKind === "offline" ? "catalog.offline" : "catalog.error", undefined, locale));
+        } else {
+          setStatus(errKind);
+        }
       });
 
     return () => {
       controller.abort();
     };
-  }, [api, catalog, defaultCategory, itemsProp, reloadTick]);
+  }, [api, builtinItems, catalog, defaultCategory, itemsProp, locale, reloadTick]);
 
   useEffect(() => {
     if (favoritesProp || !favoriteKey) return;
