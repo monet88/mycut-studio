@@ -113,6 +113,7 @@ export interface AppInstance {
   isLegacyLoaded: () => boolean;
   approveExportDir: (dir: string) => void;
   directLinks: DirectLinkRegistry;
+  exportJobs: ExportJobManager;
   projectStore: ProjectStore;
   getRegisteredRoutes: (opts?: { loadLegacy?: boolean }) => RouteEntry[];
 }
@@ -669,6 +670,7 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
     isLegacyLoaded: () => legacyBridge.isLegacyLoaded(),
     approveExportDir: (dir: string) => approvedExportDirs.approve(dir),
     directLinks,
+    exportJobs,
     projectStore,
     getRegisteredRoutes(opts?: { loadLegacy?: boolean }): RouteEntry[] {
       const tsStack = (app as unknown as { _router?: { stack?: ExpressLayerLike[] } })._router?.stack ?? [];

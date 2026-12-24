@@ -5,14 +5,20 @@ const EXPORT_ARTIFACT_EXTS = new Set([".mp4", ".mov", ".mkv", ".webm", ".mp3", "
 const MAX_PUBLIC_EXPORT_AGE_MS = 3_600_000;
 const DEFAULT_CLEANUP_DELAY_MS = 1_500;
 
-export function runStartupCleanup(appDataDir: string, now: () => number = Date.now): void {
+export function runStartupCleanup(
+  appDataDir: string,
+  now: () => number = Date.now,
+  isDirProtected?: (dirPath: string) => boolean,
+): void {
   try {
     const jobsDir = path.join(appDataDir, "jobs");
     if (fs.existsSync(jobsDir)) {
       for (const entry of fs.readdirSync(jobsDir, { withFileTypes: true })) {
         if (entry.isDirectory() && entry.name.startsWith("job_")) {
+          const entryPath = path.join(jobsDir, entry.name);
+          if (isDirProtected?.(entryPath)) continue;
           try {
-            fs.rmSync(path.join(jobsDir, entry.name), { recursive: true, force: true });
+            fs.rmSync(entryPath, { recursive: true, force: true });
           } catch {
             // Ignore locked or already removed job directories.
           }
@@ -21,8 +27,10 @@ export function runStartupCleanup(appDataDir: string, now: () => number = Date.n
       const seamsDir = path.join(jobsDir, "gl_seams");
       if (fs.existsSync(seamsDir)) {
         for (const entry of fs.readdirSync(seamsDir, { withFileTypes: true })) {
+          const entryPath = path.join(seamsDir, entry.name);
+          if (isDirProtected?.(entryPath)) continue;
           try {
-            fs.rmSync(path.join(seamsDir, entry.name), { recursive: true, force: true });
+            fs.rmSync(entryPath, { recursive: true, force: true });
           } catch {
             // Ignore locked or already removed seam artifacts.
           }
@@ -54,9 +62,10 @@ export function runStartupCleanup(appDataDir: string, now: () => number = Date.n
 export function scheduleStartupCleanup(
   appDataDir: string,
   delayMs = DEFAULT_CLEANUP_DELAY_MS,
+  isDirProtected?: (dirPath: string) => boolean,
 ): () => void {
   const timer = setTimeout(() => {
-    runStartupCleanup(appDataDir);
+    runStartupCleanup(appDataDir, Date.now, isDirProtected);
   }, delayMs);
   timer.unref?.();
   return () => {

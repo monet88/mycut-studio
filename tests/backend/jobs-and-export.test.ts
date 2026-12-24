@@ -15,6 +15,7 @@ import {
 import { createExportJobManager } from "../../src/backend/export/jobs";
 import {
   approveExportDir as moduleApproveExportDir,
+  runStartupCleanup,
   startInprocessBackend,
   stopInprocessBackend,
 } from "../../src/backend/index";
@@ -714,5 +715,33 @@ describe("core export HTTP routes", () => {
       await stopInprocessBackend();
     }
     expect(g.__catcutApprovedExportDirs).toBeUndefined();
+  });
+
+  it("runStartupCleanup preserves pinned active job_* and gl_seams/* directories", () => {
+    const temp = makeTempDir("catcut-startup-cleanup-");
+    const paths = createPathResolver({ appDataDir: temp, resourcesDir: temp, homedir: temp, cwd: temp });
+    const manager = createExportJobManager({ paths });
+    const activeJob = path.join(paths.jobsDir, "job_active_1");
+    const staleJob = path.join(paths.jobsDir, "job_stale_1");
+    const activeSeam = path.join(paths.jobsDir, "gl_seams", "seam_active");
+    const staleSeam = path.join(paths.jobsDir, "gl_seams", "seam_stale");
+    mkdirSync(activeJob, { recursive: true });
+    mkdirSync(staleJob, { recursive: true });
+    mkdirSync(activeSeam, { recursive: true });
+    mkdirSync(staleSeam, { recursive: true });
+
+    const unpinJob = manager.pinDir(activeJob);
+    const unpinSeam = manager.pinDir(activeSeam);
+    try {
+      runStartupCleanup(temp, Date.now, (dir) => manager.isDirPinned(dir));
+      expect(existsSync(activeJob)).toBe(true);
+      expect(existsSync(activeSeam)).toBe(true);
+      expect(existsSync(staleJob)).toBe(false);
+      expect(existsSync(staleSeam)).toBe(false);
+    } finally {
+      unpinJob();
+      unpinSeam();
+      manager.dispose();
+    }
   });
 });

@@ -5,7 +5,6 @@ import { t } from "../i18n";
 import { dismissAppSplash } from "../splash";
 import { settingsAuthStore } from "../state/settings";
 import { uiStore, type DashboardTab, type ModalDescriptor } from "../state/ui";
-import { AuthModal } from "./AuthModal";
 import { FeedbackModal } from "./FeedbackModal";
 import { Header } from "./Header";
 import { HeroSection } from "./HeroSection";
@@ -67,16 +66,6 @@ export function AppShell({
       const key = entityKey ? `${modal.type}-${idx}-${entityKey}` : `${modal.type}-${idx}`;
       const onClose = () => closeModal(modal.type);
       switch (modal.type) {
-        case "auth_login":
-          return (
-            <AuthModal
-              key={key}
-              api={api}
-              locale={locale}
-              isTopmost={isTopmost}
-              onClose={onClose}
-            />
-          );
         case "feedback":
           return (
             <FeedbackModal

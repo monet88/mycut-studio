@@ -372,7 +372,6 @@ export async function waitForAssetsSettled(page: Page): Promise<void> {
 export async function waitForScreenshotReady(page: Page): Promise<void> {
   await expect(page.getByTestId("app-version")).toBeVisible();
   await expect(page.getByTestId("app-version")).toContainText(/\S/);
-  await expect(page.getByTestId("sidebar-auth-card")).not.toContainText("Checking account");
   await expect(page.getByTestId("win-maximize")).toHaveAttribute("aria-label", /\S+/);
   await page.waitForFunction(
     () => {

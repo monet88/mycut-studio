@@ -161,6 +161,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
   cancelCleanup = scheduleStartupCleanup(
     resolveAppDataDir(options),
     options.startupCleanupDelayMs,
+    (dirPath) => instance.exportJobs.isDirPinned(dirPath),
   );
   process.once("SIGTERM", onSignal);
   process.once("SIGINT", onSignal);

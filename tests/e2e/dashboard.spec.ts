@@ -468,15 +468,8 @@ test("Dashboard v2 parity: strict CSP, zero external requests, screenshots, sear
     await mainWindow.getByTestId("language-toggle").click();
     await expect(mainWindow.locator("html")).toHaveAttribute("lang", "en");
 
-    // Auth modal unconfigured state + legal modal stack.
-    await mainWindow.getByTestId("sidebar-signin-button").click();
-    await expect(mainWindow.getByTestId("auth-unconfigured")).toBeVisible();
-    await mainWindow.getByTestId("auth-open-terms").click();
-    await expect(mainWindow.getByTestId("legal-modal-dialog")).toBeVisible();
-    await mainWindow.keyboard.press("Escape");
-    await expect(mainWindow.getByTestId("auth-modal-dialog")).toBeVisible();
-    await mainWindow.keyboard.press("Escape");
-    await expect(mainWindow.getByTestId("auth-modal-dialog")).toBeHidden();
+    // Sidebar has no login/auth card (login removed from Dashboard UI).
+    await expect(mainWindow.getByTestId("sidebar-auth-card")).toHaveCount(0);
 
     // Window controls (maximize toggle & minimize + restore).
     const beforeMax = await mainWindow.evaluate(() =>
