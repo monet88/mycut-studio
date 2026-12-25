@@ -1,6 +1,6 @@
 # ADR 0013: MyCut Side-by-Side Coexistence, Parity Policy, Intentional Deltas & Offline Catalogs
 
-- **Trạng thái:** Accepted
+- **Trạng thái:** Accepted (Mục 2 giao diện 1:1 CatCut được thay thế bởi [ADR 0014](0014-studio-neutral-ui-and-tailwind-shadcn.md))
 - **Ngày:** 2026-12-24
 - **Spec cha:** [Phase 7 — MyCut 1:1 UI & Functional Parity (#76)](https://github.com/monet88/mycut-studio/issues/76)
 - **Ticket quyết định:** [Phase 7.1 (#77)](https://github.com/monet88/mycut-studio/issues/77)
@@ -18,6 +18,8 @@
 - Cho phép chạy và cài đặt song song với `CatCut` gốc mà không xung đột single-instance lock, cổng backend (`6500..6599` tự chọn cổng trống) hay thư mục `User Data` / `Projects`.
 
 ### 2. Chính sách Parity 1:1 (DOM/CSS/Behavior)
+
+> **Cập nhật:** Phần giao diện 1:1 với CatCut 1.0.3 trong mục này đã được thay thế bởi [ADR 0014](0014-studio-neutral-ui-and-tailwind-shadcn.md) (kiến trúc Studio Neutral Dark + Tailwind CSS v4 + shadcn/ui + Resizable Workspace); phần tương thích hành vi, dữ liệu dự án và các mục 1, 3, 4 bên dưới vẫn giữ nguyên hiệu lực.
 
 - Mục tiêu là parity 1:1 về bố cục, token CSS, luồng thao tác và hành vi với bản tham chiếu CatCut 1.0.3 trên toàn bộ Editor, 6 Catalog, Export Modal và Dashboard Tools.
 - Cho phép cập nhật cấu trúc DOM V2 và selector kiểm thử (`data-testid`, role/label) khi cần để giữ mã React/TypeScript sạch, hỗ trợ i18n (`t(...)`) và accessibility, miễn là bố cục hiển thị và hành vi người dùng tương đương 1:1.
