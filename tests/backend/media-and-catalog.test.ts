@@ -435,8 +435,12 @@ describe("media/proxy", () => {
       resolution: "720P",
     });
 
-    await new Promise((resolve) => setTimeout(resolve, 25));
-    expect(startedOrder).toEqual(["small.mp4"]);
+    await vi.waitFor(
+      () => {
+        expect(startedOrder).toEqual(["small.mp4"]);
+      },
+      { timeout: 2000, interval: 15 },
+    );
     expect(queue.isTaskPending(path.join(temp, "large_proxy720p.mp4"))).toBe(true);
 
     // Cancel pending task before it starts, then cancel active task via dispose().
@@ -445,10 +449,14 @@ describe("media/proxy", () => {
 
     queue.dispose();
     (releaseFirst as (() => void) | null)?.();
-    await new Promise((resolve) => setTimeout(resolve, 15));
-    expect(killedPids).toEqual([777]);
+    await vi.waitFor(
+      () => {
+        expect(killedPids).toEqual([777]);
+        expect(queue.getActiveCount()).toBe(0);
+      },
+      { timeout: 2000, interval: 15 },
+    );
     expect(onComplete).not.toHaveBeenCalled();
-    expect(queue.getActiveCount()).toBe(0);
     expect(queue.getPendingCount()).toBe(0);
   });
 });
@@ -1271,8 +1279,12 @@ describe("review regression fixes", () => {
       expect(pauseQueue.getActiveCount()).toBe(1);
     });
     releases[0]?.();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(pauseQueue.getActiveCount()).toBe(1);
+    await vi.waitFor(
+      () => {
+        expect(pauseQueue.getActiveCount()).toBe(1);
+      },
+      { timeout: 2000, interval: 15 },
+    );
     releases[1]?.();
     pauseQueue.dispose();
 

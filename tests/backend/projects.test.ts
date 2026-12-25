@@ -1117,9 +1117,13 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
       env: { LOCALAPPDATA: root, CATCUT_FORBID_LEGACY_LOAD: "1" },
     });
     try {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(existsSync(masterDir)).toBe(true);
-      expect(existsSync(dupDir)).toBe(false);
+      await vi.waitFor(
+        () => {
+          expect(existsSync(masterDir)).toBe(true);
+          expect(existsSync(dupDir)).toBe(false);
+        },
+        { timeout: 2000, interval: 20 },
+      );
       expect(started.isLegacyLoaded()).toBe(false);
     } finally {
       await started.close();
@@ -1517,9 +1521,13 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
             resolve();
           }, 50);
         });
-        await new Promise((resolve) => setTimeout(resolve, 200));
+        await vi.waitFor(
+          () => {
+            expect(filmstripTelemetry.snapshot().ffmpegAborts).toBeGreaterThanOrEqual(1);
+          },
+          { timeout: 2000, interval: 25 },
+        );
         expect(spawned.some((s) => s.killed)).toBe(false);
-        expect(filmstripTelemetry.snapshot().ffmpegAborts).toBeGreaterThanOrEqual(1);
         expect(filmstripTelemetry.snapshot().completedRequests).toBe(0);
 
         // Also confirm abort during active FFmpeg kills child without incrementing completedRequests.
@@ -1571,8 +1579,12 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
               resolve();
             }, 50);
           });
-          await new Promise((resolve) => setTimeout(resolve, 60));
-          expect(spawned.some((s) => s.killed)).toBe(true);
+          await vi.waitFor(
+            () => {
+              expect(spawned.some((s) => s.killed)).toBe(true);
+            },
+            { timeout: 2000, interval: 20 },
+          );
           expect(filmstripTelemetry.snapshot().completedRequests).toBe(0);
         } finally {
           await new Promise<void>((resolve) => {

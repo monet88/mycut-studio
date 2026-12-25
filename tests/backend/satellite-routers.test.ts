@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -1101,7 +1102,7 @@ describe("Ticket #37 review regression guards", () => {
       expect(postRes.settings.resolvedAutoDevice).toBe("cpu");
       expect(postRes.settings.audioCount).toBe(0);
       expect(typeof postRes.settings.footageDraftsDir).toBe("string");
-      expect((postRes.settings.footageDraftsDir as string).startsWith(isolatedAppData)).toBe(true);
+      expect((postRes.settings.footageDraftsDir as string).startsWith(realpathSync.native(isolatedAppData))).toBe(true);
       expect((settings.read().voiceAiKeys as Record<string, string>).customVendor).toBe("custom-secret");
     } finally {
       await srv.close();

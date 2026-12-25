@@ -6,6 +6,7 @@ import {
   findInlineApiSchemaViolations as findInlineApiSchemaViolationsUntyped,
   findRafApplyCommandViolations as findRafApplyCommandViolationsUntyped,
   findShellTrueViolations as findShellTrueViolationsUntyped,
+  findUncanonicalizedPathStartsWithViolations as findUncanonicalizedPathStartsWithViolationsUntyped,
   // @ts-expect-error TS7016: untyped .mjs script
 } from "../../scripts/check-invariants.mjs";
 
@@ -22,6 +23,10 @@ const findInlineApiSchemaViolations = findInlineApiSchemaViolationsUntyped as (
   relPath: string,
 ) => string[];
 const findRafApplyCommandViolations = findRafApplyCommandViolationsUntyped as (
+  sourceText: string,
+  relPath: string,
+) => string[];
+const findUncanonicalizedPathStartsWithViolations = findUncanonicalizedPathStartsWithViolationsUntyped as (
   sourceText: string,
   relPath: string,
 ) => string[];
@@ -148,5 +153,12 @@ describe("Retro AST invariants", () => {
     expect(findRafApplyCommandViolations(badInline, "src/renderer/src/features/editor/player/EditorPlayer.tsx")).toHaveLength(1);
     expect(findRafApplyCommandViolations(badNamed, "src/renderer/src/features/editor/player/EditorPlayer.tsx")).toHaveLength(1);
     expect(findRafApplyCommandViolations(good, "src/renderer/src/features/editor/player/EditorPlayer.tsx")).toEqual([]);
+  });
+
+  it("flags uncanonicalized startsWith on backend path properties in tests/backend", () => {
+    const bad = `expect(noMediaJson.zipPath.startsWith(customOutDir)).toBe(true);`;
+    const good = `expect(noMediaJson.zipPath.startsWith(fs.realpathSync.native(customOutDir))).toBe(true);`;
+    expect(findUncanonicalizedPathStartsWithViolations(bad, "tests/backend/demo.test.ts")).toHaveLength(1);
+    expect(findUncanonicalizedPathStartsWithViolations(good, "tests/backend/demo.test.ts")).toEqual([]);
   });
 });

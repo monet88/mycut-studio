@@ -437,6 +437,52 @@ export function findRafApplyCommandViolations(source, relPath) {
   return violations;
 }
 
+const BACKEND_PATH_PROP_RE = /^(?:filePath|zipPath|savedPath|footageDraftsDir)$/;
+
+function unwrapTypeAssertions(expr) {
+  let cur = expr;
+  while (
+    cur &&
+    (ts.isAsExpression(cur) || ts.isTypeAssertionExpression(cur) || ts.isNonNullExpression(cur) || ts.isParenthesizedExpression(cur))
+  ) {
+    cur = cur.expression;
+  }
+  return cur;
+}
+
+export function findUncanonicalizedPathStartsWithViolations(source, relPath) {
+  const violations = [];
+  const sf = ts.createSourceFile(relPath, source, ts.ScriptTarget.Latest, true, getScriptKind(relPath));
+  const visit = (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "startsWith" &&
+      node.arguments.length >= 1
+    ) {
+      const receiver = unwrapTypeAssertions(node.expression.expression);
+      const propName =
+        receiver && ts.isPropertyAccessExpression(receiver)
+          ? receiver.name.text
+          : receiver && ts.isIdentifier(receiver)
+            ? receiver.text
+            : "";
+      if (BACKEND_PATH_PROP_RE.test(propName)) {
+        const argText = node.arguments[0].getText(sf);
+        if (!/(?:realpathSync|resolveCanonicalPath|canonical)/i.test(argText)) {
+          const { line, character } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+          violations.push(
+            `${relPath}:${line + 1}:${character + 1} ${propName}.startsWith(${argText}) without realpathSync.native/canonicalization (breaks on Windows 8.3 short paths like RUNNER~1).`,
+          );
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return violations;
+}
+
 function runChecks() {
   const errors = [];
 
@@ -572,6 +618,12 @@ function runChecks() {
   for (const file of walk(path.join(ROOT, "src", "renderer", "src", "features", "editor", "player"))) {
     if (!/\.(ts|tsx)$/.test(file) || file.endsWith(".d.ts")) continue;
     errors.push(...findRafApplyCommandViolations(readFileSync(file, "utf8"), rel(file)));
+  }
+
+  // 12. Require realpathSync.native / canonicalization when comparing backend output paths with startsWith in tests/backend/**
+  for (const file of walk(path.join(ROOT, "tests", "backend"))) {
+    if (!file.endsWith(".ts")) continue;
+    errors.push(...findUncanonicalizedPathStartsWithViolations(readFileSync(file, "utf8"), rel(file)));
   }
 
   if (errors.length > 0) {

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import http from "node:http";
 import { createTempDirManager } from "../helpers/temp-dir";
 import { createApp } from "../../src/backend/app/createApp";
@@ -183,13 +183,15 @@ describe("synthetic FFmpeg/ffprobe integration", () => {
         body: JSON.stringify({ projectId: created.id, assetId: "asset_skip", filePath: clipPath }),
       });
       expect(skipRes.status).toBe(200);
-      const skipDeadline = Date.now() + 5_000;
-      let skipAsset = instance.projectStore.readProjectConfig(created.id)?.mediaAssets?.find((a) => a.id === "asset_skip");
-      while (Date.now() < skipDeadline && skipAsset?.proxyStatus !== "none") {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        skipAsset = instance.projectStore.readProjectConfig(created.id)?.mediaAssets?.find((a) => a.id === "asset_skip");
-      }
-      expect(skipAsset?.proxyStatus).toBe("none");
+      await vi.waitFor(
+        () => {
+          const skipAsset = instance.projectStore
+            .readProjectConfig(created.id)
+            ?.mediaAssets?.find((a) => a.id === "asset_skip");
+          expect(skipAsset?.proxyStatus).toBe("none");
+        },
+        { timeout: 5_000, interval: 50 },
+      );
 
       // onComplete("ready") persists proxyUrl and proxyStatus="ready".
       settings.write({ isProxyEnabled: true, proxyResolution: "360P" });
@@ -199,13 +201,16 @@ describe("synthetic FFmpeg/ffprobe integration", () => {
         body: JSON.stringify({ projectId: created.id, assetId: "asset_done", filePath: clipPath, resolution: "360P" }),
       });
       expect(runRes.status).toBe(200);
-      const deadline = Date.now() + 20_000;
-      let doneAsset = instance.projectStore.readProjectConfig(created.id)?.mediaAssets?.find((a) => a.id === "asset_done");
-      while (Date.now() < deadline && doneAsset?.proxyStatus !== "ready") {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        doneAsset = instance.projectStore.readProjectConfig(created.id)?.mediaAssets?.find((a) => a.id === "asset_done");
-      }
-      expect(doneAsset?.proxyStatus).toBe("ready");
+      let doneAsset: { proxyStatus?: string; proxyUrl?: string } | undefined;
+      await vi.waitFor(
+        () => {
+          doneAsset = instance.projectStore
+            .readProjectConfig(created.id)
+            ?.mediaAssets?.find((a) => a.id === "asset_done");
+          expect(doneAsset?.proxyStatus).toBe("ready");
+        },
+        { timeout: 20_000, interval: 100 },
+      );
       expect(doneAsset?.proxyUrl).toBe(`/projects/${created.id}/cache/proxies/src720_proxy360p.mp4`);
     } finally {
       await new Promise<void>((resolve) => {

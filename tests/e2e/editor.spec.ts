@@ -445,9 +445,11 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
       });
     }
 
-    // Guard narrow CI/laptop viewport (1024x768): player transport controls must stay clickable without overlap.
+    // Guard narrow CI/laptop viewport (1024x768): player, timeline, and header controls must stay clickable without overlap.
     await mainWindow.setViewportSize({ width: 1024, height: 768 });
     await mainWindow.getByTestId("player-step-forward-btn").click({ timeout: 5_000 });
+    await mainWindow.getByTestId("timeline-tool-split").click({ trial: true, timeout: 5_000 });
+    await mainWindow.getByTestId("editor-export-btn").click({ trial: true, timeout: 5_000 });
 
     await assertCleanRuntime(
       blockedExternalRequests,
