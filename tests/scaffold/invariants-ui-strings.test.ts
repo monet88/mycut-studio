@@ -1,12 +1,29 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error TS7016: untyped .mjs script
-import { findHardcodedUiStrings as findHardcodedUiStringsUntyped } from "../../scripts/check-invariants.mjs";
+import {
+  findHardcodedUiStrings as findHardcodedUiStringsUntyped,
+  findInlineApiSchemaViolations as findInlineApiSchemaViolationsUntyped,
+  findRafApplyCommandViolations as findRafApplyCommandViolationsUntyped,
+  findShellTrueViolations as findShellTrueViolationsUntyped,
+  // @ts-expect-error TS7016: untyped .mjs script
+} from "../../scripts/check-invariants.mjs";
 
 const findHardcodedUiStrings = findHardcodedUiStringsUntyped as (
   filePath: string,
   sourceText: string,
+) => string[];
+const findShellTrueViolations = findShellTrueViolationsUntyped as (
+  sourceText: string,
+  relPath: string,
+) => string[];
+const findInlineApiSchemaViolations = findInlineApiSchemaViolationsUntyped as (
+  sourceText: string,
+  relPath: string,
+) => string[];
+const findRafApplyCommandViolations = findRafApplyCommandViolationsUntyped as (
+  sourceText: string,
+  relPath: string,
 ) => string[];
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -106,5 +123,30 @@ describe("AST hard-coded UI string guard", () => {
       const content = readFileSync(file, "utf8");
       expect(findHardcodedUiStrings(rel, content), rel).toEqual([]);
     }
+  });
+});
+
+describe("Retro AST invariants", () => {
+  it("flags shell: true in active backend/main code", () => {
+    const bad = `spawn("ffmpeg", args, { shell: true, windowsHide: true });`;
+    const good = `spawn("ffmpeg", args, { shell: false, windowsHide: true });`;
+    expect(findShellTrueViolations(bad, "src/backend/demo.ts")).toHaveLength(1);
+    expect(findShellTrueViolations(good, "src/backend/demo.ts")).toEqual([]);
+  });
+
+  it("flags inline Zod object schemas in src/renderer/src/api", () => {
+    const bad = `const Resp = z.looseObject({ ok: z.boolean() }); const S = z.object({}); const T = z.strictObject({});`;
+    const good = `import { StickerUploadResponseSchema } from "../../../shared/contracts/http/schemas";`;
+    expect(findInlineApiSchemaViolations(bad, "src/renderer/src/api/client.ts")).toHaveLength(3);
+    expect(findInlineApiSchemaViolations(good, "src/renderer/src/api/client.ts")).toEqual([]);
+  });
+
+  it("flags editorStore.applyCommand inside inline and named requestAnimationFrame callbacks", () => {
+    const badInline = `requestAnimationFrame(() => { editorStore.applyCommand((c) => c); });`;
+    const badNamed = `const tick = () => { editorStore.applyCommand((c) => c); }; requestAnimationFrame(tick);`;
+    const good = `const tick = () => { editorStore.setState((c) => c); }; requestAnimationFrame(tick);`;
+    expect(findRafApplyCommandViolations(badInline, "src/renderer/src/features/editor/player/EditorPlayer.tsx")).toHaveLength(1);
+    expect(findRafApplyCommandViolations(badNamed, "src/renderer/src/features/editor/player/EditorPlayer.tsx")).toHaveLength(1);
+    expect(findRafApplyCommandViolations(good, "src/renderer/src/features/editor/player/EditorPlayer.tsx")).toEqual([]);
   });
 });

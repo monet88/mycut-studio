@@ -324,6 +324,119 @@ export function findHardcodedUiStrings(relPath, sourceText) {
   return violations;
 }
 
+export function findShellTrueViolations(source, relPath) {
+  const violations = [];
+  const sf = ts.createSourceFile(relPath, source, ts.ScriptTarget.Latest, true, getScriptKind(relPath));
+  const visit = (node) => {
+    if (
+      ts.isPropertyAssignment(node) &&
+      (ts.isIdentifier(node.name) || ts.isStringLiteralLike(node.name)) &&
+      node.name.text === "shell" &&
+      unwrapStaticExpression(node.initializer)?.kind === ts.SyntaxKind.TrueKeyword
+    ) {
+      const { line, character } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+      violations.push(`${relPath}:${line + 1}:${character + 1} disallowed "shell: true" option (spawn without shell).`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return violations;
+}
+
+const INLINE_ZOD_SCHEMA_METHODS = new Set(["object", "looseObject", "strictObject"]);
+
+export function findInlineApiSchemaViolations(source, relPath) {
+  const violations = [];
+  const sf = ts.createSourceFile(relPath, source, ts.ScriptTarget.Latest, true, getScriptKind(relPath));
+  const visit = (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === "z" &&
+      INLINE_ZOD_SCHEMA_METHODS.has(node.expression.name.text)
+    ) {
+      const { line, character } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+      violations.push(
+        `${relPath}:${line + 1}:${character + 1} inline z.${node.expression.name.text}(...) in src/renderer/src/api (move schema to src/shared/contracts/http/).`,
+      );
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return violations;
+}
+
+function isApplyCommandCall(node) {
+  if (!ts.isCallExpression(node)) return false;
+  const callee = unwrapCallee(node.expression);
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    callee.name.text === "applyCommand" &&
+    ts.isIdentifier(unwrapCallee(callee.expression)) &&
+    unwrapCallee(callee.expression).text === "editorStore"
+  );
+}
+
+function isRafCall(node) {
+  if (!ts.isCallExpression(node)) return false;
+  const callee = unwrapCallee(node.expression);
+  return (
+    (ts.isIdentifier(callee) && callee.text === "requestAnimationFrame") ||
+    (ts.isPropertyAccessExpression(callee) && callee.name.text === "requestAnimationFrame")
+  );
+}
+
+export function findRafApplyCommandViolations(source, relPath) {
+  const violations = [];
+  const sf = ts.createSourceFile(relPath, source, ts.ScriptTarget.Latest, true, getScriptKind(relPath));
+  const rafCallbackNames = new Set();
+
+  const collectNamedCallbacks = (node) => {
+    if (isRafCall(node)) {
+      const arg0 = node.arguments[0] ? unwrapStaticExpression(node.arguments[0]) : null;
+      if (arg0 && ts.isIdentifier(arg0)) rafCallbackNames.add(arg0.text);
+    }
+    ts.forEachChild(node, collectNamedCallbacks);
+  };
+  collectNamedCallbacks(sf);
+
+  const visit = (node, insideRaf) => {
+    if (insideRaf && isApplyCommandCall(node)) {
+      const { line, character } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+      violations.push(
+        `${relPath}:${line + 1}:${character + 1} editorStore.applyCommand(...) inside requestAnimationFrame callback (use editorStore.setState instead).`,
+      );
+    }
+    if (isRafCall(node)) {
+      const arg0 = node.arguments[0] ? unwrapStaticExpression(node.arguments[0]) : null;
+      if (arg0 && (ts.isArrowFunction(arg0) || ts.isFunctionExpression(arg0))) {
+        visit(arg0.body, true);
+      } else if (arg0) {
+        visit(arg0, insideRaf);
+      }
+      for (let i = 1; i < node.arguments.length; i++) visit(node.arguments[i], insideRaf);
+      visit(node.expression, insideRaf);
+      return;
+    }
+    let nextInside = insideRaf;
+    if (ts.isFunctionDeclaration(node) && node.name && rafCallbackNames.has(node.name.text)) {
+      nextInside = true;
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      rafCallbackNames.has(node.name.text) &&
+      node.initializer
+    ) {
+      visit(node.initializer, true);
+      return;
+    }
+    ts.forEachChild(node, (child) => visit(child, nextInside));
+  };
+  visit(sf, false);
+  return violations;
+}
+
 function runChecks() {
   const errors = [];
 
@@ -437,6 +550,28 @@ function runChecks() {
   for (const file of walk(path.join(ROOT, "src", "renderer", "src"))) {
     if (!/\.tsx$/i.test(file)) continue;
     errors.push(...findHardcodedUiStrings(rel(file), readFileSync(file, "utf8")));
+  }
+
+  // 9. Ban "shell: true" in active src/backend/** and src/main/**
+  for (const dir of [path.join(ROOT, "src", "backend"), path.join(ROOT, "src", "main")]) {
+    for (const file of walk(dir)) {
+      const relPath = rel(file);
+      if (LEGACY_BACKEND_FILES.has(relPath) || relPath === "src/main/main.cjs") continue;
+      if (!/\.(ts|tsx|js|mjs|cjs)$/.test(file) || /\.d\.(ts|mts|cts)$/.test(file)) continue;
+      errors.push(...findShellTrueViolations(readFileSync(file, "utf8"), relPath));
+    }
+  }
+
+  // 10. Ban inline z.object/z.looseObject/z.strictObject schemas inside src/renderer/src/api/**
+  for (const file of walk(path.join(ROOT, "src", "renderer", "src", "api"))) {
+    if (!/\.(ts|tsx|js|mjs|cjs)$/.test(file) || /\.d\.(ts|mts|cts)$/.test(file)) continue;
+    errors.push(...findInlineApiSchemaViolations(readFileSync(file, "utf8"), rel(file)));
+  }
+
+  // 11. Ban editorStore.applyCommand inside requestAnimationFrame callbacks under player/**
+  for (const file of walk(path.join(ROOT, "src", "renderer", "src", "features", "editor", "player"))) {
+    if (!/\.(ts|tsx)$/.test(file) || file.endsWith(".d.ts")) continue;
+    errors.push(...findRafApplyCommandViolations(readFileSync(file, "utf8"), rel(file)));
   }
 
   if (errors.length > 0) {
