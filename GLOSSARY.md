@@ -31,5 +31,5 @@ Thuật ngữ dùng trong repo này. Khi viết issue, ADR, tên test hoặc mô
 | **Workspace** | Khung làm việc chính của trình dựng, gồm 4 **Pane** co giãn ngăn bởi **Splitter** (Thư viện trái, Khung xem giữa, Inspector phải, **Timeline** dưới). |
 | **Pane** | Một vùng chức năng độc lập trong **Workspace**, nổi bo góc trên nền tối với **Pane Header** đồng chiều cao (`44px`) và vùng cuộn riêng. |
 | **Splitter** | Thanh chia co giãn giữa các **Pane** trong **Workspace**, ẩn trong rãnh `8px` và sáng màu accent khi hover/kéo; tỉ lệ lưu trong `server_config.json` (`editorPanelSizes`). |
-| **Track Lane** | Một làn ngang riêng biệt trên **Timeline** (**Main Track** cho video chính, **Overlay Lane** cho lớp phủ/chữ/sticker không đè nhau, **Audio Track** cho âm thanh) gắn với một **Track Header**. |
+| **Track Lane** | Một làn ngang riêng biệt trên **Timeline** (**Main Track** `trackIndex === 1` cho video chính, **Overlay Lane** `trackIndex >= 2` cho lớp phủ/chữ/sticker không đè nhau, **Audio Track** `trackIndex <= 0` mặc định `-1` cho âm thanh) gắn với một **Track Header**. |
 | **Media Kind** | Phân loại trực quan của **MediaAsset** và clip trên **Timeline** (Video, Audio, Image, Text, Sticker/Effect), dùng chung một cặp màu nhận diện giữa Media Bin và **Track Lane**. |

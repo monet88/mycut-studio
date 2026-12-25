@@ -1,6 +1,6 @@
 # ADR 0011: Kiến trúc UI đích — chiến lược port, CSS, state và i18n
 
-- **Trạng thái:** Accepted
+- **Trạng thái:** Accepted (Mục 2 CSS và design tokens được thay thế bởi [ADR 0014](0014-studio-neutral-ui-and-tailwind-shadcn.md))
 - **Ngày:** 2026-12-23
 - **Ticket quyết định:** [Chốt kiến trúc UI đích: chiến lược port, CSS/design tokens, state và i18n](https://github.com/monet88/mycut-studio/issues/14)
 - **Bằng chứng:** `prototype/ui-screen-prototype` (commit `7f0863b`), báo cáo `docs/wayfinder/prototypes/ui-screen-prototype.md`
