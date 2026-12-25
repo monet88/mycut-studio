@@ -607,7 +607,8 @@ describe("Export Cache, Benchmark & Timeline ZIP (Phase 5.4)", () => {
         expect(noMediaRes.status).toBe(200);
         const noMediaJson = (await noMediaRes.json()) as { totalFiles: number; zipPath: string };
         expect(noMediaJson.totalFiles).toBe(0);
-        expect(noMediaJson.zipPath.startsWith(customOutDir)).toBe(true);
+        const canonicalOutDir = fs.realpathSync.native(customOutDir);
+        expect(noMediaJson.zipPath.startsWith(canonicalOutDir)).toBe(true);
         expect(fs.existsSync(noMediaJson.zipPath)).toBe(true);
 
         const forbiddenRes = await fetch(`${customZipSrv.baseUrl}/api/export-timeline-zip`, {
