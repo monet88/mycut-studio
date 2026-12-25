@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTempDirManager } from "../helpers/temp-dir";
@@ -394,6 +394,69 @@ describe("core/settings", () => {
       env.CATCUT_TELEMETRY = offValue;
       expect(settings.isTelemetryEnabled()).toBe(false);
     }
+  });
+
+  it("resolves r2PublicDomain from server_config.json via isAllowedServiceUrl and enforces R2_PUBLIC_DOMAIN=off precedence", () => {
+    const temp = makeTempDir("catcut-settings-r2-");
+    const env: NodeJS.ProcessEnv = {};
+    const paths = createPathResolver({ appDataDir: temp, resourcesDir: temp, env, cwd: temp, homedir: temp });
+    const settings = createSettingsService({ paths, env, totalMemBytes: 8 * 1024 ** 3 });
+
+    // Default clean install: empty r2PublicDomain
+    expect(settings.read().r2PublicDomain).toBe("");
+    expect(settings.getExternalEndpoints().r2PublicDomain).toBe("");
+
+    // Valid HTTPS URL in server_config.json is accepted and trailing slash normalized
+    settings.write({ r2PublicDomain: "https://cdn.example.test/" });
+    expect(settings.getExternalEndpoints().r2PublicDomain).toBe("https://cdn.example.test");
+
+    // Invalid / disallowed URL in server_config.json is rejected
+    settings.write({ r2PublicDomain: "http://remote-insecure.example.test" });
+    expect(settings.getExternalEndpoints().r2PublicDomain).toBe("");
+
+    // Restore valid URL in server_config.json, then test explicit R2_PUBLIC_DOMAIN=off|disabled|false|0 override
+    settings.write({ r2PublicDomain: "https://cdn.example.test" });
+    for (const flag of ["off", "OFF", "disabled", "false", "0"]) {
+      const overridden = createSettingsService({
+        paths,
+        env: { R2_PUBLIC_DOMAIN: flag },
+        totalMemBytes: 8 * 1024 ** 3,
+      });
+      expect(overridden.getExternalEndpoints().r2PublicDomain).toBe("");
+    }
+
+    // Explicit env URL overrides server_config.json
+    const envOverride = createSettingsService({
+      paths,
+      env: { R2_PUBLIC_DOMAIN: "https://env-cdn.example.test/" },
+      totalMemBytes: 8 * 1024 ** 3,
+    });
+    expect(envOverride.getExternalEndpoints().r2PublicDomain).toBe("https://env-cdn.example.test");
+  });
+
+  it("writes server_config.json atomically and refuses to overwrite corrupt JSON on write/reset", () => {
+    const temp = makeTempDir("catcut-settings-atomic-");
+    const paths = createPathResolver({ appDataDir: temp, resourcesDir: temp, env: {}, cwd: temp, homedir: temp });
+    const nodeFs = { existsSync, readFileSync, writeFileSync, mkdirSync };
+    const renamed: Array<[string, string]> = [];
+    const fsMod = {
+      ...nodeFs,
+      renameSync: (from: string, to: string) => {
+        renamed.push([from, to]);
+        return renameSync(from, to);
+      },
+      unlinkSync,
+    };
+    const settings = createSettingsService({ paths, env: {}, fs: fsMod as never, totalMemBytes: 8 * 1024 ** 3 });
+
+    settings.write({ language: "vi" });
+    expect(renamed.length).toBeGreaterThan(0);
+    expect(renamed[0]![1]).toBe(paths.serverConfigPath);
+
+    writeFileSync(paths.serverConfigPath, "{corrupt-json", "utf8");
+    expect(() => settings.write({ language: "en" })).toThrow(/could not be parsed/i);
+    expect(() => settings.reset()).toThrow(/could not be parsed/i);
+    expect(readFileSync(paths.serverConfigPath, "utf8")).toBe("{corrupt-json");
   });
 });
 

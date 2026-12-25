@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { getLocale, t } from "../../i18n";
+import { BUILTIN_STICKERS } from "./builtinStickers";
 import {
   CatalogShell,
   createR2AssetHandlers,
@@ -35,6 +36,7 @@ export function StickersCatalogPanel({
       defaultCategory: "emoji",
       favoriteKey: "stickers",
       api,
+      builtinItems: BUILTIN_STICKERS,
       itemsProp,
       categoriesProp,
       favoritesProp,
@@ -45,9 +47,14 @@ export function StickersCatalogPanel({
   const defaultCategories = useMemo<readonly CatalogCategory[]>(
     () => [
       { id: "trending", label: t("catalog.trending", undefined, locale) },
-      { id: "emoji", label: t("catalog.categoryEmoji", undefined, locale) },
+      { id: "music", label: t("catalog.categoryMusic", undefined, locale) },
       { id: "arrows", label: t("catalog.categoryArrows", undefined, locale) },
       { id: "social", label: t("catalog.categorySocial", undefined, locale) },
+      { id: "emoji", label: t("catalog.categoryEmoji", undefined, locale) },
+      { id: "flags", label: t("catalog.categoryFlags", undefined, locale) },
+      { id: "sparkles", label: t("catalog.categorySparkles", undefined, locale) },
+      { id: "badges", label: t("catalog.categoryBadges", undefined, locale) },
+      { id: "vlog", label: t("catalog.categoryVlog", undefined, locale) },
     ],
     [locale],
   );

@@ -1173,6 +1173,8 @@ export const ProjectGenerateWaveformResponseSchema = z.looseObject({
   success: z.literal(true),
   key: z.string(),
   url: z.string(),
+  peaks: z.array(z.number()).optional(),
+  duration: z.number().optional(),
 });
 export type ProjectGenerateWaveformResponse = z.infer<typeof ProjectGenerateWaveformResponseSchema>;
 
@@ -1189,6 +1191,11 @@ export type ProjectExtractFilmstripRequest = z.infer<typeof ProjectExtractFilmst
 
 export const ProjectExtractFilmstripResponseSchema = z.looseObject({
   success: z.literal(true),
+  results: z.array(z.looseObject({})).optional(),
+  generatedKeys: z.array(z.string()).optional(),
+  extractedCount: z.number().optional(),
+  elapsedMs: z.number().optional(),
+  timing: z.looseObject({}).nullable().optional(),
   items: z.array(z.looseObject({})).optional(),
   urls: z.array(z.string()).optional(),
 });
@@ -1328,3 +1335,17 @@ export const ExportCancelResponseSchema = z.looseObject({
   cancelled: z.boolean().optional(),
 });
 export type ExportCancelResponse = z.infer<typeof ExportCancelResponseSchema>;
+
+export const StickerCacheCheckResponseSchema = z.looseObject({
+  hit: z.boolean(),
+  cacheKey: z.string(),
+  path: z.string().optional(),
+  isVideo: z.boolean().optional(),
+});
+export type StickerCacheCheckResponse = z.infer<typeof StickerCacheCheckResponseSchema>;
+
+export const StickerUploadResponseSchema = z.looseObject({
+  path: z.string(),
+  isVideo: z.boolean().optional(),
+});
+export type StickerUploadResponse = z.infer<typeof StickerUploadResponseSchema>;

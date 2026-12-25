@@ -64,8 +64,8 @@ function makeProject(overrides: Partial<Project> = {}): Project {
         duration: 12,
         endTime: 12,
         trackIndex: 0,
-        scale: 1,
-        opacity: 1,
+        scale: 100,
+        opacity: 100,
         positionX: 0,
         positionY: 0,
       },
@@ -217,17 +217,45 @@ describe("EditorInspector (Phase 5.10)", () => {
     expect(container.querySelector('[data-testid="inspector-project-path"]')?.textContent).toBe("F:/Projects/InspectorDemo");
     expect(container.querySelector('[data-testid="inspector-project-colorspace"]')?.textContent).toBe("Rec. 709 SDR");
 
-    const proxyToggle = container.querySelector('[data-testid="inspector-proxy-toggle"]') as HTMLInputElement;
+    // Long path middle-ellipsizing, formatted fps, localized resolution & aspect ratio, Proxy On/Off text + Edit button
+    expect(container.querySelector('[data-testid="inspector-project-fps"]')?.textContent).toBe("30.00fps");
+    expect(container.querySelector('[data-testid="inspector-project-resolution"]')?.textContent).toBe("1080p Full HD");
+
+    const proxyToggle = container.querySelector('[data-testid="inspector-proxy-toggle"]') as HTMLElement;
+    expect(proxyToggle.tagName).toBe("BUTTON");
+    expect(proxyToggle.textContent).toBe("On");
     await act(async () => {
       proxyToggle.click();
     });
     expect(api.saveSettings).toHaveBeenCalledWith({ isProxyEnabled: false });
+    expect(proxyToggle.textContent).toBe("Off");
 
     const openSettingsBtn = container.querySelector('[data-testid="inspector-open-project-settings"]') as HTMLButtonElement;
+    expect(openSettingsBtn.textContent).toBe("Edit");
     await act(async () => {
       openSettingsBtn.click();
     });
     expect(container.querySelector('[data-testid="project-settings-name"]')).not.toBeNull();
+
+    // Long path & Original aspect ratio
+    await act(async () => {
+      editorStore.loadProject(
+        makeProject({
+          projectDir: "F:/Workspaces/Videos/Projects/VeryLongProjectDirectoryName",
+          exportOptions: {
+            resolution: "1080p",
+            orientation: "horizontal",
+            format: "mp4",
+            fps: 30,
+            aspectRatio: "Original",
+          },
+        }),
+      );
+    });
+    const ellipsizedPath = container.querySelector('[data-testid="inspector-project-path"]')?.textContent ?? "";
+    expect(ellipsizedPath).toContain("...");
+    expect(ellipsizedPath.length).toBeLessThanOrEqual(40);
+    expect(container.querySelector('[data-testid="inspector-project-aspect"]')?.textContent).toBe("Original");
 
     // Missing media clip falls back to Project Details with missing-media warning
     await act(async () => {
@@ -318,12 +346,12 @@ describe("EditorInspector (Phase 5.10)", () => {
       root.render(<EditorWorkspace api={api} locale="en" />);
     });
 
-    // Add opacity keyframe at t=0 (value 1)
+    // Add opacity keyframe at t=0 (value 100)
     await act(async () => {
       (container.querySelector('[data-testid="kf-toggle-opacity"]') as HTMLButtonElement).click();
     });
 
-    // Move playhead to t=4 and set opacity to 0.2 inside a scrub transaction
+    // Move playhead to t=4 and set opacity to 20 inside a scrub transaction
     await act(async () => {
       editorStore.setState((prev) => ({ ...prev, playheadSec: 4 }));
     });
@@ -335,12 +363,12 @@ describe("EditorInspector (Phase 5.10)", () => {
 
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
     await act(async () => {
-      setter.call(opacitySlider, "0.6");
+      setter.call(opacitySlider, "60");
       opacitySlider.dispatchEvent(new Event("input", { bubbles: true }));
       opacitySlider.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await act(async () => {
-      setter.call(opacitySlider, "0.2");
+      setter.call(opacitySlider, "20");
       opacitySlider.dispatchEvent(new Event("input", { bubbles: true }));
       opacitySlider.dispatchEvent(new Event("change", { bubbles: true }));
     });
@@ -353,7 +381,7 @@ describe("EditorInspector (Phase 5.10)", () => {
       editorStore.setState((prev) => ({ ...prev, playheadSec: 2 }));
     });
     const clip = editorStore.getState().overlayClips.find((c) => c.id === "v_1")!;
-    expect(evaluateClipAtTime(clip, 2).opacity).toBeCloseTo(0.6, 2);
+    expect(evaluateClipAtTime(clip, 2).opacity).toBeCloseTo(60, 2);
     const stageBox = container.querySelector('[data-testid="stage-clip-v_1"]') as HTMLElement;
     expect(Number(stageBox.style.opacity)).toBeCloseTo(0.6, 2);
 
@@ -393,6 +421,139 @@ describe("EditorInspector (Phase 5.10)", () => {
     const c2 = editorStore.getState().overlayClips.find((c) => c.id === "c_2");
     expect(c1?.fontWeight).toBe(700);
     expect(c2?.fontWeight).toBe(700);
+  });
+
+  it("renders collapsible Transform & Blend with Uniform scale switch, inline Position, Rotate dial, 8-icon alignment bar, and localized Blend modes", async () => {
+    const api = makeMockApi();
+    editorStore.loadProject(makeProject());
+
+    await act(async () => {
+      editorStore.applyCommand(() => ({ selectedClipIds: ["v_1"], playheadSec: 0 }));
+      root.render(<EditorWorkspace api={api} locale="en" />);
+    });
+
+    // Uniform scale is ON by default -> Scale X/Y hidden
+    const uniformSwitch = container.querySelector('[data-testid="inspector-uniform-scale"]') as HTMLButtonElement;
+    expect(uniformSwitch.getAttribute("role")).toBe("switch");
+    expect(uniformSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(container.querySelector('[data-testid="inspector-scale-x"]')).toBeNull();
+    expect(container.querySelector('[data-testid="inspector-scale-y"]')).toBeNull();
+
+    // Toggle Uniform scale OFF -> Scale X/Y revealed
+    await act(async () => {
+      uniformSwitch.click();
+    });
+    expect(uniformSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(container.querySelector('[data-testid="inspector-scale-x"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="inspector-scale-y"]')).not.toBeNull();
+
+    // Inline Position X/Y steppers
+    expect(container.querySelector('[data-testid="inspector-pos-x-num"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="inspector-pos-y-num"]')).not.toBeNull();
+
+    // Interactive circular rotation dial steps +45°
+    const rotateDial = container.querySelector('[data-testid="inspector-rotate-dial"]') as HTMLButtonElement;
+    await act(async () => {
+      rotateDial.click();
+    });
+    expect(editorStore.getState().overlayClips.find((c) => c.id === "v_1")?.rotate).toBe(45);
+
+    // 8-icon alignment bar
+    const alignBar = container.querySelector('[data-testid="inspector-align-bar"]') as HTMLElement;
+    expect(alignBar.querySelectorAll("button")).toHaveLength(8);
+    await act(async () => {
+      (container.querySelector('[data-testid="inspector-align-left"]') as HTMLButtonElement).click();
+    });
+    expect(editorStore.getState().overlayClips.find((c) => c.id === "v_1")?.positionX).toBe(-25);
+
+    // Section reset Transform
+    await act(async () => {
+      (container.querySelector('[data-testid="inspector-transform-reset"]') as HTMLButtonElement).click();
+    });
+    const resetClip = editorStore.getState().overlayClips.find((c) => c.id === "v_1")!;
+    expect(resetClip.positionX).toBe(0);
+    expect(resetClip.rotate).toBe(0);
+    expect(resetClip.scale).toBe(100);
+
+    // Blend localized labels: "Default" instead of "normal"
+    const blendSelect = container.querySelector('[data-testid="inspector-blend-mode"]') as HTMLSelectElement;
+    expect(blendSelect.selectedOptions[0]?.textContent).toBe("Default");
+
+    // Collapse Transform
+    await act(async () => {
+      (container.querySelector('[data-testid="inspector-transform-collapse"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[data-testid="inspector-scale"]')).toBeNull();
+  });
+
+  it("supports Audio denoise, Speed live duration, Animation preview thumbnails with Undo/Redo, and Text live preview", async () => {
+    const api = makeMockApi();
+    editorStore.loadProject(makeProject());
+
+    await act(async () => {
+      editorStore.applyCommand(() => ({ selectedClipIds: ["v_1"], playheadSec: 0 }));
+      root.render(<EditorWorkspace api={api} locale="en" />);
+    });
+
+    // Audio tab: denoise switch persists denoiseEnabled
+    await act(async () => {
+      (container.querySelector('[data-testid="inspector-tab-audio"]') as HTMLButtonElement).click();
+    });
+    const denoiseSwitch = container.querySelector('[data-testid="inspector-denoise"]') as HTMLButtonElement;
+    expect(denoiseSwitch.getAttribute("role")).toBe("switch");
+    await act(async () => {
+      denoiseSwitch.click();
+    });
+    expect((editorStore.getState().overlayClips.find((c) => c.id === "v_1") as Record<string, unknown>)?.denoiseEnabled).toBe(true);
+
+    // Speed tab: live duration updates with speed multiplier
+    await act(async () => {
+      (container.querySelector('[data-testid="inspector-tab-speed"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[data-testid="inspector-duration"]')?.textContent).toBe("12.00s");
+    const speedNum = container.querySelector('[data-testid="inspector-speed-num"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      setter.call(speedNum, "2");
+      speedNum.dispatchEvent(new Event("input", { bubbles: true }));
+      speedNum.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.querySelector('[data-testid="inspector-duration"]')?.textContent).toBe("6.00s");
+
+    // Animation tab: renders In/Out/Combo preview thumbnails & persists with Undo/Redo
+    await act(async () => {
+      (container.querySelector('[data-testid="inspector-tab-animation"]') as HTMLButtonElement).click();
+    });
+    const animImgs = container.querySelectorAll('[data-testid^="inspector-anim-preview-"]');
+    expect(animImgs.length).toBe(3);
+    const inSelect = container.querySelector('[data-testid="inspector-animationIn-select"]') as HTMLSelectElement;
+    await act(async () => {
+      inSelect.value = "fade-in";
+      inSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(editorStore.getState().overlayClips.find((c) => c.id === "v_1")?.animationIn).toEqual({
+      id: "fade-in",
+      duration: 0.5,
+    });
+    await act(async () => {
+      editorStore.undo();
+    });
+    expect(editorStore.getState().overlayClips.find((c) => c.id === "v_1")?.animationIn).toBeUndefined();
+    await act(async () => {
+      editorStore.redo();
+    });
+    expect(editorStore.getState().overlayClips.find((c) => c.id === "v_1")?.animationIn).toEqual({
+      id: "fade-in",
+      duration: 0.5,
+    });
+
+    // Text tab: live preview & localized alignment
+    await act(async () => {
+      editorStore.applyCommand(() => ({ selectedClipIds: ["t_1"] }));
+    });
+    const preview = container.querySelector('[data-testid="inspector-text-preview"]') as HTMLElement;
+    expect(preview.textContent).toBe("Title Text");
+    expect(container.querySelector('[data-testid="inspector-text-align-left"]')?.textContent).toBe("Left");
   });
 
   it("emits zero securitypolicyviolation, maintains en/vi parity, and has zero hardcoded UI strings", async () => {

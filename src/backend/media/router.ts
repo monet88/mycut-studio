@@ -165,11 +165,21 @@ function resolveBodyTargetPath(
   if (rawUrl && rawProjectId) {
     const projectDir = resolveExistingProjectDir(paths, rawProjectId, fsImpl);
     if (projectDir) {
-      const stripped = rawUrl
+      const strippedRaw = rawUrl
+        .split(/[?#]/, 1)[0]!
         .replace(/^https?:\/\/[^/]+/, "")
         .replace(/^\/+/, "")
         .replace(new RegExp(`^projects/${rawProjectId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`, "i"), "")
         .replace(/^projects\/[^/]+\//i, "");
+      let stripped: string;
+      try {
+        stripped = strippedRaw
+          .split("/")
+          .map((seg) => decodeURIComponent(seg))
+          .join("/");
+      } catch {
+        return { kind: "denied" };
+      }
       if (isUnsafeRawPath(stripped)) return { kind: "denied" };
       const candidate = path.join(projectDir, stripped);
       const contained = resolveContainedPath(candidate, [projectDir], fsImpl);
@@ -403,13 +413,14 @@ export function createMediaRouter(deps: MediaRouterDeps): Router {
       const proxyDir = hasProjectConfig
         ? path.join(projectDir!, "cache", "proxies")
         : path.join(deps.paths.cacheDir, "proxies");
-      const urlPrefix = hasProjectConfig ? `/projects/${projectId}/cache/proxies/` : "";
+      const urlPrefix = hasProjectConfig ? `/projects/${encodeURIComponent(projectId)}/cache/proxies/` : "";
 
       for (const tag of ["proxy360p", "proxy540p", "proxy720p"] as const) {
-        const existingPath = path.join(proxyDir, `${baseName}_${tag}.mp4`);
+        const existingFileName = `${baseName}_${tag}.mp4`;
+        const existingPath = path.join(proxyDir, existingFileName);
         if (fsImpl.existsSync(existingPath) && fsImpl.statSync(existingPath).size > 100) {
           const existingUrl = hasProjectConfig
-            ? `${urlPrefix}${baseName}_${tag}.mp4`
+            ? `${urlPrefix}${encodeURIComponent(existingFileName)}`
             : buildMediaStreamUrl(existingPath);
           res.json({ success: true, proxyUrl: existingUrl, assetId, cached: true });
           return;
@@ -424,7 +435,7 @@ export function createMediaRouter(deps: MediaRouterDeps): Router {
       if (!fsImpl.existsSync(proxyDir)) fsImpl.mkdirSync(proxyDir, { recursive: true });
       const proxyFileName = `${baseName}_${preset.tag}.mp4`;
       const proxyPath = path.join(proxyDir, proxyFileName);
-      const proxyUrl = `${urlPrefix}${proxyFileName}`;
+      const proxyUrl = `${urlPrefix}${encodeURIComponent(proxyFileName)}`;
 
       const enqueued = deps.proxyQueue.enqueue({
         projectId,

@@ -105,7 +105,11 @@ export function isSafeStickerThumbnailUrl(raw: unknown): raw is string {
     if (parsed.origin !== "http://localhost") return false;
     const pathname = parsed.pathname;
     if (/\/(?:api|promo)(?:\/|$)/i.test(pathname)) return false;
-    return pathname.startsWith("/public/stickers/") && pathname.length > "/public/stickers/".length;
+    return (
+      (pathname.startsWith("/public/stickers/") && pathname.length > "/public/stickers/".length) ||
+      (pathname.startsWith("/v2-assets/") && pathname.length > "/v2-assets/".length) ||
+      (pathname.startsWith("/src/assets/stickers/") && pathname.length > "/src/assets/stickers/".length)
+    );
   } catch {
     return false;
   }

@@ -9,6 +9,7 @@ import {
 import type { Project } from "../../../shared/contracts/domain/project";
 import { ProjectListResponseSchema } from "../../../shared/contracts/http/schemas";
 import { apiClient, type ApiClient } from "../api/client";
+import { clearWaveformCache } from "../features/editor/timeline/mediaCacheHooks";
 import { t, type Locale } from "../i18n";
 import { isSafeProjectThumbnailUrl, navigateToEditor } from "../platform/bridge";
 import {
@@ -517,6 +518,7 @@ export function ProjectsSection({
       setFeedback(null);
       try {
         const res = await api.clearProjectCache(projectId);
+        clearWaveformCache(projectId);
         if (!mountedRef.current) return;
         setFeedback({
           kind: "success",

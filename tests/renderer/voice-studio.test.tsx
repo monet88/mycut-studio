@@ -1061,4 +1061,57 @@ describe("VoiceClonePanel & VoiceStudioWorkspace", () => {
     expect(store.getState().selectedVoice?.id).toBe("cv-1");
     expect(store.getState().selectedEngineId).toBe("vieneu");
   });
+
+  it("renders 4 clone engine cards (VieNeu TTS, ZeroTTS, CosyVoice, Kokoro) and 5 filter chips for cloned voices", async () => {
+    const api = createMockVoiceApi({
+      getClonedVoices: vi.fn(async () => ({
+        voices: [
+          {
+            id: "cv-vi",
+            name: "Vi Female",
+            engineId: "vieneu",
+            language: "Vietnamese",
+            gender: "Female",
+            previewUrl: "/cloned-voices/cv-vi.wav",
+          },
+          {
+            id: "cv-en",
+            name: "En Male",
+            engineId: "audio8",
+            language: "English",
+            gender: "Male",
+            previewUrl: "/cloned-voices/cv-en.wav",
+          },
+        ],
+      })),
+    });
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<VoiceClonePanel api={api} locale="en" store={store} />);
+    });
+
+    const engineCards = container.querySelectorAll('[data-testid^="clone-engine-card-"]');
+    expect(engineCards.length).toBe(4);
+    const engineText = container.querySelector('[data-testid="clone-engine-cards"]')?.textContent ?? "";
+    expect(engineText).toContain("VieNeu TTS");
+    expect(engineText).toContain("ZeroTTS");
+    expect(engineText).toContain("CosyVoice");
+    expect(engineText).toContain("Kokoro");
+
+    const filterChips = container.querySelectorAll('[data-testid^="clone-filter-chip-"]');
+    expect(filterChips.length).toBe(5);
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="clone-filter-chip-Vietnamese"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="cloned-voice-cv-vi"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="cloned-voice-cv-en"]')).toBeNull();
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="clone-filter-chip-Male"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="cloned-voice-cv-vi"]')).toBeNull();
+    expect(container.querySelector('[data-testid="cloned-voice-cv-en"]')).not.toBeNull();
+  });
 });

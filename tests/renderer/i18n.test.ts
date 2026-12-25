@@ -7,6 +7,7 @@ import {
   t,
   translateWithFallback,
 } from "../../src/renderer/src/i18n";
+import { editorEn, editorVi } from "../../src/renderer/src/i18n/namespaces/editor";
 
 function extractPlaceholders(value: string): string[] {
   const matches = value.match(/\{([a-zA-Z0-9_]+)\}/g) ?? [];
@@ -96,5 +97,25 @@ describe("Renderer i18n registry (vi/en)", () => {
       isLowRamDevice: false,
     };
     expect(getInitialLocale()).toBe("en");
+  });
+
+  it("contains zero stale user-facing 'legacy' wording across en and vi catalogs", () => {
+    const allEn = { ...getLocaleCatalog("en"), ...editorEn };
+    const allVi = { ...getLocaleCatalog("vi"), ...editorVi };
+
+    for (const [key, val] of Object.entries(allEn)) {
+      expect(val, `en[${key}] contains 'legacy'`).not.toMatch(/\blegacy\b/i);
+    }
+    for (const [key, val] of Object.entries(allVi)) {
+      expect(val, `vi[${key}] contains 'legacy'`).not.toMatch(/\blegacy\b/i);
+      expect(val, `vi[${key}] contains stale 'cũ'`).not.toMatch(
+        /(dashboard|trình chỉnh sửa|voice studio)\s+cũ|\b^cũ$\b/i,
+      );
+    }
+  });
+
+  it("uses MyCut_Export for export file name placeholder in en and vi", () => {
+    expect(t("editorModals.export.namePlaceholder", undefined, "en")).toBe("MyCut_Export");
+    expect(t("editorModals.export.namePlaceholder", undefined, "vi")).toBe("MyCut_Export");
   });
 });

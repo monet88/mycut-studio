@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../../src/renderer/src/api/client";
 import { EditorWorkspace } from "../../src/renderer/src/features/editor/EditorWorkspace";
+import { EditorPlayer } from "../../src/renderer/src/features/editor/player/EditorPlayer";
 import { editorStore } from "../../src/renderer/src/features/editor/editorStore";
 import {
   ASPECT_RATIO_PRESETS,
@@ -61,8 +62,8 @@ function makeProject(overrides: Partial<Project> = {}): Project {
         trackIndex: 0,
         transitionOut: { transitionId: "fade", duration: 1 },
         keyframes: [
-          { time: 0, opacity: 1, positionX: 0, positionY: 0 },
-          { time: 10, opacity: 0.5, positionX: 10, positionY: 5 },
+          { time: 0, opacity: 100, positionX: 0, positionY: 0 },
+          { time: 10, opacity: 50, positionX: 10, positionY: 5 },
         ],
       },
       {
@@ -89,7 +90,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
         endTime: 8,
         positionX: 10,
         positionY: 10,
-        scale: 1,
+        scale: 100,
         rotate: 0,
         maskEnabled: true,
         masks: [{ shape: "circle", x: 0.5, y: 0.5, width: 0.5, height: 0.5 }],
@@ -142,7 +143,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
             endTime: 8,
             positionX: 10,
             positionY: 10,
-            scale: 1,
+            scale: 100,
             rotate: 0,
             maskEnabled: true,
             masks: [{ shape: "circle", x: 0.5, y: 0.5, width: 0.5, height: 0.5 }],
@@ -376,7 +377,10 @@ describe("Phase 5.9: EditorPlayer, WebGL2 Compositor, Interactive Stage & Functi
     // ExportModalShell is conditionally mounted (not in DOM initially)
     expect(document.body.querySelector('[data-testid="export-start-btn"]')).toBeNull();
 
-    // 1. ExportStillFrameModal
+    // 1. ExportStillFrameModal (opened via Player overflow menu)
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="player-overflow-menu-btn"]')!.click();
+    });
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="player-capture-still-btn"]')!.click();
     });
@@ -392,6 +396,7 @@ describe("Phase 5.9: EditorPlayer, WebGL2 Compositor, Interactive Stage & Functi
     // 2. ExportModalShell: start video export -> poll progress -> warnings + showItemInFolder + benchmark
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="editor-export-btn"]')!.click();
+      await vi.dynamicImportSettled();
     });
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>('[data-testid="export-start-btn"]')!.click();
@@ -456,5 +461,299 @@ describe("Phase 5.9: EditorPlayer, WebGL2 Compositor, Interactive Stage & Functi
       expect(source).not.toContain("<style");
       expect(findHardcodedUiStrings(`src/renderer/src/features/editor/player/${file}`, source)).toEqual([]);
     }
+  });
+
+  it("prefers ready proxyUrl for video playback when proxy playback is enabled", () => {
+    editorStore.loadProject(
+      makeProject({
+        id: "proj_proxy_play",
+        name: "Proxy Play",
+        timelines: [],
+        mediaAssets: [
+          {
+            id: "asset_v1",
+            type: "video",
+            url: "/projects/proj_proxy_play/videos/orig.mp4",
+            proxyUrl: "/projects/proj_proxy_play/cache/proxies/asset_v1_proxy720p.mp4",
+            proxyStatus: "ready",
+          },
+        ],
+        overlayClips: [
+          {
+            id: "clip_v1",
+            type: "video",
+            assetId: "asset_v1",
+            url: "/projects/proj_proxy_play/videos/orig.mp4",
+            duration: 5,
+            timelineStart: 0,
+          },
+        ],
+      }),
+    );
+    editorStore.setProxyEnabled(true);
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root!.render(<EditorPlayer locale="en" previewAsset={null} />);
+    });
+
+    const video = container.querySelector<HTMLVideoElement>('[data-testid="player-video-slot-a"]');
+    expect(video?.getAttribute("src")).toBe(
+      "/projects/proj_proxy_play/cache/proxies/asset_v1_proxy720p.mp4",
+    );
+
+    act(() => {
+      editorStore.setProxyEnabled(false);
+    });
+    expect(video?.getAttribute("src")).toBe("/projects/proj_proxy_play/videos/orig.mp4");
+    editorStore.setProxyEnabled(true);
+  });
+
+  it("auto-exits asset preview mode when adding media to timeline, selecting a clip, or scrubbing playhead", async () => {
+    const api = makeMockApi();
+    await act(async () => {
+      root.render(<EditorWorkspace api={api} locale="en" />);
+    });
+
+    const previewBtn = container.querySelector<HTMLButtonElement>('[data-testid="mediabin-preview-asset_v1"]')!;
+    expect(previewBtn).not.toBeNull();
+
+    // 1. Add MediaAsset to timeline clears previewAsset
+    await act(async () => {
+      previewBtn.click();
+    });
+    expect(container.querySelector('[data-testid="editor-player-status"]')?.textContent).toContain("clip1.mp4");
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="mediabin-add-asset_v1"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="editor-player-status"]')?.textContent).toBe("Player");
+
+    // 2. Selecting a timeline clip clears previewAsset
+    await act(async () => {
+      previewBtn.click();
+    });
+    expect(container.querySelector('[data-testid="editor-player-status"]')?.textContent).toContain("clip1.mp4");
+
+    await act(async () => {
+      editorStore.applyCommand(() => ({ selectedClipIds: ["v_1"] }));
+    });
+    expect(container.querySelector('[data-testid="editor-player-status"]')?.textContent).toBe("Player");
+
+    // 3. Scrubbing playhead clears previewAsset
+    await act(async () => {
+      previewBtn.click();
+    });
+    expect(container.querySelector('[data-testid="editor-player-status"]')?.textContent).toContain("clip1.mp4");
+
+    await act(async () => {
+      editorStore.applyCommand(() => ({ playheadSec: 4 }));
+    });
+    expect(container.querySelector('[data-testid="editor-player-status"]')?.textContent).toBe("Player");
+  });
+
+  it("renders SMPTE HH:MM:SS:FF timecode, 4 corner scale handles, and canonical uniformScale percentage transform", async () => {
+    const api = makeMockApi();
+    await act(async () => {
+      editorStore.applyCommand(() => ({ playheadSec: 3.5, selectedClipIds: ["t_1"] }));
+      root.render(<EditorWorkspace api={api} locale="en" />);
+    });
+
+    expect(container.querySelector('[data-testid="player-timecode"]')?.textContent).toBe(
+      "00:00:03:15 / 00:00:15:00",
+    );
+    expect(container.querySelector('[data-testid="player-aspect-select"]')?.textContent).toContain("Ratio");
+
+    expect(container.querySelector('[data-testid="stage-scale-handle-nw"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="stage-scale-handle-ne"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="stage-scale-handle-sw"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="stage-scale-handle"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="stage-rotate-handle"]')).not.toBeNull();
+
+    // Uniform scale: uses evaluated.scale (150 -> 1.5) instead of multiplying scale * scaleX
+    await act(async () => {
+      editorStore.applyCommand((curr) => ({
+        overlayClips: curr.overlayClips.map((c) =>
+          c.id === "t_1" ? { ...c, scale: 150, scaleX: 200, scaleY: 50, uniformScale: true, opacity: 80 } : c,
+        ),
+      }));
+    });
+    const stageBox = container.querySelector<HTMLElement>('[data-testid="stage-clip-t_1"]')!;
+    expect(stageBox.style.transform).toMatch(/scale\(1\.5(?:,\s*1\.5)?\)/);
+    expect(Number(stageBox.style.opacity)).toBeCloseTo(0.8, 2);
+
+    // Drag SE scale handle commits a single undoable percentage transform
+    const undoBefore = editorStore.getState().undoStack.length;
+    const seHandle = container.querySelector<HTMLElement>('[data-testid="stage-scale-handle"]')!;
+    await act(async () => {
+      seHandle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 100 }));
+      window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 140, clientY: 120 }));
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    });
+    expect(editorStore.getState().undoStack.length).toBe(undoBefore + 1);
+    const scaled = editorStore.getState().overlayClips.find((c) => c.id === "t_1");
+    expect(scaled?.scale).toBeGreaterThan(150);
+  });
+
+  it("skips unsafe external sticker URLs before assigning Image.src during video export", async () => {
+    const assignedSrcs: string[] = [];
+    vi.stubGlobal(
+      "Image",
+      class MockImage {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(value: string) {
+          assignedSrcs.push(value);
+          queueMicrotask(() => this.onload?.());
+        }
+      },
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      clearRect: vi.fn(),
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((cb) => {
+      cb(new Blob(["png"], { type: "image/png" }));
+    });
+
+    const stickerCacheCheck = vi.fn().mockResolvedValue({
+      hit: false,
+      cacheKey: "abcdef012345",
+      isVideo: false,
+    });
+    const stickerUpload = vi.fn().mockResolvedValue({
+      path: "C:\\cache\\stickers\\abcdef012345.png",
+      isVideo: false,
+    });
+    const api = makeMockApi({ stickerCacheCheck, stickerUpload });
+
+    editorStore.loadProject(
+      makeProject({
+        overlayClips: [
+          {
+            id: "stk_evil_https",
+            stickerId: "evil1",
+            type: "sticker",
+            url: "https://evil.example/x.png",
+            timelineStart: 0,
+            startTime: 0,
+            duration: 4,
+            endTime: 4,
+            trackIndex: 2,
+          },
+          {
+            id: "stk_evil_proto",
+            stickerId: "evil2",
+            type: "sticker",
+            url: "//evil.example/x.png",
+            timelineStart: 0,
+            startTime: 0,
+            duration: 4,
+            endTime: 4,
+            trackIndex: 2,
+          },
+          {
+            id: "stk_safe",
+            stickerId: "safe1",
+            type: "sticker",
+            url: "/public/stickers/emoji/cat.png",
+            timelineStart: 0,
+            startTime: 0,
+            duration: 4,
+            endTime: 4,
+            trackIndex: 2,
+          },
+        ],
+        timelines: [],
+      }),
+    );
+
+    await act(async () => {
+      root.render(<EditorWorkspace api={api} locale="en" />);
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="editor-export-btn"]')!.click();
+      await vi.dynamicImportSettled();
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-testid="export-start-btn"]')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(assignedSrcs).toEqual(["/public/stickers/emoji/cat.png"]);
+    expect(stickerUpload).toHaveBeenCalledTimes(1);
+    expect(api.startVideoExport).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies canonical 100-based transform and opacity to the active timeline video element, not previewAsset", () => {
+    editorStore.loadProject(
+      makeProject({
+        id: "proj_vid_xf",
+        name: "Video Transform",
+        timelines: [],
+        mediaAssets: [
+          {
+            id: "asset_v1",
+            type: "video",
+            url: "/projects/proj_vid_xf/videos/clip1.mp4",
+            name: "clip1.mp4",
+            duration: 10,
+          },
+        ],
+        overlayClips: [
+          {
+            id: "clip_v1",
+            type: "video",
+            assetId: "asset_v1",
+            url: "/projects/proj_vid_xf/videos/clip1.mp4",
+            timelineStart: 0,
+            duration: 10,
+            positionX: 12,
+            positionY: -8,
+            scale: 150,
+            scaleX: 200,
+            scaleY: 50,
+            uniformScale: true,
+            rotate: 15,
+            opacity: 80,
+          },
+        ],
+      }),
+    );
+
+    act(() => {
+      root.render(<EditorPlayer locale="en" previewAsset={null} />);
+    });
+    const slotA = container.querySelector<HTMLVideoElement>('[data-testid="player-video-slot-a"]')!;
+    expect(slotA.style.transform).toMatch(/^translate\(12%, -8%\) scale\(1\.5(?:,\s*1\.5)?\) rotate\(15deg\)$/);
+    expect(Number(slotA.style.opacity)).toBeCloseTo(0.8, 2);
+
+    act(() => {
+      editorStore.applyCommand((curr) => ({
+        overlayClips: curr.overlayClips.map((c) =>
+          c.id === "clip_v1" ? { ...c, uniformScale: false } : c,
+        ),
+      }));
+    });
+    expect(slotA.style.transform).toBe("translate(12%, -8%) scale(2, 0.5) rotate(15deg)");
+
+    act(() => {
+      root.render(
+        <EditorPlayer
+          locale="en"
+          previewAsset={{
+            id: "asset_v1",
+            type: "video",
+            url: "/projects/proj_vid_xf/videos/clip1.mp4",
+            name: "clip1.mp4",
+          }}
+        />,
+      );
+    });
+    expect(slotA.style.transform).toBe("");
+    expect(slotA.style.opacity).toBe("");
   });
 });

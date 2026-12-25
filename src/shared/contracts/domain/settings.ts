@@ -62,6 +62,7 @@ export const SettingsSchema = z.looseObject({
   updatedAt: z.string().optional(),
   hasApiKey: z.boolean().optional(),
   aiKeys: z.array(AiKeySummarySchema).optional(),
+  r2PublicDomain: z.string().optional(),
   ttsSettings: TtsSettingsSchema.optional(),
   audioCount: z.number().optional(),
   footageProjectCount: z.number().optional(),

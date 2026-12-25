@@ -336,6 +336,7 @@ export function createApp(deps: CreateAppDeps = {}): AppInstance {
       paths,
       settings,
       runtime,
+      r2Catalog,
       env: deps.env,
       fetch: deps.fetch,
       homedir: deps.homedir ? () => deps.homedir! : undefined,

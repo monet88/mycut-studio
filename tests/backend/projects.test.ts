@@ -12,7 +12,7 @@ import nodeFs, {
 import http from "node:http";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTempDirManager } from "../helpers/temp-dir";
 import express from "express";
 import { createApp } from "../../src/backend/app/createApp";
@@ -270,9 +270,73 @@ describe("ProjectStore (Slice 2)", () => {
     expect(directLinks.isAllowed(extA)).toBe(false);
     expect(directLinks.isAllowed(extB)).toBe(true);
 
-    store.deleteProject(created.id);
+    await store.deleteProject(created.id);
     expect(directLinks.isAllowed(extB)).toBe(false);
     store.dispose();
+  });
+
+  it("rewrites managed filePath on rename and serializes deleteProject behind queued updates", async () => {
+    const { store } = makeHarness();
+    const created = store.createProject("BeforeRename");
+    const oldVideo = path.join(created.projectDir!, "videos", "clip.mp4");
+    mkdirSync(path.dirname(oldVideo), { recursive: true });
+    writeFileSync(oldVideo, "vid");
+    await store.updateConfig(created.id, (cfg) => {
+      cfg.mediaAssets = [{ id: "m1", type: "video", filePath: oldVideo, isDirectLink: false }];
+      cfg.overlayClips = [{ id: "c1", type: "video", filePath: oldVideo, duration: 1, timelineStart: 0 }];
+    });
+    const newDir = store.renameProjectDir(created.id, "AfterRename");
+    const renamedCfg = store.readProjectConfig(created.id)!;
+    const expectedNewVideo = path.join(newDir, "videos", "clip.mp4");
+    expect(renamedCfg.mediaAssets?.[0]?.filePath).toBe(expectedNewVideo);
+    expect((renamedCfg.overlayClips?.[0] as { filePath?: string } | undefined)?.filePath).toBe(expectedNewVideo);
+
+    let releaseUpdate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseUpdate = resolve;
+    });
+    const pendingUpdate = store.updateConfig(created.id, async (cfg) => {
+      await gate;
+      cfg.name = "AfterRenameUpdated";
+    });
+    const pendingDelete = store.deleteProject(created.id);
+    releaseUpdate();
+    await Promise.all([pendingUpdate, pendingDelete]);
+    expect(existsSync(newDir)).toBe(false);
+    store.dispose();
+  });
+
+  it("decodes percent-encoded filenames in proxy-status", async () => {
+    const ctx = await startTestApp();
+    try {
+      const created = (await (
+        await ctx.api("/api/projects/create", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "SpaceProxy" }),
+        })
+      ).json()) as { project: { id: string; projectDir: string } };
+      const proxyPath = path.join(created.project.projectDir, "videos", "my clip_proxy720p.mp4");
+      mkdirSync(path.dirname(proxyPath), { recursive: true });
+      writeFileSync(proxyPath, Buffer.alloc(1500, 0xaa));
+      await ctx.instance.projectStore.updateConfig(created.project.id, (cfg) => {
+        cfg.mediaAssets = [
+          {
+            id: "vid_space",
+            type: "video",
+            name: "my clip.mp4",
+            url: `/projects/${created.project.id}/videos/my%20clip.mp4`,
+          },
+        ];
+      });
+      const res = await ctx.api(`/api/projects/${created.project.id}/proxy-status`);
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as { mediaAssets: Array<{ proxyStatus: string; proxyUrl?: string }> };
+      expect(json.mediaAssets[0]?.proxyStatus).toBe("ready");
+      expect(json.mediaAssets[0]?.proxyUrl).toContain("my%20clip_proxy720p.mp4");
+    } finally {
+      await ctx.close();
+    }
   });
 
   it("consolidates duplicate project folders and orphan split folders (legacy j$())", () => {
@@ -621,6 +685,24 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
       expect(Buffer.from(await staticRes.arrayBuffer())).toEqual(rawBytes);
       expect((await ctx.api(`/projects/${id}/..%2f..%2fserver_config.json`)).status).toBe(403);
       expect((await ctx.api(`/projects/${id}/images/does-not-exist.png`)).status).toBe(404);
+
+      // Symlinked project directory outside draftsDir returns 403 instead of falling through to static serveDir.
+      const outsideProj = path.join(ctx.root, "OutsideProj");
+      mkdirSync(outsideProj, { recursive: true });
+      writeFileSync(path.join(outsideProj, "secret.txt"), "top-secret", "utf8");
+      const symlinkProjId = "cc_symlink_escape";
+      const symlinkProjPath = path.join(path.dirname(created.projectDir), symlinkProjId);
+      let linkedProj = false;
+      try {
+        symlinkSync(outsideProj, symlinkProjPath, process.platform === "win32" ? "junction" : "dir");
+        linkedProj = true;
+      } catch {
+        // Host may disallow junctions/symlinks.
+      }
+      if (linkedProj) {
+        const escRes = await ctx.api(`/projects/${symlinkProjId}/secret.txt`);
+        expect(escRes.status).toBe(403);
+      }
 
       // Base64 upload.
       const b64Res = await ctx.api(`/api/projects/${id}/upload`, {
@@ -1158,6 +1240,12 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
       await expect(streamPromise).rejects.toThrow(/aborted/i);
       expect(existsSync(abortedDest)).toBe(false);
 
+      // Pre-aborted request rejects immediately without creating a temp file.
+      const preAbortedDest = path.join(ctx.root, "pre-aborted.zip");
+      const preAbortedReq = Object.assign(new PassThrough(), { headers: {}, aborted: true, complete: false }) as never;
+      await expect(streamRequestToFile(preAbortedReq, preAbortedDest, nodeFs)).rejects.toThrow(/aborted/i);
+      expect(existsSync(preAbortedDest)).toBe(false);
+
       // import-zip recursively strips filePath/isDirectLink/localUrl and unmatched /api/media/stream URLs.
       const deepZip = path.join(ctx.root, "deep-strip.zip");
       buildZipWithPython(deepZip, [
@@ -1255,10 +1343,14 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
           resolve();
         }, 20);
       });
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      await vi.waitFor(
+        () => {
+          expect(readdirSync(path.dirname(keepAsset.filePath)).some((n) => n.startsWith(".tmp_"))).toBe(false);
+        },
+        { timeout: 2000, interval: 25 },
+      );
       expect(existsSync(keepAsset.filePath)).toBe(true);
       expect(readFileSync(keepAsset.filePath)).toEqual(origBytes);
-      expect(readdirSync(path.dirname(keepAsset.filePath)).some((n) => n.startsWith(".tmp_"))).toBe(false);
 
       // Filmstrip filename with spaces serves 200; clear-cache evicts RAM cache; nonexistent IDs return 404 without ghost dirs.
       expect(
@@ -1499,6 +1591,166 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
       }
     } finally {
       await ctx.close();
+    }
+  });
+
+  it("probes video and audio metadata asynchronously on upload-stream and link-media without probeVideoSync", async () => {
+    const h = makeHarness();
+    const proj = h.store.createProject("AsyncProbeProj");
+    const syncCalls: string[] = [];
+    const videoProbeCalls: string[] = [];
+    const durationProbeCalls: string[] = [];
+    const handle = createProjectsRouter({
+      paths: h.paths,
+      settings: h.settings,
+      projectStore: h.store,
+      directLinks: h.directLinks,
+      mediaProbe: {
+        probeVideo: async (filePath) => {
+          videoProbeCalls.push(filePath);
+          return {
+            codedW: 1920,
+            codedH: 1080,
+            displayW: 1920,
+            displayH: 1080,
+            rotation: 0,
+            sar: "1:1",
+            codec: "h264",
+            profile: "high",
+            pixFmt: "yuv420p",
+            fps: 60,
+            avgFps: 60,
+            fpsNum: 60,
+            fpsDen: 1,
+            nbFrames: 240,
+            isVfr: false,
+            fieldOrder: "progressive",
+            bitrate: 1_000_000,
+            startTime: 0,
+            duration: 4.25,
+            formatName: "mp4",
+          };
+        },
+        probeVideoSync: (filePath) => {
+          syncCalls.push(filePath);
+          throw new Error("probeVideoSync must not be called during upload");
+        },
+        probeDuration: async (filePath) => {
+          durationProbeCalls.push(filePath);
+          return 7.5;
+        },
+        probeTiming: async () => null,
+      },
+    });
+    const srv = http.createServer(express().use(handle.router));
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      const upVideo = await fetch(
+        `http://127.0.0.1:${port}/api/projects/${proj.id}/upload-stream?name=clip.mp4&type=video`,
+        { method: "POST", body: Buffer.from("fake-mp4") },
+      );
+      expect(upVideo.status).toBe(200);
+      const upVideoJson = (await upVideo.json()) as { asset: Record<string, unknown> };
+      expect(syncCalls).toEqual([]);
+      expect(videoProbeCalls).toHaveLength(1);
+      expect(upVideoJson.asset.duration).toBe(4.25);
+      expect(upVideoJson.asset.width).toBe(1920);
+      expect(upVideoJson.asset.height).toBe(1080);
+      expect(upVideoJson.asset.fps).toBe(60);
+
+      const upAudio = await fetch(
+        `http://127.0.0.1:${port}/api/projects/${proj.id}/upload-stream?name=bgm.mp3&type=audio`,
+        { method: "POST", body: Buffer.from("fake-mp3") },
+      );
+      expect(upAudio.status).toBe(200);
+      const upAudioJson = (await upAudio.json()) as { asset: Record<string, unknown> };
+      expect(durationProbeCalls).toHaveLength(1);
+      expect(upAudioJson.asset.duration).toBe(7.5);
+
+      const externalAudio = path.join(h.root, "ext-audio.wav");
+      writeFileSync(externalAudio, "fake-wav");
+      const linkAudio = await fetch(`http://127.0.0.1:${port}/api/projects/${proj.id}/link-media`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filePath: externalAudio }),
+      });
+      expect(linkAudio.status).toBe(200);
+      const linkAudioJson = (await linkAudio.json()) as { asset: Record<string, unknown> };
+      expect(durationProbeCalls).toHaveLength(2);
+      expect(videoProbeCalls).toHaveLength(1);
+      expect(linkAudioJson.asset.duration).toBe(7.5);
+
+      const externalVideo = path.join(h.root, "ext-video.mp4");
+      writeFileSync(externalVideo, "fake-mp4");
+      const linkVideo = await fetch(`http://127.0.0.1:${port}/api/projects/${proj.id}/link-media`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filePath: externalVideo }),
+      });
+      expect(linkVideo.status).toBe(200);
+      const linkVideoJson = (await linkVideo.json()) as { asset: Record<string, unknown> };
+      expect(linkVideoJson.asset.duration).toBe(4.25);
+      expect(linkVideoJson.asset.width).toBe(1920);
+      expect(linkVideoJson.asset.height).toBe(1080);
+      expect(linkVideoJson.asset.fps).toBe(60);
+    } finally {
+      await new Promise<void>((resolve) => {
+        srv.closeAllConnections?.();
+        srv.close(() => resolve());
+      });
+      handle.dispose();
+      h.store.dispose();
+    }
+  });
+
+  it("returns HTTP 200 with empty peaks for silent/video-only MP4s on generate-waveform", async () => {
+    const h = makeHarness();
+    const proj = h.store.createProject("SilentWaveformProj");
+    const clip = path.join(proj.projectDir!, "videos", "silent.mp4");
+    writeFileSync(clip, "mp4");
+    const handle = createProjectsRouter({
+      paths: h.paths,
+      settings: h.settings,
+      projectStore: h.store,
+      directLinks: h.directLinks,
+      runtime: { getFFmpegBin: () => "ffmpeg", getFFprobeBin: () => "ffprobe", getSpawnEnv: () => ({}) },
+      spawn: (() => {
+        const proc = Object.assign(new EventEmitter(), {
+          stdout: new EventEmitter(),
+          stderr: new EventEmitter(),
+          kill: () => true,
+        });
+        setImmediate(() => {
+          proc.stderr.emit("data", Buffer.from("Output file #0 does not contain any stream\n"));
+          proc.emit("close", 1);
+        });
+        return proc as never;
+      }) as never,
+    });
+    const srv = http.createServer(express().use(handle.router));
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      const wfRes = await fetch(`http://127.0.0.1:${port}/api/projects/${proj.id}/cache/generate-waveform`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mediaUrl: `/projects/${proj.id}/videos/silent.mp4` }),
+      });
+      expect(wfRes.status).toBe(200);
+      const body = (await wfRes.json()) as { success: boolean; peaks?: number[]; duration?: number; url: string };
+      expect(body.success).toBe(true);
+      expect(body.peaks).toEqual([]);
+      expect(body.duration).toBe(0);
+      const wfDir = path.join(proj.projectDir!, "cache", "waveforms");
+      expect(readdirSync(wfDir).filter((n) => n.endsWith(".raw"))).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => {
+        srv.closeAllConnections?.();
+        srv.close(() => resolve());
+      });
+      handle.dispose();
+      h.store.dispose();
     }
   });
 });

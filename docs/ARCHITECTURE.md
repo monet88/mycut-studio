@@ -53,7 +53,7 @@ Khi chạy dev, main bật `remote-debugging-port=9223`; khi chạy packaged th�
 
 ## Dev và packaged khác nhau ở đâu
 
-| Mục | Dev (`pnpm dev`) | Packaged (`release/win-unpacked/CatCut.exe`) |
+| Mục | Dev (`pnpm dev`) | Packaged (`release/win-unpacked/MyCut.exe`) |
 | --- | --- | --- |
 | `app.isPackaged` | `false` | `true` |
 | Thư mục làm việc | Không phụ thuộc cwd (`scripts/dev-launch.mjs` cô lập data vào `.cache/dev-data`) | Không phụ thuộc cwd |
@@ -61,7 +61,7 @@ Khi chạy dev, main bật `remote-debugging-port=9223`; khi chạy packaged th�
 | UI (legacy / shared assets) | `out/runtime/dist` | `resources/app.asar/ui` (chỉ fonts/sfx/logos/icons/animation previews) |
 | Backend entry | `out/runtime/dist-server/server.cjs` (companion `legacy-server.cjs`) | `resources/app.asar/backend/server.cjs` (tinh gọn, không kèm `legacy-server.cjs`) |
 | Native resources | `out/runtime/` (`bin`, `scripts`, `server`) | `resources/` |
-| Electron binary | `node_modules/electron/dist/electron.exe` | `release/win-unpacked/CatCut.exe` (7 fuses + ASAR integrity) |
+| Electron binary | `node_modules/electron/dist/electron.exe` | `release/win-unpacked/MyCut.exe` (7 fuses + ASAR integrity) |
 | DevTools | Tự mở detached, có debug port 9223 | Tắt; chỉ mở khi truyền cờ debug thủ công |
 | Log main | Ghi vào `<userData>/logs/catcut-main.log` | Chỉ ghi khi đặt `CATCUT_DEBUG_LOG=1` |
 | Phiên bản | Đọc `package.json` | Đọc `package.json` trong asar |
@@ -81,7 +81,7 @@ Chi tiết các kênh IPC: [docs/contracts/ipc.md](contracts/ipc.md). Quy tắc 
 
 ## Dữ liệu và đường dẫn
 
-Thư mục gốc mặc định là `%LOCALAPPDATA%\CatCut`. Hai launcher mặc định đổi `LOCALAPPDATA` sang `<repo>/.data/LocalAppData` để không đụng bản cài thật.
+Thư mục gốc mặc định là `%LOCALAPPDATA%\MyCut`. Hai launcher rollback legacy đổi `LOCALAPPDATA` sang `<repo>/.data/LocalAppData` để không đụng bản cài thật.
 
 | Đường dẫn (tương đối) | Nội dung |
 | --- | --- |
@@ -121,14 +121,14 @@ Logic phân luồng UI nằm trong `src/backend/app/ui-serving.ts` và được 
 - **Asset & cache:** `/v2-assets` được mount trước `activeDistDir` (`maxAge: "1y", immutable: true`; riêng `boot.js` không hash đặt `Cache-Control: no-cache`; asset thiếu dưới `/v2-assets/*` trả `404` thay vì rơi về HTML). Font `Inter` `.woff2`, logo và favicon tiếp tục rơi xuống `activeDistDir` để không nhân bản file trong ASAR. Hai HTML cache (`legacyHtmlCache`, `uiNextHtmlCache`) tách riêng theo `mtimeMs` và `size`.
 - **Strict per-response nonce CSP (chỉ `ui-next/index.html`):** Mỗi response sinh nonce ngẫu nhiên 16 byte base64 (`createCspNonce`), gắn header `default-src 'self'; script-src 'self' 'nonce-<nonce>'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'` và chèn `<script nonce="<nonce>">window.__CATCUT_BOOT_PREFS__=...</script>` trước `</head>` (escape `<`, `U+2028`, `U+2029`).
 - **Zod v4 CSP-safe:** `src/renderer/src/csp-init.ts` gọi `z.config({ jitless: true })` trước khi bất kỳ schema nào khởi tạo (import đầu tiên từ cả `main.tsx` và `api/client.ts`) để loại bỏ `new Function("")` dưới strict CSP; điều kiện thứ tự AST DFS post-order trên đồ thị ESM tĩnh và ngân sách bundle (`1.10×` legacy `/` JS gzip) được kiểm tra tự động bởi `tests/scaffold/renderer-bundle-budget.test.ts`.
-- **Kiến trúc Dashboard v2 Phase 4:** `src/renderer/src/main.tsx` lazy-load `SettingsModal` (8 tab, `VoiceModelsTab`), `VoiceStudioWorkspace` (`TtsPanel`, `VoiceClonePanel`) và `FootageFinderWorkspace` (`FootageProjectList`, `FootageEditorView`) thành các chunk riêng dưới `v2-assets/`; các module standalone Phase 5 (`features/catalogs/`, `features/editor-modals/`, `ProjectSettingsModal.tsx`) dùng chung 13 namespace `i18n` (`en`/`vi`). Mọi URL media/download đi qua các guard an toàn `isSafeVoiceAudioUrl`, `isSafeLocalImageUrl`, `isSafeStreamCutUrl`, `isSafeZipDownloadUrl` (cùng `isSafeExternalUrl`, `isSafeAuthUrl`, `isSafeProjectThumbnailUrl`, `isSafeSameOriginAudioUrl`, `isSafeStickerThumbnailUrl`).
+- **Kiến trúc Dashboard v2 Phase 4:** `src/renderer/src/main.tsx` lazy-load `SettingsModal` (8 tab, `VoiceModelsTab`), `VoiceStudioWorkspace` (`TtsPanel`, `VoiceClonePanel`) và `FootageFinderWorkspace` (`FootageProjectList`, `FootageEditorView`) thành các chunk riêng dưới `v2-assets/`; các module standalone Phase 5 (`features/catalogs/`, `features/editor-modals/`, `ProjectSettingsModal.tsx`) dùng chung 14 namespace `i18n` (13 core namespaces trong `I18N_NAMESPACES` + `editor` standalone, `en`/`vi`). Mọi URL media/download đi qua các guard an toàn `isSafeVoiceAudioUrl`, `isSafeLocalImageUrl`, `isSafeStreamCutUrl`, `isSafeZipDownloadUrl` (cùng `isSafeExternalUrl`, `isSafeAuthUrl`, `isSafeProjectThumbnailUrl`, `isSafeSameOriginAudioUrl`, `isSafeStickerThumbnailUrl`).
 - **Kiểm chứng E2E và packaged chunks:** `tests/e2e/phase4.spec.ts` và `tests/e2e/editor.spec.ts` chạy dưới `CATCUT_FORBID_LEGACY_LOAD=1`, `TZ=UTC` và DPI `1×` để xác minh Dashboard v2, SettingsModal, Voice Studio, Voice Clone, Footage Finder, Editor v2 (media, text, split, undo/redo, round-trip, xuất FFmpeg MP4/MP3/Still Frame/ADR 0008 mask warning), strict nonce CSP và baseline ảnh chụp `1280×720`/`1440×900`/`1920×1080`. `tests/packaged/packaged-artifacts.test.ts` xác nhận toàn bộ entry và lazy chunk JS/CSS (`SettingsModal`, `VoiceStudioWorkspace`, `VoiceModelsTab`, `FootageFinderWorkspace`, `EditorShell`, `settings`) dưới `ui-next/v2-assets/` tồn tại trong cả `out/runtime/` lẫn `resources/app.asar`.
 - **Legacy SPA (`catcut-clone/dist/`):** Giữ nguyên bản đồ ký hiệu ở [docs/UI-MAP.md](UI-MAP.md) cho `/?legacy=1`, `/project/:projectId?legacy=1`, `/trdemo` và cờ `CATCUT_UI_DASHBOARD_V2=0` / `CATCUT_UI_EDITOR_V2=0`.
 
 ## Quy trình build
 
 1. `pnpm build` chạy `verify:electron`, biên dịch main/preload/renderer (`out/renderer/` với `assetsDir: "v2-assets"`, `copyPublicDir: false`, `boot-<hash>.js`) qua `electron-vite`, chạy `scripts/build-backend.mjs` (`esbuild` → `out/backend/server.cjs`), rồi gọi `scripts/stage-runtime.mjs` để dựng `out/runtime/` gồm `dist`, `ui-next`, `server.cjs`, companion `legacy-server.cjs`, `.dat` catalogs, Python wrappers và `native/bin/` FFmpeg.
-2. `pnpm run package` (`scripts/package-win.mjs` + `electron-builder.yml` + `scripts/generate-release-manifest.mjs`) đóng gói `release/CatCut-Setup-1.0.3.exe` (`146.6 MiB` NSIS per-user), `release/CatCut-1.0.3-win.zip` (`185.3 MiB`), `release/win-unpacked/CatCut.exe`, `release/SHA256SUMS.txt` và `release/version.json` với `resources/app.asar` tinh gọn (`8.68 MiB`, zero `node_modules`, zero `legacy-server.cjs`, zero legacy JS/CSS/HTML/`.map`), đầy đủ `resources/{bin,server,scripts}`, ASAR integrity và cả 7 `electronFuses` (ADR 0004).
+2. `pnpm run package` (`scripts/package-win.mjs` + `electron-builder.yml` + `scripts/generate-release-manifest.mjs`) đóng gói `release/MyCut-Setup-1.0.3.exe` (`146.6 MiB` NSIS per-user), `release/MyCut-1.0.3-win.zip` (`185.3 MiB`), `release/win-unpacked/MyCut.exe`, `release/SHA256SUMS.txt` và `release/version.json` với `resources/app.asar` tinh gọn (`8.68 MiB`, zero `node_modules`, zero `legacy-server.cjs`, zero legacy JS/CSS/HTML/`.map`), đầy đủ `resources/{bin,server,scripts}`, ASAR integrity và cả 7 `electronFuses` (ADR 0004).
 3. Các tệp legacy (`src/main/main.cjs`, `src/preload/preload.cjs`, `src/backend/server.cjs`, `catcut-clone/`, `extracted/`, `tools/`) được giữ nguyên làm mốc đối chiếu và rollback.
 
 Chi tiết thao tác và checklist: [docs/DEVELOPMENT.md](DEVELOPMENT.md). Lý do dùng Electron chung thay vì executable gốc: [docs/adr/0002-electron-runtime-and-asar.md](adr/0002-electron-runtime-and-asar.md).

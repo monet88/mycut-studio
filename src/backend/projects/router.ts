@@ -367,6 +367,90 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
       fs: fsImpl,
     });
 
+  let posterRevCounter = 0;
+  const extractPosterThumbnail = async (opts: {
+    projectId: string;
+    projectDir: string;
+    assetId: string;
+    inputPath: string;
+    isVideo: boolean;
+    isImage: boolean;
+    duration?: number;
+  }): Promise<string | undefined> => {
+    if (!opts.isVideo && !opts.isImage) return undefined;
+    if (!deps.runtime && !deps.execFile) return undefined;
+    const safeId = sanitizeSafeFileName(opts.assetId);
+    if (!safeId) return undefined;
+    const thumbsDir = path.join(opts.projectDir, "thumbnails");
+    if (!fsImpl.existsSync(thumbsDir)) fsImpl.mkdirSync(thumbsDir, { recursive: true });
+    const posterName = `${safeId}_poster.jpg`;
+    const posterPath = path.join(thumbsDir, posterName);
+    const ffmpegBin = deps.runtime?.getFFmpegBin() ?? "ffmpeg";
+    const seekArgs = opts.isVideo ? ["-ss", opts.duration && opts.duration > 0.2 ? "0.1" : "0"] : [];
+    const args = [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      ...seekArgs,
+      "-i",
+      opts.inputPath,
+      "-frames:v",
+      "1",
+      "-vf",
+      "scale='min(480,iw)':-2",
+      "-q:v",
+      "5",
+      posterPath,
+    ];
+    try {
+      await new Promise<void>((resolve, reject) => {
+        execFileFn(
+          ffmpegBin,
+          args,
+          { timeout: 10_000, windowsHide: true, env: deps.runtime?.getSpawnEnv() ?? process.env },
+          (err) => (err ? reject(err) : resolve()),
+        );
+      });
+      if (!fsImpl.existsSync(posterPath)) return undefined;
+      const stat = fsImpl.statSync(posterPath);
+      if (stat.size <= 0) return undefined;
+      posterRevCounter += 1;
+      return `/projects/${encodeURIComponent(opts.projectId)}/thumbnails/${encodeURIComponent(posterName)}?t=${Math.round(stat.mtimeMs)}_${posterRevCounter}`;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const probeMediaMetadata = async (
+    filePath: string,
+    kind: { isAudio: boolean; isImage: boolean; isVideo: boolean },
+    hints?: { duration?: number; width?: number; height?: number },
+  ): Promise<{ duration: number; width: number; height: number; fps: number }> => {
+    let duration = hints?.duration && hints.duration > 0 ? hints.duration : 0;
+    let width = hints?.width && hints.width > 0 ? hints.width : 0;
+    let height = hints?.height && hints.height > 0 ? hints.height : 0;
+    let fps = 0;
+    if (!deps.mediaProbe) return { duration, width, height, fps };
+    if (kind.isAudio) {
+      if (duration <= 0) {
+        const probed = await deps.mediaProbe.probeDuration(filePath).catch(() => null);
+        if (probed && probed > 0) duration = probed;
+      }
+      return { duration, width, height, fps };
+    }
+    if (duration <= 0 || width <= 0 || height <= 0 || (kind.isVideo && fps <= 0)) {
+      const meta = await deps.mediaProbe.probeVideo(filePath).catch(() => null);
+      if (meta) {
+        if (!kind.isImage && duration <= 0 && meta.duration > 0) duration = meta.duration;
+        if (width <= 0 && meta.displayW > 0) width = meta.displayW;
+        if (height <= 0 && meta.displayH > 0) height = meta.displayH;
+        if (kind.isVideo && fps <= 0 && meta.fps > 0) fps = meta.fps;
+      }
+    }
+    return { duration, width, height, fps };
+  };
+
   const registerUploadedAsset = async (opts: {
     projectId: string;
     projectDir: string;
@@ -390,11 +474,39 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
     const preset = getProxyPreset(proxyRes);
     const proxyEnabled = opts.isProxyEnabled !== undefined ? opts.isProxyEnabled : settings.isProxyEnabled;
     const isLegacy = isVideo && isLegacyContainerFormat(opts.storedPath);
-    const sourceHeight = isVideo ? (deps.mediaProbe?.probeVideoSync(opts.storedPath)?.displayH ?? 0) : 0;
+    const {
+      duration: effectiveDuration,
+      width: probedWidth,
+      height: probedHeight,
+      fps: probedFps,
+    } = await probeMediaMetadata(
+      opts.storedPath,
+      { isAudio, isImage, isVideo },
+      { duration: opts.duration },
+    );
+    const sourceHeight = isVideo ? probedHeight : 0;
     const shouldQueue = isVideo && (isLegacy || (proxyEnabled && (!sourceHeight || sourceHeight >= preset.height)));
     const proxyFileName = `${opts.storedName.replace(/\.[^/.]+$/, "")}_${preset.tag}.mp4`;
     const proxyPath = path.join(opts.projectDir, opts.subdir, proxyFileName);
     const proxyUrl = `/projects/${encodedProjectId}/${opts.subdir}/${encodeURIComponent(proxyFileName)}`;
+    const existingCfg = opts.source !== "audio_tab" ? deps.projectStore.readProjectConfig(opts.projectId) : null;
+    const existingMedia = existingCfg?.mediaAssets?.find(
+      (item) => item.name === opts.origName || item.name === opts.safeName,
+    );
+    const targetAssetId =
+      existingMedia?.id || `proj_media_${now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const posterUrl =
+      opts.source !== "audio_tab"
+        ? await extractPosterThumbnail({
+            projectId: opts.projectId,
+            projectDir: opts.projectDir,
+            assetId: targetAssetId,
+            inputPath: opts.storedPath,
+            isVideo,
+            isImage,
+            duration: effectiveDuration,
+          })
+        : undefined;
 
     let savedAsset: Record<string, unknown> = {};
     let mediaAssets: unknown[] = [];
@@ -412,7 +524,7 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
             name: opts.safeName,
             url,
             filePath: opts.storedPath,
-            duration: opts.duration || Number(prev.duration) || 3,
+            duration: effectiveDuration || Number(prev.duration) || 3,
             category: "Imported",
           };
           list[existingIdx] = savedAsset;
@@ -422,7 +534,7 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
             name: opts.safeName,
             url,
             filePath: opts.storedPath,
-            duration: opts.duration || 3,
+            duration: effectiveDuration || 3,
             category: "Imported",
           };
           list.push(savedAsset);
@@ -458,12 +570,16 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
           originalUrl: url,
           proxyUrl: undefined,
           proxyStatus: shouldQueue ? "generating" : "none",
-          duration: opts.duration || prev.duration,
+          duration: effectiveDuration || prev.duration,
+          width: probedWidth || prev.width,
+          height: probedHeight || prev.height,
+          fps: probedFps || (typeof prev.fps === "number" ? prev.fps : undefined),
+          ...(posterUrl ? { thumbnailUrl: posterUrl } : {}),
         };
         list[existingIdx] = nextAsset;
       } else {
         nextAsset = {
-          id: `proj_media_${now()}_${Math.random().toString(36).slice(2, 6)}`,
+          id: targetAssetId,
           name: opts.origName,
           type: mediaType,
           source: opts.source || "media_tab",
@@ -472,7 +588,11 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
           originalUrl: url,
           proxyUrl: undefined,
           proxyStatus: shouldQueue ? "generating" : "none",
-          duration: opts.duration || (isAudio ? 20 : 10),
+          duration: effectiveDuration || (isAudio ? 20 : 10),
+          width: probedWidth || undefined,
+          height: probedHeight || undefined,
+          fps: probedFps || undefined,
+          ...(posterUrl ? { thumbnailUrl: posterUrl } : {}),
         };
         list.push(nextAsset);
       }
@@ -613,7 +733,14 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
       const mediaAssets = (cfg.mediaAssets ?? []).map((asset) => {
         if (asset.type !== "video") return asset;
         const safeId = sanitizeSafeFileName(asset.id) ?? "";
-        const rawBase = path.basename(String(asset.url ?? "").replace(/^\//, "")).replace(/\.[^/.]+$/, "");
+        const rawUrlPath = String(asset.url ?? "").split(/[?#]/, 1)[0]!.replace(/^\//, "");
+        let decodedUrlPath = rawUrlPath;
+        try {
+          decodedUrlPath = decodeURIComponent(rawUrlPath);
+        } catch {
+          decodedUrlPath = rawUrlPath;
+        }
+        const rawBase = path.basename(decodedUrlPath).replace(/\.[^/.]+$/, "");
         if (typeof asset.proxyUrl === "string" && asset.proxyUrl) {
           const resolvedProxy = resolveMediaFilePath({ url: asset.proxyUrl, assetId: asset.id }, cfg.mediaAssets as MediaAssetLike[], {
             projectId,
@@ -671,11 +798,11 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
     }
   });
 
-  router.delete("/api/projects/:id", (req, res) => {
+  router.delete("/api/projects/:id", async (req, res) => {
     try {
       const projectId = String(req.params.id ?? "");
       const existingDir = deps.projectStore.findExistingProjectDir(projectId);
-      deps.projectStore.deleteProject(projectId);
+      await deps.projectStore.deleteProject(projectId);
       if (existingDir) evictFilmstripCacheForDir(existingDir);
       res.json({ success: true });
     } catch (err) {
@@ -1087,7 +1214,7 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
         return;
       }
       const waveformPublicUrl = `/projects/${encodeURIComponent(projectId)}/cache/waveforms/${encodeURIComponent(`${safeKey}.json`)}`;
-      if (fsImpl.existsSync(targetPath) && fsImpl.statSync(targetPath).size > 100) {
+      if (fsImpl.existsSync(targetPath) && fsImpl.statSync(targetPath).size > 20) {
         res.json({ success: true, key: safeKey, url: waveformPublicUrl });
         return;
       }
@@ -1137,17 +1264,19 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
       };
       res.once("close", onClose);
       try {
-        await new Promise<void>((resolve, reject) => {
+        const isSilent = await new Promise<boolean>((resolve, reject) => {
           if (aborted) {
             reject(new Error("Client aborted waveform extraction"));
             return;
           }
+          const stderrChunks: Buffer[] = [];
           child = spawnFn(
             ffmpegBin,
             ["-hide_banner", "-loglevel", "error", "-y", "-threads", "1", "-i", inputPath, "-vn", "-ac", "1", "-filter:a", "aresample=1000", "-f", "s16le", tmpRaw],
             { windowsHide: true, env: deps.runtime?.getSpawnEnv() ?? process.env },
           );
           activeChildren.add(child);
+          child.stderr?.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
           const timer = setTimeout(() => {
             try {
               child?.kill("SIGTERM");
@@ -1160,8 +1289,16 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
           child.once("close", (code) => {
             clearTimeout(timer);
             if (child) activeChildren.delete(child);
-            if (code === 0 && fsImpl.existsSync(tmpRaw)) resolve();
-            else reject(new Error("FFmpeg audio extraction failed"));
+            if (code === 0 && fsImpl.existsSync(tmpRaw)) {
+              resolve(false);
+              return;
+            }
+            const stderrText = Buffer.concat(stderrChunks).toString("utf8");
+            if (/does not contain any stream|matches no streams|no audio/i.test(stderrText)) {
+              resolve(true);
+              return;
+            }
+            reject(new Error("FFmpeg audio extraction failed"));
           });
           child.once("error", (err) => {
             clearTimeout(timer);
@@ -1169,6 +1306,21 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
             reject(err);
           });
         });
+        if (isSilent) {
+          fsImpl.writeFileSync(
+            targetPath,
+            JSON.stringify({ key: safeKey, peaks: [], duration: 0, isReal: true, hasAudio: false }),
+            "utf8",
+          );
+          res.json({
+            success: true,
+            key: safeKey,
+            peaks: [],
+            duration: 0,
+            url: waveformPublicUrl,
+          });
+          return;
+        }
         const raw = fsImpl.readFileSync(tmpRaw);
         const samples = Math.floor(raw.length / 2);
         const duration = samples / 1_000;
@@ -1598,17 +1750,15 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
       const isVideo = !isAudio && !isImage;
       const mediaType = isAudio ? "audio" : isImage ? "image" : "video";
 
-      let duration = Number(data.duration) || 0;
-      let width = Number(data.width) || 0;
-      let height = Number(data.height) || 0;
-      if ((duration <= 0 || width <= 0 || height <= 0) && !isImage && deps.mediaProbe) {
-        const meta = await deps.mediaProbe.probeVideo(canonicalFile);
-        if (meta) {
-          if (duration <= 0 && meta.duration > 0) duration = meta.duration;
-          if (width <= 0 && meta.displayW > 0) width = meta.displayW;
-          if (height <= 0 && meta.displayH > 0) height = meta.displayH;
-        }
-      }
+      const { duration, width, height, fps } = await probeMediaMetadata(
+        canonicalFile,
+        { isAudio, isImage, isVideo },
+        {
+          duration: Number(data.duration) || 0,
+          width: Number(data.width) || 0,
+          height: Number(data.height) || 0,
+        },
+      );
 
       const assetId =
         data.relinkAssetId || `proj_media_${now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -1647,6 +1797,16 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
         }
       }
 
+      const posterUrl = await extractPosterThumbnail({
+        projectId,
+        projectDir,
+        assetId,
+        inputPath: canonicalFile,
+        isVideo,
+        isImage,
+        duration,
+      });
+
       const asset: MediaAsset = {
         id: assetId,
         name: assetName,
@@ -1659,6 +1819,8 @@ export function createProjectsRouter(deps: ProjectsRouterDeps): ProjectsRouterHa
         duration: duration || (isImage ? 5 : isAudio ? 20 : 10),
         width: width || undefined,
         height: height || undefined,
+        fps: fps || undefined,
+        ...(posterUrl ? { thumbnailUrl: posterUrl } : {}),
         isDirectLink: true,
       };
 

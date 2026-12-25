@@ -87,11 +87,9 @@ export {
 export {
   createExportReportStore,
   ExportProfiler,
-  runFfmpeg,
   type ExportPerformanceReport,
   type ExportReportStore,
   type FfmpegProcessProfile,
-  type RunFfmpegOptions,
 } from "./export/runner";
 export {
   ChildProcessRegistry,

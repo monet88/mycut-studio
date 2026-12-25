@@ -75,32 +75,41 @@ describe("Editor shared contracts & evaluateClipAtTime", () => {
     ).toBe(0.99);
   });
 
+  it("uses canonical 100-based percentage defaults for scale/scaleX/scaleY/opacity while keeping linear volume=1", () => {
+    const defaults = evaluateClipAtTime(OverlayClipSchema.parse({ id: "def_clip" }), 0);
+    expect(defaults.scale).toBe(100);
+    expect(defaults.scaleX).toBe(100);
+    expect(defaults.scaleY).toBe(100);
+    expect(defaults.opacity).toBe(100);
+    expect(defaults.volume).toBe(1);
+  });
+
   it("evaluates all 42 numeric properties with linear keyframe interpolation", () => {
     expect(KEYFRAME_NUMERIC_PROPERTIES).toHaveLength(42);
     const clip = OverlayClipSchema.parse({
       id: "kf_clip",
       positionX: 10,
-      opacity: 1,
+      opacity: 100,
       cropRect: { x: 0.1, y: 0.2, width: 0.8, height: 0.6 },
       keyframes: [
-        { time: 1, positionX: 0, opacity: 0.2, brightness: -20 },
-        { time: 3, positionX: 100, opacity: 1.0, brightness: 20 },
+        { time: 1, positionX: 0, opacity: 20, brightness: -20 },
+        { time: 3, positionX: 100, opacity: 100, brightness: 20 },
       ],
     });
 
     const before = evaluateClipAtTime(clip, 0);
     expect(before.positionX).toBe(0);
-    expect(before.opacity).toBe(0.2);
+    expect(before.opacity).toBe(20);
     expect(before.cropX).toBe(0.1);
 
     const mid = evaluateClipAtTime(clip, 2);
     expect(mid.positionX).toBeCloseTo(50, 5);
-    expect(mid.opacity).toBeCloseTo(0.6, 5);
+    expect(mid.opacity).toBeCloseTo(60, 5);
     expect(mid.brightness).toBeCloseTo(0, 5);
 
     const after = evaluateClipAtTime(clip, 5);
     expect(after.positionX).toBe(100);
-    expect(after.opacity).toBe(1);
+    expect(after.opacity).toBe(100);
     expect(after.brightness).toBe(20);
   });
 });

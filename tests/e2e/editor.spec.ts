@@ -68,16 +68,20 @@ function generateSyntheticMp4(outPath: string): void {
   expect(statSync(outPath).size).toBeGreaterThan(1024);
 }
 
-function probeMedia(filePath: string): { streams: Array<{ codec_type?: string; codec_name?: string; bit_rate?: string }> } {
+function probeMedia(filePath: string): {
+  streams: Array<{ codec_type?: string; codec_name?: string; bit_rate?: string }>;
+  format?: { duration?: string };
+} {
   expect(existsSync(FFPROBE_BIN), `Missing bundled ffprobe.exe at ${FFPROBE_BIN}`).toBe(true);
   const res = spawnSync(
     FFPROBE_BIN,
-    ["-v", "error", "-print_format", "json", "-show_streams", filePath],
+    ["-v", "error", "-print_format", "json", "-show_streams", "-show_format", filePath],
     { encoding: "utf8", timeout: 15_000 },
   );
   expect(res.status, `ffprobe failed on ${filePath}: ${res.stderr}`).toBe(0);
   return JSON.parse(res.stdout) as {
     streams: Array<{ codec_type?: string; codec_name?: string; bit_rate?: string }>;
+    format?: { duration?: string };
   };
 }
 
@@ -200,6 +204,15 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
     await mainWindow.waitForURL(new RegExp(`/project/${projectId}$`), { waitUntil: "load" });
     await waitForEditorReady(mainWindow);
 
+    // Phase 7.2 & 7.3: Empty timeline & empty Media Bin dropzone, disabled Export, MyCut mark + Menu pill, no header undo/redo.
+    await expect(mainWindow.getByTestId("timeline-tabbar")).toHaveCount(0);
+    await expect(mainWindow.getByTestId("timeline-empty-dropzone")).toBeVisible();
+    await expect(mainWindow.getByTestId("mediabin-empty-dropzone")).toBeVisible();
+    await expect(mainWindow.getByTestId("editor-brand-mark")).toBeVisible();
+    await expect(mainWindow.getByTestId("editor-menu-trigger")).toBeVisible();
+    await expect(mainWindow.getByTestId("editor-export-btn")).toBeDisabled();
+    await expect(mainWindow.getByTestId("editor-undo-btn")).toHaveCount(0);
+
     // 2. Generate synthetic MP4 in tempRoot, import into MediaBin, and add to timeline.
     const mediaPath = path.join(tempRoot, "synthetic_clip.mp4");
     const exportDir = path.join(userDataDir, "Projects", "Editor E2E Project", "exports");
@@ -214,12 +227,32 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
     const uploadRes = await uploadPromise;
     expect(uploadRes.status()).toBe(200);
 
+    const firstCard = mainWindow.locator(".mediabin-card").first();
+    await expect(firstCard).toBeVisible({ timeout: 15_000 });
+    await firstCard.hover();
     const addMediaBtn = mainWindow.locator('[data-testid^="mediabin-add-"]').first();
-    await expect(addMediaBtn).toBeVisible({ timeout: 15_000 });
     await addMediaBtn.click();
+    await expect(mainWindow.locator('[data-testid^="mediabin-added-"]').first()).toBeVisible();
+    await expect(mainWindow.getByTestId("editor-export-btn")).toBeEnabled();
 
     const timelineClips = mainWindow.locator("[data-clip-id]");
     await expect(timelineClips).toHaveCount(1);
+    await expect(mainWindow.getByTestId("timeline-empty-dropzone")).toHaveCount(0);
+
+    // Phase 7.2: Verify real loaded filmstrip frames (> 0) and drawn waveform canvas on the clip.
+    await expect
+      .poll(
+        () =>
+          mainWindow!.locator(".tl-clip-frame").evaluateAll((els) =>
+            els.filter((el) => {
+              const img = el as unknown as { complete?: boolean; naturalWidth?: number };
+              return Boolean(img.complete) && Number(img.naturalWidth ?? 0) > 0;
+            }).length,
+          ),
+        { timeout: 15_000, intervals: [250] },
+      )
+      .toBeGreaterThan(0);
+    await expect(mainWindow.locator('[data-testid^="timeline-clip-waveform-"]').first()).toBeVisible({ timeout: 15_000 });
 
     // 3. Step forward 15 frames (0.5s, well past MIN_CLIP_DURATION=0.1s) and split the video clip, then verify Undo / Redo.
     const stepForwardBtn = mainWindow.getByTestId("player-step-forward-btn");
@@ -230,12 +263,12 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
     await mainWindow.getByTestId("timeline-tool-split").click();
     await expect(timelineClips).toHaveCount(2);
 
-    await mainWindow.getByTestId("editor-undo-btn").click();
+    await mainWindow.getByTestId("timeline-tool-undo").click();
     await expect(timelineClips).toHaveCount(1);
-    await mainWindow.getByTestId("editor-redo-btn").click();
+    await mainWindow.getByTestId("timeline-tool-redo").click();
     await expect(timelineClips).toHaveCount(2);
 
-    // 4. Add text clip and edit via TextInspectorPanel.
+    // 4. Add text clip, edit via TextInspectorPanel, and verify Stage corner scale handle persists 100-based % in project_config.json.
     await mainWindow.getByTestId("editor-rail-tab-text").click();
     await mainWindow.getByTestId("editor-quick-add-text").click();
     await expect(timelineClips).toHaveCount(3);
@@ -243,17 +276,28 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
     await expect(textInput).toBeVisible();
     await textInput.fill("CatCut E2E Title");
 
-    // 5. Verify project_config.json round-trip (timelineStart/startTime mirrored, timelines[] synced).
+    const scaleHandle = mainWindow.getByTestId("stage-scale-handle");
+    await expect(scaleHandle).toBeVisible();
+    const handleBox = await scaleHandle.boundingBox();
+    if (handleBox) {
+      await mainWindow.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+      await mainWindow.mouse.down();
+      await mainWindow.mouse.move(handleBox.x + handleBox.width / 2 + 24, handleBox.y + handleBox.height / 2 + 24);
+      await mainWindow.mouse.up();
+    }
+
+    // 5. Verify project_config.json round-trip (timelineStart/startTime mirrored, timelines[] synced, % scale persisted).
     const configPath = path.join(userDataDir, "Projects", "Editor E2E Project", "project_config.json");
     await expect
       .poll(
         () => {
           const raw = JSON.parse(readFileSync(configPath, "utf8")) as {
-            overlayClips?: Array<{ timelineStart?: number; startTime?: number; textContent?: string }>;
+            overlayClips?: Array<{ timelineStart?: number; startTime?: number; textContent?: string; scale?: number }>;
             timelines?: Array<{ overlayClips?: Array<{ timelineStart?: number; startTime?: number }> }>;
           };
           const clips = raw.overlayClips ?? [];
-          const hasText = clips.some((c) => c.textContent === "CatCut E2E Title");
+          const textClip = clips.find((c) => c.textContent === "CatCut E2E Title");
+          const hasScaledPct = typeof textClip?.scale === "number" && textClip.scale > 100;
           const mirrored = clips.every(
             (c) => typeof c.timelineStart === "number" && c.timelineStart === c.startTime,
           );
@@ -261,13 +305,47 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
             Array.isArray(raw.timelines) &&
             raw.timelines.length >= 1 &&
             (raw.timelines[0]?.overlayClips?.length ?? 0) === clips.length;
-          return clips.length === 3 && hasText && mirrored && timelinesSynced;
+          return clips.length === 3 && Boolean(textClip) && hasScaledPct && mirrored && timelinesSynced;
         },
         { timeout: 15_000, intervals: [250] },
       )
       .toBe(true);
 
-    // 6. Real FFmpeg Still Frame export via ExportStillFrameModal.
+    // 5b. Verify all 6 lazy offline catalog tabs (Stickers, Effects, Transitions, Filters, Audio) and place a built-in .webp sticker.
+    await mainWindow.getByTestId("editor-rail-tab-stickers").click();
+    const heartSticker = mainWindow.locator('[data-catalog-card="red_heart"]');
+    await expect(heartSticker).toBeVisible({ timeout: 10_000 });
+    await heartSticker.locator('[data-catalog-action="red_heart"]').click();
+    await expect(timelineClips).toHaveCount(4);
+
+    await mainWindow.getByTestId("editor-rail-tab-effects").click();
+    await expect(mainWindow.locator('[data-catalog-category="earth-3d"]')).toBeVisible({ timeout: 10_000 });
+    await expect(mainWindow.locator("[data-catalog-card]").first()).toBeVisible();
+
+    await mainWindow.getByTestId("editor-rail-tab-transitions").click();
+    await expect(mainWindow.locator('[data-catalog-category="slide-wipe"]')).toBeVisible({ timeout: 10_000 });
+    await expect(mainWindow.locator("[data-catalog-card]").first()).toBeVisible();
+
+    await mainWindow.getByTestId("editor-rail-tab-filters").click();
+    await expect(mainWindow.locator("[data-filter-preview]").first()).toBeVisible({ timeout: 10_000 });
+
+    await mainWindow.getByTestId("editor-rail-tab-audio").click();
+    await expect(mainWindow.locator('[data-catalog-category="imported"]')).toBeVisible({ timeout: 10_000 });
+
+    await expect
+      .poll(
+        () => {
+          const raw = JSON.parse(readFileSync(configPath, "utf8")) as {
+            overlayClips?: Array<{ type?: string; stickerId?: string }>;
+          };
+          return (raw.overlayClips ?? []).some((c) => c.type === "sticker" && c.stickerId === "red_heart");
+        },
+        { timeout: 15_000, intervals: [250] },
+      )
+      .toBe(true);
+
+    // 6. Real FFmpeg Still Frame export via ExportStillFrameModal (opened from Player overflow menu).
+    await mainWindow.getByTestId("player-overflow-menu-btn").click();
     await mainWindow.getByTestId("player-capture-still-btn").click();
     await expect(mainWindow.getByTestId("still-name-input")).toBeVisible();
     await mainWindow.getByTestId("still-folder-input").fill(exportDir);
@@ -279,19 +357,31 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
     expect(statSync(stillOut).size).toBeGreaterThan(0);
     await mainWindow.getByTestId("still-cancel-btn").click();
 
-    // 7. Real FFmpeg MP4 export via ExportModalShell.
+    // 7. Real FFmpeg MP4 export via 2-column ExportModalShell.
     await mainWindow.getByTestId("editor-export-btn").click();
+    await expect(mainWindow.getByTestId("export-left-pane")).toBeVisible();
+    await expect(mainWindow.getByTestId("export-right-pane")).toBeVisible();
+    await expect(mainWindow.getByTestId("export-cover-preview")).toBeVisible();
+    await expect(mainWindow.getByTestId("export-summary-resolution")).toBeVisible();
+    await expect(mainWindow.getByTestId("export-summary-duration")).toBeVisible();
+    await expect(mainWindow.getByTestId("export-summary-size")).toBeVisible();
+    await expect(mainWindow.getByTestId("export-tab-video")).toHaveAttribute("aria-expanded", "true");
+    await expect(mainWindow.getByTestId("export-tab-audio")).toHaveAttribute("aria-expanded", "false");
+    await expect(mainWindow.getByTestId("export-tab-captions")).toHaveAttribute("aria-expanded", "false");
+    await expect(mainWindow.getByTestId("export-tab-zip")).toHaveAttribute("aria-expanded", "false");
     await expect(mainWindow.getByTestId("export-name-input")).toBeVisible();
     await mainWindow.getByTestId("export-folder-input").fill(exportDir);
     await mainWindow.getByTestId("export-name-input").fill("e2e_video");
     await mainWindow.getByTestId("export-start-btn").click();
     await expect(mainWindow.getByTestId("export-success")).toBeVisible({ timeout: 60_000 });
+    await expect(mainWindow.getByTestId("export-show-in-folder-btn")).toBeVisible();
     const mp4Out = path.join(exportDir, "e2e_video.mp4");
     expect(existsSync(mp4Out)).toBe(true);
     expect(statSync(mp4Out).size).toBeGreaterThan(0);
     const mp4Probe = probeMedia(mp4Out);
     expect(mp4Probe.streams.some((s) => s.codec_type === "video")).toBe(true);
     expect(mp4Probe.streams.some((s) => s.codec_type === "audio")).toBe(true);
+    expect(Number(mp4Probe.format?.duration ?? 0)).toBeGreaterThan(0);
     await expect(mainWindow.getByTestId("export-warning-MASK_MATTE_UNAVAILABLE")).toHaveCount(0);
 
     // 8. Real FFmpeg MP3 (320 kbps) export via ExportModalShell.
@@ -354,6 +444,10 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
         animations: "disabled",
       });
     }
+
+    // Guard narrow CI/laptop viewport (1024x768): player transport controls must stay clickable without overlap.
+    await mainWindow.setViewportSize({ width: 1024, height: 768 });
+    await mainWindow.getByTestId("player-step-forward-btn").click({ timeout: 5_000 });
 
     await assertCleanRuntime(
       blockedExternalRequests,

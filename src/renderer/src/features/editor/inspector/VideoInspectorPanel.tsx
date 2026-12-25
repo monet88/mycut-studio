@@ -7,11 +7,17 @@ import type { OverlayClip } from "../../../../../shared/contracts/domain/project
 import type { Locale } from "../../../i18n";
 import { tEditor, type EditorTranslationKey } from "../../../i18n/namespaces/editor";
 import { MASK_SHAPES, type MaskShape } from "../player/compositor";
-import { ScrubSlider } from "./InspectorControls";
 import {
-  ANIMATION_COMBO_PRESETS,
-  ANIMATION_IN_PRESETS,
-  ANIMATION_OUT_PRESETS,
+  AlignmentBar,
+  AnimationControlsSection,
+  AudioControlsSection,
+  CollapsibleSection,
+  KeyframeDiamond,
+  RotationDial,
+  ScrubSlider,
+  SpeedControlsSection,
+} from "./InspectorControls";
+import {
   applyNumericPropertyChange,
   BLEND_MODES,
   CANVAS_TYPES,
@@ -53,6 +59,20 @@ const CANVAS_LABEL_KEYS: Record<(typeof CANVAS_TYPES)[number], EditorTranslation
   color: "editor.inspector.canvas.color",
   pattern: "editor.inspector.canvas.pattern",
   brand: "editor.inspector.canvas.brand",
+};
+
+const BLEND_MODE_LABEL_KEYS: Record<(typeof BLEND_MODES)[number], EditorTranslationKey> = {
+  normal: "editor.inspector.blendMode.normal",
+  multiply: "editor.inspector.blendMode.multiply",
+  screen: "editor.inspector.blendMode.screen",
+  overlay: "editor.inspector.blendMode.overlay",
+  darken: "editor.inspector.blendMode.darken",
+  lighten: "editor.inspector.blendMode.lighten",
+  "color-dodge": "editor.inspector.blendMode.color-dodge",
+  "color-burn": "editor.inspector.blendMode.color-burn",
+  "hard-light": "editor.inspector.blendMode.hard-light",
+  "soft-light": "editor.inspector.blendMode.soft-light",
+  difference: "editor.inspector.blendMode.difference",
 };
 
 export interface VideoInspectorPanelProps {
@@ -135,10 +155,6 @@ export function VideoInspectorPanel({
     });
   };
 
-  const animIn = (clip.animationIn ?? {}) as { id?: string; duration?: number };
-  const animOut = (clip.animationOut ?? {}) as { id?: string; duration?: number };
-  const animCombo = (clip.animationCombo ?? {}) as { id?: string; duration?: number };
-
   return (
     <div className="ei-root" data-testid="inspector-video">
       <div className="ei-header">
@@ -192,25 +208,53 @@ export function VideoInspectorPanel({
 
           {videoSubTab === "basic" ? (
             <>
-              <div className="ei-section">
-                <h3 className="ei-section-title">{tEditor("editor.inspector.transform", undefined, locale)}</h3>
-                <label className="ei-row-inline">
-                  <span className="ei-field-label">{tEditor("editor.inspector.uniformScale", undefined, locale)}</span>
-                  <input
-                    type="checkbox"
-                    data-testid="inspector-uniform-scale"
-                    checked={clip.uniformScale !== false}
-                    onChange={(e) =>
-                      onUpdateClip(clipId, (prev) => ({ ...prev, uniformScale: e.target.checked }))
-                    }
+              <CollapsibleSection
+                title={tEditor("editor.inspector.transform", undefined, locale)}
+                collapseTestId="inspector-transform-collapse"
+                resetTestId="inspector-transform-reset"
+                locale={locale}
+                onReset={() =>
+                  onUpdateClip(clipId, (prev) => {
+                    const transformKeys = ["scale", "scaleX", "scaleY", "positionX", "positionY", "rotate"];
+                    const nextKfs = Array.isArray(prev.keyframes)
+                      ? prev.keyframes
+                          .map((kf) => {
+                            const copy = { ...(kf as Record<string, unknown>) };
+                            for (const k of transformKeys) delete copy[k];
+                            return copy;
+                          })
+                          .filter((kf) => Object.keys(kf).some((k) => k !== "time" && typeof kf[k] === "number"))
+                      : undefined;
+                    return {
+                      ...prev,
+                      scale: 100,
+                      scaleX: 100,
+                      scaleY: 100,
+                      positionX: 0,
+                      positionY: 0,
+                      rotate: 0,
+                      ...(nextKfs ? { keyframes: nextKfs } : {}),
+                    };
+                  })
+                }
+                headerRight={
+                  <KeyframeDiamond
+                    clip={clip}
+                    prop="scale"
+                    localTimeSec={localTimeSec}
+                    currentValue={evaluated.scale}
+                    locale={locale}
+                    onUpdateClip={onUpdateClip}
                   />
-                </label>
+                }
+              >
                 <ScrubSlider
                   label={tEditor("editor.inspector.scale", undefined, locale)}
                   value={evaluated.scale}
-                  min={0.1}
-                  max={5}
-                  step={0.05}
+                  min={10}
+                  max={500}
+                  step={1}
+                  unit=" %"
                   testId="inspector-scale"
                   locale={locale}
                   clip={clip}
@@ -219,83 +263,181 @@ export function VideoInspectorPanel({
                   onChange={(v) => setProp("scale", v)}
                   onUpdateClip={onUpdateClip}
                 />
-                <ScrubSlider
-                  label={tEditor("editor.inspector.scaleX", undefined, locale)}
-                  value={evaluated.scaleX}
-                  min={0.1}
-                  max={5}
-                  step={0.05}
-                  testId="inspector-scale-x"
-                  locale={locale}
-                  clip={clip}
-                  kfProp="scaleX"
-                  localTimeSec={localTimeSec}
-                  onChange={(v) => setProp("scaleX", v)}
-                  onUpdateClip={onUpdateClip}
-                />
-                <ScrubSlider
-                  label={tEditor("editor.inspector.scaleY", undefined, locale)}
-                  value={evaluated.scaleY}
-                  min={0.1}
-                  max={5}
-                  step={0.05}
-                  testId="inspector-scale-y"
-                  locale={locale}
-                  clip={clip}
-                  kfProp="scaleY"
-                  localTimeSec={localTimeSec}
-                  onChange={(v) => setProp("scaleY", v)}
-                  onUpdateClip={onUpdateClip}
-                />
-                <ScrubSlider
-                  label={tEditor("editor.inspector.positionX", undefined, locale)}
-                  value={evaluated.positionX}
-                  min={-100}
-                  max={100}
-                  step={0.5}
-                  unit="%"
-                  testId="inspector-pos-x"
-                  locale={locale}
-                  clip={clip}
-                  kfProp="positionX"
-                  localTimeSec={localTimeSec}
-                  onChange={(v) => setProp("positionX", v)}
-                  onUpdateClip={onUpdateClip}
-                />
-                <ScrubSlider
-                  label={tEditor("editor.inspector.positionY", undefined, locale)}
-                  value={evaluated.positionY}
-                  min={-100}
-                  max={100}
-                  step={0.5}
-                  unit="%"
-                  testId="inspector-pos-y"
-                  locale={locale}
-                  clip={clip}
-                  kfProp="positionY"
-                  localTimeSec={localTimeSec}
-                  onChange={(v) => setProp("positionY", v)}
-                  onUpdateClip={onUpdateClip}
-                />
-                <ScrubSlider
-                  label={tEditor("editor.inspector.rotate", undefined, locale)}
-                  value={evaluated.rotate}
-                  min={-360}
-                  max={360}
-                  step={1}
-                  unit="°"
-                  testId="inspector-rotate"
-                  locale={locale}
-                  clip={clip}
-                  kfProp="rotate"
-                  localTimeSec={localTimeSec}
-                  onChange={(v) => setProp("rotate", v)}
-                  onUpdateClip={onUpdateClip}
-                />
-              </div>
+                <div className="ei-row-inline">
+                  <span className="ei-field-label">{tEditor("editor.inspector.uniformScale", undefined, locale)}</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={clip.uniformScale !== false}
+                    aria-label={tEditor("editor.inspector.uniformScale", undefined, locale)}
+                    data-testid="inspector-uniform-scale"
+                    className={`ei-switch${clip.uniformScale !== false ? " ei-switch-on" : ""}`}
+                    onClick={() =>
+                      onUpdateClip(clipId, (prev) => ({ ...prev, uniformScale: prev.uniformScale === false }))
+                    }
+                  >
+                    <span className="ei-switch-thumb" />
+                  </button>
+                </div>
+                {clip.uniformScale === false ? (
+                  <>
+                    <ScrubSlider
+                      label={tEditor("editor.inspector.scaleX", undefined, locale)}
+                      value={evaluated.scaleX}
+                      min={10}
+                      max={500}
+                      step={1}
+                      unit=" %"
+                      testId="inspector-scale-x"
+                      locale={locale}
+                      clip={clip}
+                      kfProp="scaleX"
+                      localTimeSec={localTimeSec}
+                      onChange={(v) => setProp("scaleX", v)}
+                      onUpdateClip={onUpdateClip}
+                    />
+                    <ScrubSlider
+                      label={tEditor("editor.inspector.scaleY", undefined, locale)}
+                      value={evaluated.scaleY}
+                      min={10}
+                      max={500}
+                      step={1}
+                      unit=" %"
+                      testId="inspector-scale-y"
+                      locale={locale}
+                      clip={clip}
+                      kfProp="scaleY"
+                      localTimeSec={localTimeSec}
+                      onChange={(v) => setProp("scaleY", v)}
+                      onUpdateClip={onUpdateClip}
+                    />
+                  </>
+                ) : null}
 
-              <div className="ei-section">
-                <h3 className="ei-section-title">{tEditor("editor.inspector.blend", undefined, locale)}</h3>
+                <div className="ei-row-inline">
+                  <span className="ei-field-label">{tEditor("editor.inspector.position", undefined, locale)}</span>
+                  <div className="ei-inline-steppers">
+                    <label className="ei-stepper-box">
+                      <span className="ei-stepper-prefix">{tEditor("editor.inspector.axisX", undefined, locale)}</span>
+                      <input
+                        type="number"
+                        className="ei-stepper-input"
+                        aria-label={tEditor("editor.inspector.positionX", undefined, locale)}
+                        data-testid="inspector-pos-x-num"
+                        min={-100}
+                        max={100}
+                        step={0.5}
+                        value={Math.round(evaluated.positionX * 100) / 100}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v)) setProp("positionX", Math.max(-100, Math.min(100, v)));
+                        }}
+                      />
+                    </label>
+                    <label className="ei-stepper-box">
+                      <span className="ei-stepper-prefix">{tEditor("editor.inspector.axisY", undefined, locale)}</span>
+                      <input
+                        type="number"
+                        className="ei-stepper-input"
+                        aria-label={tEditor("editor.inspector.positionY", undefined, locale)}
+                        data-testid="inspector-pos-y-num"
+                        min={-100}
+                        max={100}
+                        step={0.5}
+                        value={Math.round(evaluated.positionY * 100) / 100}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v)) setProp("positionY", Math.max(-100, Math.min(100, v)));
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <KeyframeDiamond
+                    clip={clip}
+                    prop="positionX"
+                    localTimeSec={localTimeSec}
+                    currentValue={evaluated.positionX}
+                    locale={locale}
+                    onUpdateClip={onUpdateClip}
+                  />
+                </div>
+
+                <div className="ei-row-inline">
+                  <span className="ei-field-label">{tEditor("editor.inspector.rotate", undefined, locale)}</span>
+                  <div className="ei-inline-steppers">
+                    <label className="ei-stepper-box">
+                      <input
+                        type="number"
+                        className="ei-stepper-input"
+                        aria-label={tEditor("editor.inspector.rotate", undefined, locale)}
+                        data-testid="inspector-rotate-num"
+                        min={-360}
+                        max={360}
+                        step={1}
+                        value={Math.round(evaluated.rotate * 100) / 100}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v)) setProp("rotate", Math.max(-360, Math.min(360, v)));
+                        }}
+                      />
+                      <span className="ei-stepper-prefix">{"°"}</span>
+                    </label>
+                    <RotationDial
+                      angle={evaluated.rotate}
+                      locale={locale}
+                      onChange={(deg) => setProp("rotate", deg)}
+                    />
+                  </div>
+                  <KeyframeDiamond
+                    clip={clip}
+                    prop="rotate"
+                    localTimeSec={localTimeSec}
+                    currentValue={evaluated.rotate}
+                    locale={locale}
+                    onUpdateClip={onUpdateClip}
+                  />
+                </div>
+
+                <AlignmentBar
+                  locale={locale}
+                  onAlign={(patch) =>
+                    onUpdateClip(clipId, (prev) => {
+                      let next = prev;
+                      for (const [k, v] of Object.entries(patch)) {
+                        if (typeof v === "number") {
+                          next = applyNumericPropertyChange(next, k as KeyframeNumericProperty, v, localTimeSec);
+                        }
+                      }
+                      return next;
+                    })
+                  }
+                />
+              </CollapsibleSection>
+
+              <CollapsibleSection
+                title={tEditor("editor.inspector.blend", undefined, locale)}
+                collapseTestId="inspector-blend-collapse"
+                resetTestId="inspector-blend-reset"
+                locale={locale}
+                onReset={() =>
+                  onUpdateClip(clipId, (prev) => ({
+                    ...prev,
+                    blendEnabled: false,
+                    blendMode: "normal",
+                    opacity: 100,
+                  }))
+                }
+                headerRight={
+                  <KeyframeDiamond
+                    clip={clip}
+                    prop="opacity"
+                    localTimeSec={localTimeSec}
+                    currentValue={evaluated.opacity}
+                    locale={locale}
+                    onUpdateClip={onUpdateClip}
+                  />
+                }
+              >
                 <div className="ei-row-inline">
                   <span className="ei-field-label">{tEditor("editor.inspector.blendMode", undefined, locale)}</span>
                   <select
@@ -313,7 +455,7 @@ export function VideoInspectorPanel({
                   >
                     {BLEND_MODES.map((m) => (
                       <option key={m} value={m}>
-                        {m}
+                        {tEditor(BLEND_MODE_LABEL_KEYS[m], undefined, locale)}
                       </option>
                     ))}
                   </select>
@@ -322,8 +464,9 @@ export function VideoInspectorPanel({
                   label={tEditor("editor.inspector.opacity", undefined, locale)}
                   value={evaluated.opacity}
                   min={0}
-                  max={1}
-                  step={0.01}
+                  max={100}
+                  step={1}
+                  unit=" %"
                   testId="inspector-opacity"
                   locale={locale}
                   clip={clip}
@@ -332,7 +475,7 @@ export function VideoInspectorPanel({
                   onChange={(v) => setProp("opacity", v)}
                   onUpdateClip={onUpdateClip}
                 />
-              </div>
+              </CollapsibleSection>
 
               <div className="ei-section">
                 <h3 className="ei-section-title">{tEditor("editor.inspector.canvas", undefined, locale)}</h3>
@@ -677,130 +820,34 @@ export function VideoInspectorPanel({
       ) : null}
 
       {tab === "audio" ? (
-        <div className="ei-section" data-testid="inspector-audio-panel">
-          <ScrubSlider
-            label={tEditor("editor.inspector.volume", undefined, locale)}
-            value={evaluated.volume}
-            min={0}
-            max={2}
-            step={0.05}
-            testId="inspector-volume"
-            locale={locale}
-            clip={clip}
-            kfProp="volume"
-            localTimeSec={localTimeSec}
-            onChange={(v) => setProp("volume", v)}
-            onUpdateClip={onUpdateClip}
-          />
-          <ScrubSlider
-            label={tEditor("editor.inspector.fadeIn", undefined, locale)}
-            value={evaluated.fadeIn}
-            min={0}
-            max={10}
-            step={0.1}
-            unit="s"
-            testId="inspector-fade-in"
-            locale={locale}
-            clip={clip}
-            kfProp="fadeIn"
-            localTimeSec={localTimeSec}
-            onChange={(v) => setProp("fadeIn", v)}
-            onUpdateClip={onUpdateClip}
-          />
-          <ScrubSlider
-            label={tEditor("editor.inspector.fadeOut", undefined, locale)}
-            value={evaluated.fadeOut}
-            min={0}
-            max={10}
-            step={0.1}
-            unit="s"
-            testId="inspector-fade-out"
-            locale={locale}
-            clip={clip}
-            kfProp="fadeOut"
-            localTimeSec={localTimeSec}
-            onChange={(v) => setProp("fadeOut", v)}
-            onUpdateClip={onUpdateClip}
-          />
-        </div>
+        <AudioControlsSection
+          clip={clip}
+          evaluated={evaluated}
+          localTimeSec={localTimeSec}
+          locale={locale}
+          testId="inspector-audio-panel"
+          onUpdateClip={onUpdateClip}
+        />
       ) : null}
 
       {tab === "speed" ? (
-        <div className="ei-section" data-testid="inspector-speed-panel">
-          <ScrubSlider
-            label={tEditor("editor.inspector.speedMultiplier", undefined, locale)}
-            value={evaluated.speed}
-            min={0.1}
-            max={10}
-            step={0.1}
-            unit="x"
-            testId="inspector-speed"
-            locale={locale}
-            clip={clip}
-            kfProp="speed"
-            localTimeSec={localTimeSec}
-            onChange={(v) => setProp("speed", v)}
-            onUpdateClip={onUpdateClip}
-          />
-          <div className="ei-kv-item">
-            <span className="ei-kv-key">{tEditor("editor.inspector.duration", undefined, locale)}</span>
-            <span className="ei-kv-val" data-testid="inspector-duration">
-              {`${Math.round((clip.duration ?? 0) * 100) / 100}s`}
-            </span>
-          </div>
-        </div>
+        <SpeedControlsSection
+          clip={clip}
+          evaluated={evaluated}
+          localTimeSec={localTimeSec}
+          locale={locale}
+          testId="inspector-speed-panel"
+          onUpdateClip={onUpdateClip}
+        />
       ) : null}
 
       {tab === "animation" ? (
-        <div className="ei-section" data-testid="inspector-animation-panel">
-          {(
-            [
-              ["animationIn", "editor.inspector.animIn", ANIMATION_IN_PRESETS, animIn],
-              ["animationOut", "editor.inspector.animOut", ANIMATION_OUT_PRESETS, animOut],
-              ["animationCombo", "editor.inspector.animCombo", ANIMATION_COMBO_PRESETS, animCombo],
-            ] as const
-          ).map(([field, labelKey, presets, current]) => (
-            <div key={field} className="ei-field-row">
-              <div className="ei-row-inline">
-                <span className="ei-field-label">{tEditor(labelKey, undefined, locale)}</span>
-                <select
-                  className="ei-select"
-                  data-testid={`inspector-${field}-select`}
-                  aria-label={tEditor(labelKey, undefined, locale)}
-                  value={current.id || "none"}
-                  onChange={(e) =>
-                    onUpdateClip(clipId, (prev) => ({
-                      ...prev,
-                      [field]: { id: e.target.value, duration: current.duration ?? 0.5 },
-                    }))
-                  }
-                >
-                  {presets.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <ScrubSlider
-                label={tEditor("editor.inspector.animDuration", undefined, locale)}
-                value={current.duration ?? 0.5}
-                min={0.1}
-                max={5}
-                step={0.1}
-                unit="s"
-                testId={`inspector-${field}-dur`}
-                locale={locale}
-                onChange={(v) =>
-                  onUpdateClip(clipId, (prev) => ({
-                    ...prev,
-                    [field]: { id: current.id || "none", duration: v },
-                  }))
-                }
-              />
-            </div>
-          ))}
-        </div>
+        <AnimationControlsSection
+          clip={clip}
+          locale={locale}
+          testId="inspector-animation-panel"
+          onApply={(updater) => clipId && onUpdateClip(clipId, updater)}
+        />
       ) : null}
 
       {tab === "adjust" ? (

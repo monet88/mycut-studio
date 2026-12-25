@@ -24,7 +24,10 @@ function uid(prefix: string): string {
 }
 
 function getLockedSet(curr: EditorState): Set<number> {
-  const raw = curr.project?.lockedTracks ?? [];
+  const activeTl = curr.timelines.find((t) => t.id === curr.activeTimelineId);
+  const raw = Array.isArray(activeTl?.lockedTracks)
+    ? (activeTl.lockedTracks as Array<number | string>)
+    : (curr.project?.lockedTracks ?? []);
   return new Set(raw.map((v) => Number(v)).filter(Number.isFinite));
 }
 
@@ -620,11 +623,19 @@ export function removeMarkerAtPlayhead() {
 export function toggleTrackFlag(kind: "mutedTracks" | "hiddenTracks" | "lockedTracks", trackIndex: number) {
   editorStore.applyCommand((curr) => {
     if (!curr.project) return {};
-    const list = (curr.project[kind] ?? []).map((v) => Number(v));
+    const activeTl = curr.timelines.find((t) => t.id === curr.activeTimelineId);
+    const source = Array.isArray(activeTl?.[kind])
+      ? (activeTl[kind] as Array<number | string>)
+      : (curr.project[kind] ?? []);
+    const list = source.map((v) => Number(v)).filter(Number.isFinite);
     const exists = list.includes(trackIndex);
     const nextList = exists ? list.filter((v) => v !== trackIndex) : [...list, trackIndex];
+    const nextTimelines = curr.timelines.map((tl) =>
+      tl.id === curr.activeTimelineId ? { ...tl, [kind]: nextList } : tl,
+    );
     return {
-      project: { ...curr.project, [kind]: nextList },
+      timelines: nextTimelines,
+      project: { ...curr.project, [kind]: nextList, timelines: nextTimelines },
     };
   });
 }
@@ -632,9 +643,15 @@ export function toggleTrackFlag(kind: "mutedTracks" | "hiddenTracks" | "lockedTr
 export function toggleProjectTimelineBool(flag: "isMagnetic" | "isSnapping" | "isLinkage") {
   editorStore.applyCommand((curr) => {
     if (!curr.project) return {};
-    const currentVal = curr.project[flag] ?? true;
+    const activeTl = curr.timelines.find((t) => t.id === curr.activeTimelineId);
+    const currentVal = typeof activeTl?.[flag] === "boolean" ? activeTl[flag] : (curr.project[flag] ?? true);
+    const nextVal = !currentVal;
+    const nextTimelines = curr.timelines.map((tl) =>
+      tl.id === curr.activeTimelineId ? { ...tl, [flag]: nextVal } : tl,
+    );
     return {
-      project: { ...curr.project, [flag]: !currentVal },
+      timelines: nextTimelines,
+      project: { ...curr.project, [flag]: nextVal, timelines: nextTimelines },
     };
   });
 }

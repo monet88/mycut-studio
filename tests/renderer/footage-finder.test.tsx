@@ -1019,4 +1019,42 @@ describe("FootageFinderWorkspace", () => {
       "footage-picker-option-active",
     );
   });
+
+  it("supports sorting footage projects and toggling grid/list view", async () => {
+    const api = createMockApi({
+      listFootageProjects: vi.fn(async () => ({
+        success: true as const,
+        projects: [
+          { id: "fp_b", name: "Beta", clipCount: 2, updatedAt: "2026-01-01T00:00:00Z" },
+          { id: "fp_a", name: "Alpha", clipCount: 5, updatedAt: "2026-01-02T00:00:00Z" },
+        ],
+      })),
+    });
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<FootageFinderWorkspace api={api} locale="en" store={store} />);
+    });
+
+    const sortSelect = container.querySelector<HTMLSelectElement>('[data-testid="footage-sort-select"]');
+    expect(sortSelect).not.toBeNull();
+    await act(async () => {
+      setControlValue(sortSelect!, "nameDesc");
+    });
+
+    const cards = Array.from(container.querySelectorAll('[data-testid^="footage-project-card-"]'));
+    expect(cards.map((el) => el.getAttribute("data-testid"))).toEqual([
+      "footage-project-card-fp_b",
+      "footage-project-card-fp_a",
+    ]);
+
+    const listBtn = container.querySelector<HTMLButtonElement>('[data-testid="footage-view-list-btn"]');
+    expect(listBtn).not.toBeNull();
+    await act(async () => {
+      listBtn!.click();
+    });
+    expect(container.querySelector('[data-testid="footage-projects-grid"]')?.className).toContain(
+      "footage-project-list-view",
+    );
+  });
 });

@@ -8,6 +8,7 @@ import type {
 } from "../../../../shared/contracts/domain/project";
 import { apiClient, type ApiClient } from "../../api/client";
 import { createStore, type Store } from "../../state/store";
+import { clearWaveformCache } from "./timeline/mediaCacheHooks";
 
 export interface EditorHistorySnapshot {
   segments: Segment[];
@@ -18,6 +19,12 @@ export interface EditorHistorySnapshot {
   exportOptions: ExportOptions;
   projectName: string;
   allowEmptyByTimeline: Record<string, boolean>;
+  mutedTracks?: Array<number | string>;
+  hiddenTracks?: Array<number | string>;
+  lockedTracks?: Array<number | string>;
+  isMagnetic?: boolean;
+  isSnapping?: boolean;
+  isLinkage?: boolean;
 }
 
 export interface EditorState {
@@ -35,10 +42,12 @@ export interface EditorState {
   timelineZoom: number;
   revision: number;
   savedRevision: number;
+  lastSavedAt: number | null;
   saving: boolean;
   saveError: string | null;
   loading: boolean;
   loadError: string | null;
+  isProxyEnabled: boolean;
   undoStack: EditorHistorySnapshot[];
   redoStack: EditorHistorySnapshot[];
   activeTransaction: {
@@ -187,6 +196,12 @@ export function serializeProjectFromEditor(state: EditorState): ProjectPatch {
     duration: state.duration,
     exportOptions: state.exportOptions,
     timelines: syncedTimelines,
+    ...(Array.isArray(state.project?.mutedTracks) ? { mutedTracks: [...state.project.mutedTracks] } : {}),
+    ...(Array.isArray(state.project?.hiddenTracks) ? { hiddenTracks: [...state.project.hiddenTracks] } : {}),
+    ...(Array.isArray(state.project?.lockedTracks) ? { lockedTracks: [...state.project.lockedTracks] } : {}),
+    ...(typeof state.project?.isMagnetic === "boolean" ? { isMagnetic: state.project.isMagnetic } : {}),
+    ...(typeof state.project?.isSnapping === "boolean" ? { isSnapping: state.project.isSnapping } : {}),
+    ...(typeof state.project?.isLinkage === "boolean" ? { isLinkage: state.project.isLinkage } : {}),
     ...(allowEmptyTimeline ? { allowEmptyTimeline: true } : {}),
   };
 }
@@ -201,6 +216,12 @@ function captureSnapshot(state: EditorState): EditorHistorySnapshot {
     exportOptions: cloneValue(state.exportOptions),
     projectName: state.project?.name ?? "",
     allowEmptyByTimeline: { ...state.allowEmptyByTimeline },
+    ...(Array.isArray(state.project?.mutedTracks) ? { mutedTracks: [...state.project.mutedTracks] } : {}),
+    ...(Array.isArray(state.project?.hiddenTracks) ? { hiddenTracks: [...state.project.hiddenTracks] } : {}),
+    ...(Array.isArray(state.project?.lockedTracks) ? { lockedTracks: [...state.project.lockedTracks] } : {}),
+    ...(typeof state.project?.isMagnetic === "boolean" ? { isMagnetic: state.project.isMagnetic } : {}),
+    ...(typeof state.project?.isSnapping === "boolean" ? { isSnapping: state.project.isSnapping } : {}),
+    ...(typeof state.project?.isLinkage === "boolean" ? { isLinkage: state.project.isLinkage } : {}),
   };
 }
 
@@ -218,6 +239,12 @@ function applySnapshot(state: EditorState, snap: EditorHistorySnapshot): Partial
           ...state.project,
           name: snap.projectName || state.project.name,
           activeTimelineId: snap.activeTimelineId,
+          mutedTracks: snap.mutedTracks ? [...snap.mutedTracks] : undefined,
+          hiddenTracks: snap.hiddenTracks ? [...snap.hiddenTracks] : undefined,
+          lockedTracks: snap.lockedTracks ? [...snap.lockedTracks] : undefined,
+          isMagnetic: snap.isMagnetic,
+          isSnapping: snap.isSnapping,
+          isLinkage: snap.isLinkage,
         }
       : null,
   };
@@ -239,10 +266,12 @@ export function createInitialEditorState(): EditorState {
     timelineZoom: 1,
     revision: 0,
     savedRevision: 0,
+    lastSavedAt: null,
     saving: false,
     saveError: null,
     loading: false,
     loadError: null,
+    isProxyEnabled: true,
     undoStack: [],
     redoStack: [],
     activeTransaction: null,
@@ -301,6 +330,7 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}) {
             return {
               ...prev,
               savedRevision: nextSaved,
+              lastSavedAt: Date.now(),
               saving: prev.revision > nextSaved,
             };
           });
@@ -403,6 +433,7 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}) {
         timelineZoom: project.timelineZoom ?? 1,
         revision: 0,
         savedRevision: 0,
+        lastSavedAt: Date.now(),
         saving: false,
         saveError: null,
         loading: false,
@@ -541,8 +572,11 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}) {
         height?: number;
         proxyUrl?: string;
         proxyStatus?: string;
+        thumbnailUrl?: string;
       },
     ) {
+      const currentProjId = store.getState().project?.id;
+      if (currentProjId) clearWaveformCache(currentProjId);
       applyMutation((curr) => {
         if (!curr.project) return {};
         const oldAsset = (curr.project.mediaAssets ?? []).find((a) => a.id === assetId);
@@ -652,6 +686,9 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}) {
                 ...(newDur !== null ? { duration: newDur } : {}),
                 ...(replacement.width !== undefined ? { width: replacement.width } : {}),
                 ...(replacement.height !== undefined ? { height: replacement.height } : {}),
+                ...(replacement.thumbnailUrl !== undefined
+                  ? { thumbnailUrl: replacement.thumbnailUrl }
+                  : {}),
                 proxyUrl: replacement.proxyUrl ?? undefined,
                 proxyStatus: replacement.proxyStatus ?? "none",
                 isMissing: false,
@@ -702,6 +739,67 @@ export function createEditorStore(options: CreateEditorStoreOptions = {}) {
           duration: maxEnd,
         };
       });
+    },
+
+    setProxyEnabled(enabled: boolean) {
+      store.setState((prev) =>
+        prev.isProxyEnabled === enabled ? prev : { ...prev, isProxyEnabled: enabled },
+      );
+    },
+
+    patchMediaAssetProxyStatuses(
+      updates: Array<{ id: string; proxyStatus?: string; proxyUrl?: string }>,
+    ) {
+      if (updates.length === 0) return;
+      const byId = new Map(updates.map((u) => [u.id, u]));
+      applyMutation(
+        (curr) => {
+          if (!curr.project?.mediaAssets) return {};
+          let changed = false;
+          const urlToUpdate = new Map<string, { proxyStatus?: string; proxyUrl?: string }>();
+          const nextMediaAssets = curr.project.mediaAssets.map((asset) => {
+            const u = byId.get(asset.id);
+            if (!u) return asset;
+            const nextStatus = u.proxyStatus ?? asset.proxyStatus;
+            const nextUrl = u.proxyUrl ?? asset.proxyUrl;
+            if (nextStatus === asset.proxyStatus && nextUrl === asset.proxyUrl) return asset;
+            changed = true;
+            for (const candidate of [asset.url, asset.originalUrl, asset.localUrl]) {
+              if (typeof candidate === "string" && candidate) {
+                urlToUpdate.set(candidate, { proxyStatus: nextStatus, proxyUrl: nextUrl });
+              }
+            }
+            return { ...asset, proxyStatus: nextStatus, proxyUrl: nextUrl };
+          });
+          if (!changed) return {};
+          const patchClip = <
+            T extends { assetId?: string; url?: string; originalUrl?: string; proxyStatus?: string | null; proxyUrl?: string | null },
+          >(
+            clip: T,
+          ): T => {
+            const u =
+              (clip.assetId ? byId.get(clip.assetId) : undefined) ??
+              (clip.url ? urlToUpdate.get(clip.url) : undefined) ??
+              (clip.originalUrl ? urlToUpdate.get(clip.originalUrl) : undefined);
+            if (!u) return clip;
+            const nextStatus = u.proxyStatus ?? clip.proxyStatus;
+            const nextUrl = u.proxyUrl ?? clip.proxyUrl;
+            if (nextStatus === clip.proxyStatus && nextUrl === clip.proxyUrl) return clip;
+            return { ...clip, proxyStatus: nextStatus, proxyUrl: nextUrl };
+          };
+          const nextOverlayClips = curr.overlayClips.map(patchClip);
+          const nextTimelines = curr.timelines.map((tl) => ({
+            ...tl,
+            overlayClips: (tl.overlayClips ?? []).map(patchClip),
+          }));
+          return {
+            project: { ...curr.project, mediaAssets: nextMediaAssets },
+            overlayClips: nextOverlayClips,
+            timelines: nextTimelines,
+          };
+        },
+        { skipHistory: true, skipAutosave: true },
+      );
     },
 
     async mergeAddToEditor<T>(

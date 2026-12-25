@@ -278,9 +278,10 @@ export function resolveApprovedExportDestination(
   approvedExportDirs: Pick<ApprovedExportDirStore, "ensureAllowedDir" | "getAllowedRoots">,
   defaultDir: string,
   fsImpl: VideoExportFsLike = nodeFs,
+  allowedExtensions: ReadonlySet<string> = ALLOWED_EXPORT_EXTENSIONS,
 ): ApprovedExportDestination {
   const normalizedExt = targetExt.startsWith(".") ? targetExt.toLowerCase() : `.${targetExt.toLowerCase()}`;
-  if (!ALLOWED_EXPORT_EXTENSIONS.has(normalizedExt)) {
+  if (!allowedExtensions.has(normalizedExt)) {
     throw new HttpError(400, `Unsupported export extension: ${normalizedExt}`);
   }
 
@@ -305,7 +306,7 @@ export function resolveApprovedExportDestination(
       rawTargetDir = resolvedInput;
       fileName = `${safeStem}${normalizedExt}`;
     } else {
-      if (!ALLOWED_EXPORT_EXTENSIONS.has(inputExt)) {
+      if (!allowedExtensions.has(inputExt)) {
         throw new HttpError(400, `Unsupported export file extension: ${inputExt}`);
       }
       rawTargetDir = path.dirname(resolvedInput);

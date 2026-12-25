@@ -266,6 +266,7 @@ describe("Phase 5.8 Multi-Track Timeline", () => {
     });
     expect(editorStore.getState().timelines.map((t) => t.id)).toEqual(["tl_1"]);
     expect(editorStore.getState().activeTimelineId).toBe("tl_1");
+    expect(container.querySelector('[data-testid="timeline-tabbar"]')).toBeNull();
   });
 
   it("coalesces split, trim, and drag into single Undo steps and supports abortTransaction on Escape/pointercancel", async () => {
@@ -330,7 +331,7 @@ describe("Phase 5.8 Multi-Track Timeline", () => {
         setTimeout(() => {
           resolve({
             success: true,
-            items: [{ safeKey: "fs_blob", publicUrl: "blob:http://localhost/fake-frame" }],
+            items: [{ safeKey: "fs_blob", publicUrl: `blob:${window.location.origin}/fake-frame` }],
           });
         }, 20);
       });
@@ -449,5 +450,308 @@ describe("Phase 5.8 Multi-Track Timeline", () => {
     });
     const newId = editorStore.getState().activeTimelineId;
     expect(editorStore.getState().allowEmptyByTimeline[newId]).not.toBe(true);
+  });
+
+  it("sends deterministic safeKey for filmstrip, parses results, deduplicates waveform across split clips, and draws teal canvas", async () => {
+    const fillRectCalls: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = vi.fn().mockReturnValue({
+      clearRect: vi.fn(),
+      fillRect: (x: number, y: number, w: number, h: number) => {
+        fillRectCalls.push({ x, y, w, h });
+      },
+      fillStyle: "",
+    }) as never;
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ peaks: [0.2, 0.4, 0.6, 0.8, 1.0, 0.5, 0.3, 0.1], duration: 10 }),
+    }) as never;
+
+    try {
+      const extractFilmstrip = vi.fn().mockImplementation(async (_pid, payload: { items: Array<{ safeKey?: string; timestamp: number }> }) => ({
+        success: true,
+        results: payload.items.map((it) => ({
+          safeKey: it.safeKey ?? "",
+          publicUrl: `/projects/proj_tl_1/cache/filmstrips/${it.safeKey}.jpg`,
+        })),
+      }));
+      const generateWaveform = vi.fn().mockResolvedValue({
+        success: true,
+        key: "wf_shared",
+        url: "/projects/proj_tl_1/cache/waveforms/wf_shared.json",
+      });
+
+      const splitClips = [
+        {
+          id: "split_1",
+          assetId: "asset_1",
+          type: "video",
+          name: "clip.mp4",
+          url: "/projects/proj_tl_1/videos/clip.mp4",
+          trackIndex: 1,
+          timelineStart: 0,
+          startTime: 0,
+          duration: 5,
+          endTime: 5,
+          mediaOffset: 0,
+          speed: 1,
+        },
+        {
+          id: "split_2",
+          assetId: "asset_1",
+          type: "video",
+          name: "clip.mp4",
+          url: "/projects/proj_tl_1/videos/clip.mp4",
+          trackIndex: 1,
+          timelineStart: 5,
+          startTime: 5,
+          duration: 5,
+          endTime: 10,
+          mediaOffset: 5,
+          speed: 1,
+        },
+      ];
+      editorStore.loadProject(
+        makeProject({
+          overlayClips: splitClips,
+          timelines: [
+            {
+              id: "tl_1",
+              name: "Main",
+              pinned: true,
+              overlayClips: splitClips,
+              segments: [],
+              duration: 10,
+            },
+          ],
+        }),
+      );
+
+      const api = makeMockApi({ extractFilmstrip, generateWaveform });
+      await act(async () => {
+        root.render(<TimelinePanel api={api} locale="en" />);
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      // Deterministic safeKey sent and results parsed into <img> frames
+      expect(extractFilmstrip).toHaveBeenCalled();
+      const firstPayload = extractFilmstrip.mock.calls[0]![1] as { items: Array<{ safeKey?: string; timestamp: number }> };
+      expect(firstPayload.items.length).toBeGreaterThan(0);
+      expect(firstPayload.items[0]!.safeKey).toMatch(/^[a-zA-Z0-9_-]+$/);
+      expect(container.querySelectorAll(".tl-clip-frame").length).toBeGreaterThan(0);
+
+      // Second split clip has mediaOffset=5, so its first timestamp >= 5 and safeKey differs from split_1
+      const secondPayload = extractFilmstrip.mock.calls[1]![1] as { items: Array<{ safeKey?: string; timestamp: number }> };
+      expect(secondPayload.items[0]!.timestamp).toBe(5);
+      expect(secondPayload.items[0]!.safeKey).not.toBe(firstPayload.items[0]!.safeKey);
+
+      // Waveform deduplicated across split clips sharing mediaUrl
+      expect(generateWaveform).toHaveBeenCalledTimes(1);
+      expect(container.querySelector('[data-testid="timeline-clip-waveform-split_1"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="timeline-clip-waveform-split_2"]')).not.toBeNull();
+      expect(fillRectCalls.length).toBeGreaterThan(0);
+
+      // Clip header shows filename + SMPTE HH:MM:SS:FF duration
+      expect(container.querySelector('[data-testid="timeline-clip-duration-split_1"]')?.textContent).toBe("00:00:05:00");
+
+      // Track headers use crisp SVG icons instead of M/H/L text
+      const muteBtn = container.querySelector('[data-testid="timeline-track-mute-1"]')!;
+      expect(muteBtn.querySelector("svg")).not.toBeNull();
+      expect(muteBtn.textContent?.trim()).toBe("");
+    } finally {
+      HTMLCanvasElement.prototype.getContext = origGetContext;
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("renders empty dropzone in en and vi when timeline has no clips", async () => {
+    editorStore.loadProject(
+      makeProject({
+        overlayClips: [],
+        timelines: [{ id: "tl_1", name: "Main", pinned: false, overlayClips: [], segments: [], duration: 0 }],
+      }),
+    );
+    const api = makeMockApi();
+    await act(async () => {
+      root.render(<TimelinePanel api={api} locale="en" />);
+    });
+    expect(container.querySelector('[data-testid="timeline-tabbar"]')).toBeNull();
+    expect(container.querySelector('[data-testid="timeline-empty-dropzone"]')?.textContent).toContain(
+      "Drag material here and start to create",
+    );
+
+    await act(async () => {
+      root.render(<TimelinePanel api={api} locale="vi" />);
+    });
+    expect(container.querySelector('[data-testid="timeline-empty-dropzone"]')?.textContent).toContain(
+      "Kéo tài nguyên vào đây để bắt đầu sáng tạo",
+    );
+  });
+
+  it("changes filmstrip safeKey when videoUrl changes while assetId stays the same", async () => {
+    const extractFilmstrip = vi.fn().mockImplementation(async (_pid, payload: { items: Array<{ safeKey?: string; timestamp: number }> }) => ({
+      success: true,
+      results: payload.items.map((it) => ({
+        safeKey: it.safeKey ?? "",
+        publicUrl: `/projects/proj_tl_1/cache/filmstrips/${it.safeKey}.jpg`,
+      })),
+    }));
+    const clip = {
+      id: "clip_replace",
+      assetId: "asset_same",
+      type: "video",
+      name: "clip.mp4",
+      url: "/projects/proj_tl_1/videos/original.mp4",
+      trackIndex: 1,
+      timelineStart: 0,
+      startTime: 0,
+      duration: 5,
+      endTime: 5,
+      mediaOffset: 0,
+      speed: 1,
+    };
+    editorStore.loadProject(
+      makeProject({
+        overlayClips: [clip],
+        timelines: [
+          { id: "tl_1", name: "Main", pinned: true, overlayClips: [clip], segments: [], duration: 5 },
+        ],
+      }),
+    );
+
+    const api = makeMockApi({ extractFilmstrip });
+    await act(async () => {
+      root.render(<TimelinePanel api={api} locale="en" />);
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    const firstKey = (
+      extractFilmstrip.mock.calls[0]![1] as { items: Array<{ safeKey?: string }> }
+    ).items[0]!.safeKey;
+
+    await act(async () => {
+      editorStore.applyCommand((curr) => ({
+        overlayClips: curr.overlayClips.map((c) =>
+          c.id === "clip_replace"
+            ? { ...c, url: "/projects/proj_tl_1/videos/replacement.mp4" }
+            : c,
+        ),
+      }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    expect(extractFilmstrip.mock.calls.length).toBeGreaterThanOrEqual(2);
+    const secondKey = (
+      extractFilmstrip.mock.calls[extractFilmstrip.mock.calls.length - 1]![1] as {
+        items: Array<{ safeKey?: string }>;
+      }
+    ).items[0]!.safeKey;
+    expect(secondKey).not.toBe(firstKey);
+  });
+
+  it("creates a second timeline and reveals timeline-tabbar from timeline-tool-add-track", async () => {
+    editorStore.loadProject(
+      makeProject({
+        timelines: [
+          {
+            id: "tl_only",
+            name: "Main",
+            pinned: false,
+            segments: [],
+            overlayClips: [],
+            duration: 0,
+          },
+        ],
+        activeTimelineId: "tl_only",
+        overlayClips: [],
+      }),
+    );
+    const api = makeMockApi();
+    await act(async () => {
+      root.render(<TimelinePanel api={api} locale="en" />);
+    });
+
+    expect(container.querySelector('[data-testid="timeline-tabbar"]')).toBeNull();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="timeline-tool-add-track"]')!.click();
+    });
+
+    expect(editorStore.getState().timelines).toHaveLength(2);
+    expect(container.querySelector('[data-testid="timeline-tabbar"]')).not.toBeNull();
+  });
+
+  it("toggles timeline-tool-mode between select and split and splits the clicked clip in split mode", async () => {
+    const api = makeMockApi();
+    await act(async () => {
+      root.render(<TimelinePanel api={api} locale="en" />);
+    });
+
+    const modeBtn = container.querySelector<HTMLButtonElement>('[data-testid="timeline-tool-mode"]')!;
+    expect(modeBtn.getAttribute("aria-pressed")).toBe("false");
+
+    const clipEl = container.querySelector<HTMLElement>('[data-testid="timeline-clip-clip_main_1"]')!;
+    vi.spyOn(clipEl, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 600,
+      bottom: 40,
+      width: 600,
+      height: 40,
+      toJSON: () => ({}),
+    });
+
+    // Normal select mode click does not split
+    await act(async () => {
+      clipEl.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 240, pointerId: 10 }));
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 240, pointerId: 10 }));
+    });
+    expect(editorStore.getState().overlayClips).toHaveLength(3);
+
+    // Toggle into split mode
+    await act(async () => {
+      modeBtn.click();
+    });
+    expect(modeBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Clicking inside clip_main_1 at 240px (4s at zoom=1) splits it into two clips
+    await act(async () => {
+      clipEl.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 240, pointerId: 11 }));
+    });
+    expect(editorStore.getState().playheadSec).toBe(4);
+    expect(editorStore.getState().overlayClips).toHaveLength(4);
+    expect(editorStore.getState().overlayClips.find((c) => c.id === "clip_main_1")?.duration).toBe(4);
+
+    // Toggle back to select mode
+    await act(async () => {
+      modeBtn.click();
+    });
+    expect(modeBtn.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("calls onAddOverlay and onOpenAutoCaptions from toolbar buttons", async () => {
+    const api = makeMockApi();
+    const onAddOverlay = vi.fn();
+    const onOpenAutoCaptions = vi.fn();
+    await act(async () => {
+      root.render(
+        <TimelinePanel
+          api={api}
+          locale="en"
+          onAddOverlay={onAddOverlay}
+          onOpenAutoCaptions={onOpenAutoCaptions}
+        />,
+      );
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="timeline-tool-add-overlay"]')!.click();
+      container.querySelector<HTMLButtonElement>('[data-testid="timeline-tool-auto-captions"]')!.click();
+    });
+
+    expect(onAddOverlay).toHaveBeenCalledTimes(1);
+    expect(onOpenAutoCaptions).toHaveBeenCalledTimes(1);
   });
 });

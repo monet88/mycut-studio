@@ -119,7 +119,7 @@ export const settingsEn = {
   "settings.voiceDeleteModel": "Delete model",
   "settings.voiceDeleteConfirm": "Delete downloaded model \"{name}\"?",
   "settings.voiceDeleteBtn": "Delete",
-  "settings.voiceServiceUnavailable": "Model download and management require the legacy Voice Studio runtime, which is unavailable in this mode (HTTP 503).",
+  "settings.voiceServiceUnavailable": "Model download and management require the Voice Studio runtime, which is unavailable in this mode (HTTP 503).",
   "settings.voiceLoadFailed": "Failed to load voice model status.",
   "settings.voiceActionFailed": "Voice model action failed: {message}",
   "settings.voiceToggleAria": "Toggle {name}",
@@ -148,6 +148,9 @@ export const settingsEn = {
   "settings.undoClearCache": "Undo",
   "settings.projectSaveFailed": "Failed to save project settings.",
   "settings.projectRevealFailed": "Failed to open project folder.",
+  "settings.r2PublicDomainLabel": "R2 catalog URL",
+  "settings.r2PublicDomainPlaceholder": "https://assets.example.com (optional)",
+  "settings.r2PublicDomainDesc": "Optional R2 public base URL for online voice previews, stickers, and catalog assets.",
 } as const;
 
 export const settingsVi: Record<keyof typeof settingsEn, string> = {
@@ -271,7 +274,7 @@ export const settingsVi: Record<keyof typeof settingsEn, string> = {
   "settings.voiceDeleteModel": "Xóa mô hình",
   "settings.voiceDeleteConfirm": "Xóa mô hình đã tải \"{name}\"?",
   "settings.voiceDeleteBtn": "Xóa",
-  "settings.voiceServiceUnavailable": "Tải và quản lý mô hình cần runtime Voice Studio cũ, hiện không khả dụng ở chế độ này (HTTP 503).",
+  "settings.voiceServiceUnavailable": "Tải và quản lý mô hình cần runtime Voice Studio, hiện không khả dụng ở chế độ này (HTTP 503).",
   "settings.voiceLoadFailed": "Không thể tải trạng thái mô hình giọng nói.",
   "settings.voiceActionFailed": "Thao tác mô hình thất bại: {message}",
   "settings.voiceToggleAria": "Bật hoặc tắt {name}",
@@ -300,4 +303,7 @@ export const settingsVi: Record<keyof typeof settingsEn, string> = {
   "settings.undoClearCache": "Hoàn tác",
   "settings.projectSaveFailed": "Không thể lưu cài đặt dự án.",
   "settings.projectRevealFailed": "Không thể mở thư mục dự án.",
+  "settings.r2PublicDomainLabel": "URL danh mục R2",
+  "settings.r2PublicDomainPlaceholder": "https://assets.example.com (tùy chọn)",
+  "settings.r2PublicDomainDesc": "URL gốc R2 tùy chọn để tải trước giọng đọc, nhãn dán và tài nguyên danh mục trực tuyến.",
 };

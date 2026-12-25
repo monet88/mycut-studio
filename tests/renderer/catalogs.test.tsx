@@ -319,8 +319,10 @@ describe("r2AssetCache & safe media path validation", () => {
     ).toBe("stickers/emoji/cat.png");
 
     expect(isSafeStickerThumbnailUrl("/public/stickers/emoji/cat.png")).toBe(true);
+    expect(isSafeStickerThumbnailUrl("/v2-assets/red_heart-abc123.webp")).toBe(true);
     expect(isSafeStickerThumbnailUrl("/public/promo/banner.png")).toBe(false);
     expect(isSafeStickerThumbnailUrl("/public/stickers/../promo/banner.png")).toBe(false);
+    expect(isSafeStickerThumbnailUrl("/v2-assets/../secret.webp")).toBe(false);
     expect(isSafeStickerThumbnailUrl("/public/stickers/./cat.png")).toBe(false);
     expect(isSafeStickerThumbnailUrl("/public/stickers/%2e%2e/cat.png")).toBe(false);
     expect(isSafeStickerThumbnailUrl("/api/stickers/cat.png")).toBe(false);
@@ -655,15 +657,99 @@ describe("CatalogShell & visual catalog panels", () => {
     expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ id: "stk_cat" }));
   });
 
-  it("switches StickersCatalogPanel to offline state when API fails with NETWORK_ERROR", async () => {
+  it("renders built-in offline .webp stickers even when R2 returns empty or NETWORK_ERROR", async () => {
     const api = createCatalogMockApi({
       getR2Catalog: vi.fn(async () => {
         throw new ApiClientError(0, "Network request failed", { code: "NETWORK_ERROR" });
       }),
     });
-    const el = mount(<StickersCatalogPanel api={api} locale="en" onApply={vi.fn()} />);
+    const onApply = vi.fn();
+    const el = mount(<StickersCatalogPanel api={api} locale="en" onApply={onApply} />);
     await flush();
-    expect(el.querySelector("[data-catalog-state='offline']")).not.toBeNull();
+    expect(el.querySelectorAll("[data-catalog-card]").length).toBeGreaterThanOrEqual(20);
+    const heartCard = el.querySelector<HTMLElement>("[data-catalog-card='red_heart']");
+    expect(heartCard).not.toBeNull();
+    expect(heartCard?.querySelector("[data-catalog-action]")?.getAttribute("data-asset-status")).toBe("cached");
+    act(() => {
+      heartCard?.querySelector<HTMLButtonElement>("[data-catalog-action]")?.click();
+    });
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ id: "red_heart", isLocal: true }));
+  });
+
+  it("renders built-in offline VideoEffects (12 categories), Transitions (9 categories), and Filters (color presets) when R2 is empty", async () => {
+    const emptyApi = createCatalogMockApi({
+      getR2Catalog: vi.fn(async () => ({ source: "fallback", updatedAt: null, items: [], categories: [] })),
+    });
+    const onApplyFx = vi.fn();
+    const fxEl = mount(<VideoEffectsCatalogPanel api={emptyApi} locale="en" onApply={onApplyFx} />);
+    await flush();
+    for (const cat of [
+      "all",
+      "trending",
+      "earth-3d",
+      "camera",
+      "camera-hud",
+      "lens-light",
+      "glitch-vhs",
+      "distortion",
+      "weather",
+      "particles",
+      "nightclub",
+      "frames",
+    ]) {
+      expect(fxEl.querySelector(`[data-catalog-category='${cat}']`)).not.toBeNull();
+    }
+    expect(fxEl.querySelectorAll("[data-catalog-card]").length).toBeGreaterThanOrEqual(15);
+    act(() => {
+      fxEl.querySelector<HTMLButtonElement>("[data-catalog-category='earth-3d']")?.click();
+    });
+    const earthCard = fxEl.querySelector<HTMLElement>("[data-catalog-card]");
+    expect(earthCard).not.toBeNull();
+    act(() => {
+      earthCard?.querySelector<HTMLButtonElement>("[data-catalog-action]")?.click();
+    });
+    expect(onApplyFx).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+    fxEl.remove();
+
+    const onApplyTr = vi.fn();
+    const trEl = mount(<TransitionsCatalogPanel api={emptyApi} locale="en" onApply={onApplyTr} />);
+    await flush();
+    for (const cat of [
+      "all",
+      "trending",
+      "basic",
+      "slide-wipe",
+      "camera-blur",
+      "3d",
+      "glitch",
+      "open-close",
+      "creative",
+    ]) {
+      expect(trEl.querySelector(`[data-catalog-category='${cat}']`)).not.toBeNull();
+    }
+    expect(trEl.querySelectorAll("[data-catalog-card]").length).toBeGreaterThanOrEqual(15);
+
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+    trEl.remove();
+
+    const onApplyFlt = vi.fn();
+    const fltEl = mount(<FiltersCatalogPanel api={emptyApi} locale="en" onApply={onApplyFlt} />);
+    await flush();
+    expect(fltEl.querySelectorAll("[data-catalog-card]").length).toBeGreaterThanOrEqual(20);
+    expect(fltEl.querySelector("[data-filter-preview]")).not.toBeNull();
+    const firstFilterAction = fltEl.querySelector<HTMLButtonElement>("[data-catalog-action]");
+    act(() => {
+      firstFilterAction?.click();
+    });
+    expect(onApplyFlt).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1299,6 +1385,8 @@ describe("AudioCatalogPanel & TextPresetsPanel", () => {
     act(() => {
       (bwButtons[0] as HTMLButtonElement).click();
     });
-    expect(fltEl.querySelectorAll("[data-catalog-card]").length).toBe(2);
+    expect(fltEl.querySelectorAll("[data-catalog-card]").length).toBeGreaterThanOrEqual(2);
+    expect(fltEl.querySelector("[data-catalog-card='flt_1']")).not.toBeNull();
+    expect(fltEl.querySelector("[data-catalog-card='flt_2']")).not.toBeNull();
   });
 });

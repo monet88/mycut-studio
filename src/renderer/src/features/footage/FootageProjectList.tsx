@@ -77,6 +77,8 @@ export function FootageProjectList({
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [failedThumbs, setFailedThumbs] = useState<ReadonlySet<string>>(() => new Set());
+  const [sortBy, setSortBy] = useState<"updatedDesc" | "updatedAsc" | "nameAsc" | "nameDesc">("updatedDesc");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
   const submittingRef = useRef(false);
   const mountedRef = useRef(true);
@@ -92,9 +94,18 @@ export function FootageProjectList({
 
   const visibleProjects = useMemo(() => {
     const needle = projectFilter.trim().toLowerCase();
-    if (!needle) return projects;
-    return projects.filter((p) => p.name.toLowerCase().includes(needle));
-  }, [projects, projectFilter]);
+    const filtered = needle
+      ? projects.filter((p) => p.name.toLowerCase().includes(needle))
+      : [...projects];
+    filtered.sort((a, b) => {
+      if (sortBy === "nameAsc") return a.name.localeCompare(b.name);
+      if (sortBy === "nameDesc") return b.name.localeCompare(a.name);
+      const aTime = Date.parse(a.updatedAt ?? a.createdAt ?? "") || 0;
+      const bTime = Date.parse(b.updatedAt ?? b.createdAt ?? "") || 0;
+      return sortBy === "updatedAsc" ? aTime - bTime : bTime - aTime;
+    });
+    return filtered;
+  }, [projects, projectFilter, sortBy]);
 
   const openCreateModal = () => {
     setNameInput(getDefaultFootageProjectName(store.getState().projects));
@@ -352,6 +363,46 @@ export function FootageProjectList({
               store.dispatch({ type: "set_project_filter", filter: event.target.value })
             }
           />
+          <select
+            className="form-select footage-sort-select"
+            value={sortBy}
+            aria-label={t("footage.sortLabel", undefined, locale)}
+            data-testid="footage-sort-select"
+            onChange={(event) =>
+              setSortBy(
+                event.target.value as "updatedDesc" | "updatedAsc" | "nameAsc" | "nameDesc",
+              )
+            }
+          >
+            <option value="updatedDesc">{t("footage.sortUpdatedDesc", undefined, locale)}</option>
+            <option value="updatedAsc">{t("footage.sortUpdatedAsc", undefined, locale)}</option>
+            <option value="nameAsc">{t("footage.sortNameAsc", undefined, locale)}</option>
+            <option value="nameDesc">{t("footage.sortNameDesc", undefined, locale)}</option>
+          </select>
+          <div className="footage-view-toggle" role="group" aria-label={t("footage.viewGrid", undefined, locale)}>
+            <button
+              type="button"
+              className={`dash-icon-btn${viewMode === "grid" ? " footage-view-btn-active" : ""}`}
+              aria-pressed={viewMode === "grid"}
+              aria-label={t("footage.viewGrid", undefined, locale)}
+              title={t("footage.viewGrid", undefined, locale)}
+              data-testid="footage-view-grid-btn"
+              onClick={() => setViewMode("grid")}
+            >
+              ▦
+            </button>
+            <button
+              type="button"
+              className={`dash-icon-btn${viewMode === "list" ? " footage-view-btn-active" : ""}`}
+              aria-pressed={viewMode === "list"}
+              aria-label={t("footage.viewList", undefined, locale)}
+              title={t("footage.viewList", undefined, locale)}
+              data-testid="footage-view-list-btn"
+              onClick={() => setViewMode("list")}
+            >
+              ☰
+            </button>
+          </div>
           <button
             type="button"
             className="dash-icon-btn"
@@ -421,7 +472,10 @@ export function FootageProjectList({
           </button>
         </div>
       ) : (
-        <div className="footage-project-grid" data-testid="footage-projects-grid">
+        <div
+          className={`footage-project-grid${viewMode === "list" ? " footage-project-list-view" : ""}`}
+          data-testid="footage-projects-grid"
+        >
           {visibleProjects.map((project) => {
             const isSelected = selectedIds.includes(project.id);
             const coverUrl = resolveSafeFootageCoverUrl(project.thumbnail);

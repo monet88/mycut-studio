@@ -8,6 +8,7 @@ import { apiClient, type ApiClient } from "../../api/client";
 import { FolderOpenIcon, TrashIcon } from "../../components/icons";
 import { ModalDialog } from "../../components/ModalDialog";
 import { t, type Locale } from "../../i18n";
+import { clearWaveformCache } from "../editor/timeline/mediaCacheHooks";
 import "./settings.css";
 
 const ASPECT_OPTIONS = [
@@ -266,6 +267,7 @@ export function ProjectSettingsModal({
           } else {
             await api.clearProjectCache(project.id);
           }
+          clearWaveformCache(project.id);
           if (mountedRef.current) {
             setCacheBytes(0);
             setCacheSizeLabel(null);

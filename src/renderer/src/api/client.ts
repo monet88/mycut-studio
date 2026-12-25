@@ -1,5 +1,5 @@
 import "../csp-init";
-import type { z } from "zod";
+import { z } from "zod";
 import {
   ExportProgressSchema,
   ExportResponseSchema,
@@ -80,6 +80,8 @@ import {
   ReverseProgressResponseSchema,
   SettingsResetResponseSchema,
   SettingsSaveResponseSchema,
+  StickerCacheCheckResponseSchema,
+  StickerUploadResponseSchema,
   SystemCacheInfoResponseSchema,
   SystemClearCacheResponseSchema,
   SystemPathsResponseSchema,
@@ -587,6 +589,43 @@ export function createApiClient(fetchImpl?: typeof globalThis.fetch) {
       }),
     startVideoExport: (payload: ExportRequest, signal?: AbortSignal) =>
       request("/api/export-video", ExportResponseSchema, jsonPostInit(payload, signal)),
+    stickerCacheCheck: (
+      payload: {
+        stickerId: string;
+        animated?: boolean;
+        loopDuration?: number;
+        animationLoop?: string;
+        animationLoopSpeed?: number;
+        fps?: number;
+        size?: number;
+      },
+      signal?: AbortSignal,
+    ) =>
+      request(
+        "/api/export/sticker-cache-check",
+        StickerCacheCheckResponseSchema,
+        jsonPostInit(payload, signal),
+      ),
+    stickerUpload: (
+      cacheKey: string,
+      body: Blob | ArrayBuffer | Uint8Array,
+      options?: { animated?: boolean; fps?: number; signal?: AbortSignal },
+    ) =>
+      request(
+        "/api/export/sticker-upload",
+        StickerUploadResponseSchema,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "x-cache-key": assertSafeHeaderValue("x-cache-key", cacheKey),
+            "x-animated": options?.animated ? "1" : "0",
+            ...(options?.fps ? { "x-fps": String(options.fps) } : {}),
+          },
+          body: body as BodyInit,
+          signal: options?.signal,
+        },
+      ),
     getExportProgress: (jobId: string, signal?: AbortSignal) =>
       request(`/api/export-progress/${encodeURIComponent(jobId)}`, ExportProgressSchema, {
         cache: "no-store",

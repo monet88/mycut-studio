@@ -1034,4 +1034,37 @@ describe("SettingsModal, VoiceModelsTab & ProjectSettingsModal (Phase 4.2)", () 
     });
     expect(container.querySelector<HTMLButtonElement>('[data-testid="voice-delete-audio8"]')?.disabled).toBe(false);
   });
+
+  it("hydrates and saves optional r2PublicDomain in General settings", async () => {
+    const saveSettings = vi.fn(async (patch) => ({
+      success: true as const,
+      settings: { language: "en" as const, ...patch },
+    }));
+    const api = createMockApi({
+      getSettings: vi.fn(async () => ({
+        language: "en" as const,
+        r2PublicDomain: "https://cdn.example.com",
+      })),
+      saveSettings,
+    });
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<SettingsModal api={api} locale="en" onClose={vi.fn()} />);
+    });
+
+    const r2Input = container.querySelector<HTMLInputElement>('[data-testid="settings-r2-domain-input"]');
+    expect(r2Input).not.toBeNull();
+    expect(r2Input!.value).toBe("https://cdn.example.com");
+
+    await act(async () => {
+      setInputValue(r2Input!, "  https://r2.mycut.local/  ");
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-testid="settings-save-button"]')!.click();
+    });
+    expect(saveSettings).toHaveBeenCalledTimes(1);
+    const sent = saveSettings.mock.calls[0]![0] as Record<string, unknown>;
+    expect(sent.r2PublicDomain).toBe("https://r2.mycut.local");
+  });
 });

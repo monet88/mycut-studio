@@ -1,8 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiClient } from "../../api/client";
+import { HeartIcon, PlusIcon } from "../../components/icons";
 import { getLocale, t } from "../../i18n";
+import { isSafeLocalImageUrl } from "../../platform/bridge";
+import { BUILTIN_FILTERS } from "./builtinFilters";
 import { CatalogShell, useR2CatalogPanel } from "./CatalogShell";
 import type { CatalogCategory, CatalogPanelBaseProps } from "./types";
+
+const DEFAULT_FILTER_SWATCH = "linear-gradient(135deg, #3b82f6, #f59e0b)";
+const UNSAFE_CSS_FUNC_RE = /(?:url|-webkit-image-set|image-set|expression)\s*\(/i;
+
+function sanitizeCssValue(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes("\\")) return undefined;
+  const normalized = trimmed.replace(/\/\*[\s\S]*?\*\//g, "");
+  if (UNSAFE_CSS_FUNC_RE.test(normalized) || /[;{}]/.test(normalized)) return undefined;
+  return trimmed;
+}
 
 export type FiltersCatalogPanelProps = CatalogPanelBaseProps;
 
@@ -62,6 +77,7 @@ export function FiltersCatalogPanel({
       catalog: "filters",
       defaultCategory: "film",
       api,
+      builtinItems: BUILTIN_FILTERS,
       itemsProp,
       categoriesProp,
       favoritesProp: favoritesProp ?? settingsFavorites,
@@ -105,6 +121,73 @@ export function FiltersCatalogPanel({
       onPreview={onPreview}
       onToggleFavorite={handleToggleFavorite}
       onDragStartPayload={onDragStartPayload}
+      renderItem={({ item, isFavorite, toggleFavorite, triggerPrimaryAction, triggerPreview, handleDragStart }) => {
+        const cssFilter = sanitizeCssValue(item.metadata?.cssFilter);
+        const swatch = sanitizeCssValue(item.metadata?.swatch) ?? DEFAULT_FILTER_SWATCH;
+        const safeThumbUrl = item.thumbnailUrl && isSafeLocalImageUrl(item.thumbnailUrl) ? item.thumbnailUrl : null;
+        return (
+          <article
+            key={item.id}
+            role="listitem"
+            className="catalog-card"
+            draggable
+            data-catalog-card={item.id}
+            onDragStart={handleDragStart}
+          >
+            <button
+              type="button"
+              className="catalog-preview-btn"
+              data-catalog-preview={item.id}
+              aria-label={t("catalog.previewItem", { name: item.name }, locale)}
+              onClick={triggerPreview}
+            >
+              {safeThumbUrl ? (
+                <img className="catalog-preview-img" src={safeThumbUrl} alt={item.name} loading="lazy" />
+              ) : (
+                <span
+                  className="catalog-preview-placeholder"
+                  data-filter-preview={item.id}
+                  style={{ background: swatch, filter: cssFilter, width: "100%", height: "100%", borderRadius: "6px" }}
+                />
+              )}
+            </button>
+
+            <div className="catalog-card-meta">
+              <p className="catalog-card-title" title={item.name}>
+                {item.name}
+              </p>
+            </div>
+
+            <div className="catalog-card-actions">
+              <button
+                type="button"
+                className={`catalog-icon-btn${isFavorite ? " catalog-icon-btn-active" : ""}`}
+                aria-pressed={isFavorite}
+                aria-label={
+                  isFavorite
+                    ? t("catalog.removeFromFavorites", undefined, locale)
+                    : t("catalog.addToFavorites", undefined, locale)
+                }
+                data-catalog-fav={item.id}
+                onClick={toggleFavorite}
+              >
+                <HeartIcon width={12} height={12} fill={isFavorite ? "currentColor" : "none"} />
+              </button>
+
+              <button
+                type="button"
+                className="catalog-action-btn catalog-action-btn-primary"
+                aria-label={t("catalog.applyItem", { name: item.name }, locale)}
+                data-catalog-action={item.id}
+                onClick={triggerPrimaryAction}
+              >
+                <PlusIcon width={12} height={12} />
+                <span>{t("catalog.addToTrack", undefined, locale)}</span>
+              </button>
+            </div>
+          </article>
+        );
+      }}
     />
   );
 }

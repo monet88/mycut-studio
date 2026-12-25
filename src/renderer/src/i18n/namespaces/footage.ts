@@ -12,7 +12,7 @@ export const footageEn = {
   "footage.noResultsDesc": "Try another search query or clear the filter.",
   "footage.clearSearch": "Clear search",
   "footage.loadError": "Failed to load footage projects.",
-  "footage.serviceUnavailable": "This Footage Finder action is unavailable until legacy backend routes are enabled (HTTP 503).",
+  "footage.serviceUnavailable": "This Footage Finder action is unavailable while backend routes are disabled (HTTP 503).",
   "footage.actionError": "Action failed: {message}",
   "footage.selectedCount": "{count} selected",
   "footage.clearSelection": "Clear",
@@ -150,6 +150,12 @@ export const footageEn = {
   "footage.addToEditorSuccess": "Added {count} cuts to editor project {projectId}.",
   "footage.addToEditorSubmitting": "Adding...",
   "footage.addToEditorSubmit": "Add cuts",
+  "footage.sortUpdatedDesc": "Newest",
+  "footage.sortUpdatedAsc": "Oldest",
+  "footage.sortNameAsc": "Name (A-Z)",
+  "footage.sortNameDesc": "Name (Z-A)",
+  "footage.viewGrid": "Grid view",
+  "footage.viewList": "List view",
 } as const;
 
 export const footageVi: Record<keyof typeof footageEn, string> = {
@@ -166,7 +172,7 @@ export const footageVi: Record<keyof typeof footageEn, string> = {
   "footage.noResultsDesc": "Thử từ khóa khác hoặc xóa bộ lọc tìm kiếm.",
   "footage.clearSearch": "Xóa tìm kiếm",
   "footage.loadError": "Không thể tải danh sách dự án footage.",
-  "footage.serviceUnavailable": "Thao tác Tìm Footage này chưa khả dụng vì backend legacy đang tắt (HTTP 503).",
+  "footage.serviceUnavailable": "Thao tác Tìm Footage này chưa khả dụng khi dịch vụ backend đang tắt (HTTP 503).",
   "footage.actionError": "Thao tác thất bại: {message}",
   "footage.selectedCount": "Đã chọn {count}",
   "footage.clearSelection": "Bỏ chọn",
@@ -304,4 +310,10 @@ export const footageVi: Record<keyof typeof footageEn, string> = {
   "footage.addToEditorSuccess": "Đã thêm {count} đoạn cắt vào dự án {projectId}.",
   "footage.addToEditorSubmitting": "Đang thêm...",
   "footage.addToEditorSubmit": "Thêm đoạn cắt",
+  "footage.sortUpdatedDesc": "Mới nhất",
+  "footage.sortUpdatedAsc": "Cũ nhất",
+  "footage.sortNameAsc": "Tên (A-Z)",
+  "footage.sortNameDesc": "Tên (Z-A)",
+  "footage.viewGrid": "Dạng lưới",
+  "footage.viewList": "Dạng danh sách",
 };

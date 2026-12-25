@@ -1296,4 +1296,106 @@ describe("ExportModalShell", () => {
       "Cancel export failed",
     );
   });
+
+  it("renders 2-column layout with cover preview, resolution, duration, dynamic estimated size, and stacked collapsible sections", () => {
+    const el = mount(
+      <ExportModalShell
+        locale="en"
+        defaultFileName="parity_test"
+        coverPreviewUrl="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+        durationSeconds={10}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const leftPane = el.querySelector('[data-testid="export-left-pane"]');
+    const rightPane = el.querySelector('[data-testid="export-right-pane"]');
+    expect(leftPane).not.toBeNull();
+    expect(rightPane).not.toBeNull();
+
+    const coverImg = leftPane?.querySelector('[data-testid="export-cover-preview"] img');
+    expect(coverImg?.getAttribute("src")).toContain("data:image/png");
+    expect(leftPane?.querySelector('[data-testid="export-summary-resolution"]')?.textContent).toContain("1080p");
+    expect(leftPane?.querySelector('[data-testid="export-summary-duration"]')?.textContent).toContain("00:00:10");
+
+    const sizeEl = leftPane?.querySelector('[data-testid="export-summary-size"]');
+    const initialSizeText = sizeEl?.textContent ?? "";
+    expect(initialSizeText).toMatch(/\d+(\.\d+)?\s*(KB|MB|GB)/);
+
+    // Changing bitrate updates estimated size
+    const bitrateInput = el.querySelector<HTMLInputElement>('[data-testid="export-bitrate-input"]')!;
+    setInputValue(bitrateInput, "40000");
+    blurElement(bitrateInput);
+    expect(sizeEl?.textContent).not.toBe(initialSizeText);
+
+    // Stacked collapsible sections: Video expanded by default, Audio/Captions/ZIP collapsed
+    const videoBtn = rightPane?.querySelector('[data-testid="export-tab-video"]');
+    const audioBtn = rightPane?.querySelector('[data-testid="export-tab-audio"]');
+    const captionsBtn = rightPane?.querySelector('[data-testid="export-tab-captions"]');
+    const zipBtn = rightPane?.querySelector('[data-testid="export-tab-zip"]');
+    expect(videoBtn?.getAttribute("aria-expanded")).toBe("true");
+    expect(audioBtn?.getAttribute("aria-expanded")).toBe("false");
+    expect(captionsBtn?.getAttribute("aria-expanded")).toBe("false");
+    expect(zipBtn?.getAttribute("aria-expanded")).toBe("false");
+
+    // Clicking Audio expands Audio and collapses Video
+    act(() => {
+      (audioBtn as HTMLButtonElement).click();
+    });
+    expect(videoBtn?.getAttribute("aria-expanded")).toBe("false");
+    expect(audioBtn?.getAttribute("aria-expanded")).toBe("true");
+    expect(leftPane?.querySelector('[data-testid="export-audio-preview-card"]')).not.toBeNull();
+  });
+
+  it("rejects unsafe coverPreviewUrl values, allows safe local/raster data URLs, and defaults fileName to MyCut_Export", () => {
+    const unsafeUrls = [
+      "//evil.com/cover.png",
+      "/\\evil.com/cover.png",
+      "http://localhost.evil.com/cover.png",
+      "data:image/svg+xml;base64,PHN2Zy8+",
+    ];
+    for (const unsafeUrl of unsafeUrls) {
+      const el = mount(
+        <ExportModalShell
+          locale="en"
+          coverPreviewUrl={unsafeUrl}
+          durationSeconds={10}
+          onClose={vi.fn()}
+        />,
+      );
+      expect(el.querySelector('[data-testid="export-cover-preview"] img')).toBeNull();
+      expect(el.querySelector('[data-testid="export-cover-preview"] video')).toBeNull();
+      act(() => {
+        el.remove();
+      });
+    }
+
+    const localEl = mount(
+      <ExportModalShell
+        locale="en"
+        coverPreviewUrl="/projects/p1/cover.jpg"
+        durationSeconds={10}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(
+      localEl.querySelector('[data-testid="export-cover-preview"] img')?.getAttribute("src"),
+    ).toBe("/projects/p1/cover.jpg");
+    expect(
+      localEl.querySelector<HTMLInputElement>('[data-testid="export-name-input"]')?.value,
+    ).toBe("MyCut_Export");
+
+    const jpegDataUrl = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/";
+    const dataEl = mount(
+      <ExportModalShell
+        locale="en"
+        coverPreviewUrl={jpegDataUrl}
+        durationSeconds={10}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(
+      dataEl.querySelector('[data-testid="export-cover-preview"] img')?.getAttribute("src"),
+    ).toBe(jpegDataUrl);
+  });
 });

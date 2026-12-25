@@ -358,3 +358,68 @@ export function DownloadIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function ChevronDownIcon(props: IconProps) {
+  return (
+    <svg {...baseProps({ width: 12, height: 12, ...props })}>
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+export function KeyboardIcon(props: IconProps) {
+  return (
+    <svg {...baseProps({ width: 14, height: 14, ...props })}>
+      <rect x="2" y="4" width="20" height="16" rx="2" />
+      <path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" />
+    </svg>
+  );
+}
+
+export function TypeIcon(props: IconProps) {
+  return (
+    <svg {...baseProps({ width: 16, height: 16, ...props })}>
+      <path d="M4 7V4h16v3" />
+      <path d="M9 20h6" />
+      <path d="M12 4v16" />
+    </svg>
+  );
+}
+
+export function SparklesIcon(props: IconProps) {
+  return (
+    <svg {...baseProps({ width: 16, height: 16, ...props })}>
+      <path d="m12 3-1.9 4.8L5.3 9.7l4.8 1.9L12 16.4l1.9-4.8 4.8-1.9-4.8-1.9Z" />
+      <path d="M5 17v4M3 19h4M19 3v4M17 5h4" />
+    </svg>
+  );
+}
+
+export function TransitionsIcon(props: IconProps) {
+  return (
+    <svg {...baseProps({ width: 16, height: 16, ...props })}>
+      <rect x="3" y="5" width="7" height="14" rx="1.5" />
+      <rect x="14" y="5" width="7" height="14" rx="1.5" />
+      <path d="M10 12h4" />
+    </svg>
+  );
+}
+
+export function FiltersIcon(props: IconProps) {
+  return (
+    <svg {...baseProps({ width: 16, height: 16, ...props })}>
+      <circle cx="12" cy="8.5" r="4.5" />
+      <circle cx="8.5" cy="14.5" r="4.5" />
+      <circle cx="15.5" cy="14.5" r="4.5" />
+    </svg>
+  );
+}
+
+export function ArrowUpDownIcon(props: IconProps) {
+  return (
+    <svg {...baseProps({ width: 13, height: 13, ...props })}>
+      <path d="m7 15 5 5 5-5" />
+      <path d="m7 9 5-5 5 5" />
+    </svg>
+  );
+}

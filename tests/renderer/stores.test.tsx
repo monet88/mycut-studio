@@ -23,6 +23,7 @@ import {
   type DashboardTab,
   type ModalDescriptor,
 } from "../../src/renderer/src/state/ui";
+import { createEditorStore } from "../../src/renderer/src/features/editor/editorStore";
 
 function makeProject(overrides: Partial<Project> & { id: string; name: string }): Project {
   return {
@@ -377,5 +378,73 @@ describe("useSyncExternalStore store factory", () => {
     });
     expect(container.textContent).toBe("cc_1");
     container.remove();
+  });
+
+  it("patchMediaAssetProxyStatuses updates mediaAssets and overlayClips without dirtying undoStack or triggering autosave", () => {
+    vi.useFakeTimers();
+    try {
+      const saveProject = vi.fn().mockResolvedValue({ success: true });
+      const edStore = createEditorStore({
+        api: { saveProject } as unknown as NonNullable<
+          Parameters<typeof createEditorStore>[0]
+        >["api"],
+        autosaveDebounceMs: 200,
+      });
+      edStore.loadProject(
+        makeProject({
+          id: "cc_proxy",
+          name: "Proxy Test",
+          mediaAssets: [
+            {
+              id: "asset_1",
+              type: "video",
+              url: "/projects/cc_proxy/videos/clip.mp4",
+              proxyStatus: "generating",
+            },
+          ],
+          overlayClips: [
+            {
+              id: "clip_1",
+              type: "video",
+              assetId: "asset_1",
+              url: "/projects/cc_proxy/videos/clip.mp4",
+              duration: 4,
+              timelineStart: 0,
+            },
+          ],
+        }),
+      );
+      expect(edStore.getState().revision).toBe(0);
+      expect(edStore.getState().undoStack).toHaveLength(0);
+
+      edStore.patchMediaAssetProxyStatuses([
+        {
+          id: "asset_1",
+          proxyStatus: "ready",
+          proxyUrl: "/projects/cc_proxy/cache/proxies/asset_1_proxy720p.mp4",
+        },
+      ]);
+
+      const state = edStore.getState();
+      expect(state.project?.mediaAssets?.[0]?.proxyStatus).toBe("ready");
+      expect(state.project?.mediaAssets?.[0]?.proxyUrl).toBe(
+        "/projects/cc_proxy/cache/proxies/asset_1_proxy720p.mp4",
+      );
+      expect(state.overlayClips[0]?.proxyStatus).toBe("ready");
+      expect(state.overlayClips[0]?.proxyUrl).toBe(
+        "/projects/cc_proxy/cache/proxies/asset_1_proxy720p.mp4",
+      );
+      expect(state.revision).toBe(0);
+      expect(state.undoStack).toHaveLength(0);
+
+      vi.advanceTimersByTime(500);
+      expect(saveProject).not.toHaveBeenCalled();
+
+      edStore.setProxyEnabled(false);
+      expect(edStore.getState().isProxyEnabled).toBe(false);
+      expect(edStore.getState().revision).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

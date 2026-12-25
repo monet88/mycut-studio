@@ -28,6 +28,9 @@ export interface ExternalRequestAssertionOptions {
   allowGoogleFonts?: boolean;
 }
 
+const LOOPBACK_PROXY_HINT =
+  "Hint: if a local HTTPS/ad-block proxy injected into loopback HTML, exclude electron.exe/MyCut.exe (see docs/TESTING.md §1).";
+
 export function assertNoUnexpectedExternalRequests(
   blocked: BlockedExternalRequest[],
   options: ExternalRequestAssertionOptions = {},
@@ -38,14 +41,14 @@ export function assertNoUnexpectedExternalRequests(
   expect(telemetryOrServiceRequests).toEqual([]);
 
   if (options.allowGoogleFonts === false) {
-    expect(blocked).toEqual([]);
+    expect(blocked, blocked.length > 0 ? LOOPBACK_PROXY_HINT : undefined).toEqual([]);
     return;
   }
 
   const unexpectedExternal = blocked.filter(
     (r) => !/^https?:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com)\//i.test(r.url),
   );
-  expect(unexpectedExternal).toEqual([]);
+  expect(unexpectedExternal, unexpectedExternal.length > 0 ? LOOPBACK_PROXY_HINT : undefined).toEqual([]);
 }
 
 export interface WindowDiagnostics {
@@ -106,10 +109,10 @@ export function trackWindowDiagnostics(electronApp: ElectronApplication): Window
 export function assertStrictCspHeader(csp: string | undefined): void {
   expect(csp, "Dashboard v2 HTML must include Content-Security-Policy").toBeTruthy();
   const match = /(?:^|;\s*)script-src 'self' 'nonce-([A-Za-z0-9+/=]+)'(?:;|$)/.exec(csp!);
-  expect(match, `Unexpected script-src directive in CSP: ${csp}`).not.toBeNull();
+  expect(match, `Unexpected script-src directive in CSP: ${csp}. ${LOOPBACK_PROXY_HINT}`).not.toBeNull();
   const nonce = match![1]!;
   expect(Buffer.from(nonce, "base64").byteLength).toBeGreaterThanOrEqual(16);
-  expect(csp).toBe(buildStrictCspHeader(nonce));
+  expect(csp, LOOPBACK_PROXY_HINT).toBe(buildStrictCspHeader(nonce));
 }
 
 export interface RootResponseRecord {

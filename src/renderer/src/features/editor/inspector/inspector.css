@@ -247,6 +247,66 @@
   word-break: break-all;
 }
 
+.ei-kv-path {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  word-break: normal;
+  max-width: 185px;
+}
+
+.ei-proxy-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ei-help-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 1px solid #4b5563;
+  color: #9ca3af;
+  font-size: 9px;
+  cursor: help;
+}
+
+.ei-proxy-status-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: inherit;
+  cursor: pointer;
+}
+
+.ei-proxy-status-btn:hover {
+  color: #00c8ff;
+}
+
+.ei-details-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px;
+  margin-top: auto;
+}
+
+.ei-btn-dark {
+  height: 28px;
+  padding: 0 16px;
+  background: #2c2c34;
+  color: var(--ui-milky);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+}
+
+.ei-btn-dark:hover {
+  background: #383842;
+  color: #ffffff;
+}
+
 .ei-notice-warn {
   padding: 8px;
   border-radius: 6px;
@@ -274,4 +334,214 @@
   grid-template-columns: 1fr 56px 56px auto;
   gap: 4px;
   align-items: center;
+}
+
+.ei-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ei-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--ui-milky-soft);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ei-section-toggle:hover {
+  color: #ffffff;
+}
+
+.ei-section-chevron {
+  font-size: 9px;
+  color: var(--ui-muted);
+}
+
+.ei-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.ei-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ui-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ei-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.ei-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 32px;
+  height: 16px;
+  padding: 2px;
+  border: none;
+  border-radius: 999px;
+  background: #333544;
+  cursor: pointer;
+  transition: background-color 150ms;
+}
+
+.ei-switch.ei-switch-on {
+  background: #00c8ff;
+  justify-content: flex-end;
+}
+
+.ei-switch-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.ei-inline-steppers {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ei-stepper-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #141417;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.ei-stepper-prefix {
+  font-size: 10.5px;
+  color: var(--ui-muted);
+}
+
+.ei-stepper-input {
+  width: 44px;
+  background: transparent;
+  border: none;
+  color: #ffffff;
+  font-size: 11.5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.ei-rotate-dial {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid #333338;
+  background: #151518;
+  cursor: pointer;
+}
+
+.ei-rotate-dial:hover {
+  border-color: #00c8ff;
+}
+
+.ei-rotate-dial-needle {
+  position: absolute;
+  bottom: 50%;
+  width: 1.5px;
+  height: 9px;
+  background: #00c8ff;
+  transform-origin: bottom center;
+}
+
+.ei-rotate-dial-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: #00c8ff;
+}
+
+.ei-align-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: #222226;
+}
+
+.ei-align-btn {
+  flex: 1;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.ei-align-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.ei-anim-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 6px;
+  background: #222226;
+}
+
+.ei-anim-label-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ei-anim-thumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.ei-text-preview {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #141417;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+  min-height: 36px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

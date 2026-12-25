@@ -6,14 +6,19 @@ import type {
 import type { OverlayClip } from "../../../../../shared/contracts/domain/project";
 import type { Locale } from "../../../i18n";
 import { tEditor } from "../../../i18n/namespaces/editor";
+import { BUILTIN_TRANSITIONS } from "../../catalogs/builtinTransitions";
 import { CURATED_TRANSITIONS } from "../player/transitions";
-import { ScrubSlider } from "./InspectorControls";
+
+const TRANSITION_OPTIONS: readonly string[] = Array.from(
+  new Set<string>([...CURATED_TRANSITIONS, ...BUILTIN_TRANSITIONS.map((item) => item.id)]),
+);
 import {
-  ANIMATION_COMBO_PRESETS,
-  ANIMATION_IN_PRESETS,
-  ANIMATION_OUT_PRESETS,
-  applyNumericPropertyChange,
-} from "./keyframeHelpers";
+  AnimationControlsSection,
+  AudioControlsSection,
+  ScrubSlider,
+  SpeedControlsSection,
+} from "./InspectorControls";
+import { applyNumericPropertyChange } from "./keyframeHelpers";
 
 export interface ContextPanelProps {
   clip: OverlayClip;
@@ -31,11 +36,6 @@ export function AudioInspectorPanel({
   onUpdateClip,
 }: ContextPanelProps) {
   const [tab, setTab] = useState<"audio" | "speed">("audio");
-  const clipId = clip.id ?? "";
-  const setProp = (prop: KeyframeNumericProperty, val: number) => {
-    if (!clipId) return;
-    onUpdateClip(clipId, (prev) => applyNumericPropertyChange(prev, prop, val, localTimeSec));
-  };
 
   return (
     <div className="ei-root" data-testid="inspector-audio">
@@ -66,74 +66,21 @@ export function AudioInspectorPanel({
       </div>
 
       {tab === "audio" ? (
-        <div className="ei-section">
-          <ScrubSlider
-            label={tEditor("editor.inspector.volume", undefined, locale)}
-            value={evaluated.volume}
-            min={0}
-            max={2}
-            step={0.05}
-            testId="inspector-volume"
-            locale={locale}
-            clip={clip}
-            kfProp="volume"
-            localTimeSec={localTimeSec}
-            onChange={(v) => setProp("volume", v)}
-            onUpdateClip={onUpdateClip}
-          />
-          <ScrubSlider
-            label={tEditor("editor.inspector.fadeIn", undefined, locale)}
-            value={evaluated.fadeIn}
-            min={0}
-            max={10}
-            step={0.1}
-            unit="s"
-            testId="inspector-fade-in"
-            locale={locale}
-            clip={clip}
-            kfProp="fadeIn"
-            localTimeSec={localTimeSec}
-            onChange={(v) => setProp("fadeIn", v)}
-            onUpdateClip={onUpdateClip}
-          />
-          <ScrubSlider
-            label={tEditor("editor.inspector.fadeOut", undefined, locale)}
-            value={evaluated.fadeOut}
-            min={0}
-            max={10}
-            step={0.1}
-            unit="s"
-            testId="inspector-fade-out"
-            locale={locale}
-            clip={clip}
-            kfProp="fadeOut"
-            localTimeSec={localTimeSec}
-            onChange={(v) => setProp("fadeOut", v)}
-            onUpdateClip={onUpdateClip}
-          />
-        </div>
+        <AudioControlsSection
+          clip={clip}
+          evaluated={evaluated}
+          localTimeSec={localTimeSec}
+          locale={locale}
+          onUpdateClip={onUpdateClip}
+        />
       ) : (
-        <div className="ei-section">
-          <ScrubSlider
-            label={tEditor("editor.inspector.speedMultiplier", undefined, locale)}
-            value={evaluated.speed}
-            min={0.1}
-            max={10}
-            step={0.1}
-            unit="x"
-            testId="inspector-speed"
-            locale={locale}
-            clip={clip}
-            kfProp="speed"
-            localTimeSec={localTimeSec}
-            onChange={(v) => setProp("speed", v)}
-            onUpdateClip={onUpdateClip}
-          />
-          <div className="ei-kv-item">
-            <span className="ei-kv-key">{tEditor("editor.inspector.duration", undefined, locale)}</span>
-            <span className="ei-kv-val">{`${Math.round((clip.duration ?? 0) * 100) / 100}s`}</span>
-          </div>
-        </div>
+        <SpeedControlsSection
+          clip={clip}
+          evaluated={evaluated}
+          localTimeSec={localTimeSec}
+          locale={locale}
+          onUpdateClip={onUpdateClip}
+        />
       )}
     </div>
   );
@@ -152,9 +99,6 @@ export function StickerInspectorPanel({
     if (!clipId) return;
     onUpdateClip(clipId, (prev) => applyNumericPropertyChange(prev, prop, val, localTimeSec));
   };
-  const animIn = (clip.animationIn ?? {}) as { id?: string; duration?: number };
-  const animOut = (clip.animationOut ?? {}) as { id?: string; duration?: number };
-  const animCombo = (clip.animationCombo ?? {}) as { id?: string; duration?: number };
 
   return (
     <div className="ei-root" data-testid="inspector-sticker">
@@ -187,9 +131,10 @@ export function StickerInspectorPanel({
           <ScrubSlider
             label={tEditor("editor.inspector.scale", undefined, locale)}
             value={evaluated.scale}
-            min={0.1}
-            max={5}
-            step={0.05}
+            min={10}
+            max={500}
+            step={1}
+            unit="%"
             testId="inspector-scale"
             locale={locale}
             clip={clip}
@@ -247,8 +192,9 @@ export function StickerInspectorPanel({
             label={tEditor("editor.inspector.opacity", undefined, locale)}
             value={evaluated.opacity}
             min={0}
-            max={1}
-            step={0.01}
+            max={100}
+            step={1}
+            unit="%"
             testId="inspector-opacity"
             locale={locale}
             clip={clip}
@@ -259,35 +205,11 @@ export function StickerInspectorPanel({
           />
         </div>
       ) : (
-        <div className="ei-section">
-          {(
-            [
-              ["animationIn", "editor.inspector.animIn", ANIMATION_IN_PRESETS, animIn],
-              ["animationOut", "editor.inspector.animOut", ANIMATION_OUT_PRESETS, animOut],
-              ["animationCombo", "editor.inspector.animCombo", ANIMATION_COMBO_PRESETS, animCombo],
-            ] as const
-          ).map(([field, labelKey, presets, current]) => (
-            <div key={field} className="ei-row-inline">
-              <span className="ei-field-label">{tEditor(labelKey, undefined, locale)}</span>
-              <select
-                className="ei-select"
-                value={current.id || "none"}
-                onChange={(e) =>
-                  onUpdateClip(clipId, (prev) => ({
-                    ...prev,
-                    [field]: { id: e.target.value, duration: current.duration ?? 0.5 },
-                  }))
-                }
-              >
-                {presets.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ))}
-        </div>
+        <AnimationControlsSection
+          clip={clip}
+          locale={locale}
+          onApply={(updater) => clipId && onUpdateClip(clipId, updater)}
+        />
       )}
     </div>
   );
@@ -406,7 +328,7 @@ export function TransitionInspectorPanel({ clip, locale, onUpdateClip }: Context
               }))
             }
           >
-            {CURATED_TRANSITIONS.map((t) => (
+            {TRANSITION_OPTIONS.map((t) => (
               <option key={t} value={t}>
                 {t}
               </option>
