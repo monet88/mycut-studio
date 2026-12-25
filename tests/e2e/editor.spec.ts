@@ -445,6 +445,10 @@ test("Editor V2 full workflow: media, text, split, inspector, undo/redo, round-t
       });
     }
 
+    // Guard narrow CI/laptop viewport (1024x768): player transport controls must stay clickable without overlap.
+    await mainWindow.setViewportSize({ width: 1024, height: 768 });
+    await mainWindow.getByTestId("player-step-forward-btn").click({ timeout: 5_000 });
+
     await assertCleanRuntime(
       blockedExternalRequests,
       api503Responses,

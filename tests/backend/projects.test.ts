@@ -12,7 +12,7 @@ import nodeFs, {
 import http from "node:http";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTempDirManager } from "../helpers/temp-dir";
 import express from "express";
 import { createApp } from "../../src/backend/app/createApp";
@@ -1240,6 +1240,12 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
       await expect(streamPromise).rejects.toThrow(/aborted/i);
       expect(existsSync(abortedDest)).toBe(false);
 
+      // Pre-aborted request rejects immediately without creating a temp file.
+      const preAbortedDest = path.join(ctx.root, "pre-aborted.zip");
+      const preAbortedReq = Object.assign(new PassThrough(), { headers: {}, aborted: true, complete: false }) as never;
+      await expect(streamRequestToFile(preAbortedReq, preAbortedDest, nodeFs)).rejects.toThrow(/aborted/i);
+      expect(existsSync(preAbortedDest)).toBe(false);
+
       // import-zip recursively strips filePath/isDirectLink/localUrl and unmatched /api/media/stream URLs.
       const deepZip = path.join(ctx.root, "deep-strip.zip");
       buildZipWithPython(deepZip, [
@@ -1337,10 +1343,14 @@ describe("Projects, History, Static & Still-Frame HTTP (Slices 3-5)", () => {
           resolve();
         }, 20);
       });
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      await vi.waitFor(
+        () => {
+          expect(readdirSync(path.dirname(keepAsset.filePath)).some((n) => n.startsWith(".tmp_"))).toBe(false);
+        },
+        { timeout: 2000, interval: 25 },
+      );
       expect(existsSync(keepAsset.filePath)).toBe(true);
       expect(readFileSync(keepAsset.filePath)).toEqual(origBytes);
-      expect(readdirSync(path.dirname(keepAsset.filePath)).some((n) => n.startsWith(".tmp_"))).toBe(false);
 
       // Filmstrip filename with spaces serves 200; clear-cache evicts RAM cache; nonexistent IDs return 404 without ghost dirs.
       expect(

@@ -190,6 +190,22 @@ function stripUntrustedLocalLinksDeep<T>(value: T): T {
   return value;
 }
 
+const RETRYABLE_UNLINK_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
+
+async function unlinkPartialWithRetry(destPath: string, fsImpl: typeof nodeFs): Promise<void> {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    try {
+      if (fsImpl.existsSync(destPath)) fsImpl.unlinkSync(destPath);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code ?? "";
+      if (code === "ENOENT") return;
+      if (!RETRYABLE_UNLINK_CODES.has(code) || attempt === 5) return;
+      await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
+    }
+  }
+}
+
 export function streamRequestToFile(
   req: Request,
   destPath: string,
@@ -202,6 +218,10 @@ export function streamRequestToFile(
     if (Number.isFinite(declared) && declared > maxBytes) {
       return Promise.reject(new HttpError(413, "Uploaded file exceeds maximum allowed size"));
     }
+  }
+  const alreadyClosed = Boolean((req as { closed?: boolean }).closed);
+  if (req.aborted || ((req.destroyed || alreadyClosed) && !req.complete)) {
+    return Promise.reject(new HttpError(400, "Upload aborted"));
   }
   return new Promise((resolve, reject) => {
     const out = fsImpl.createWriteStream(destPath);
@@ -217,14 +237,6 @@ export function streamRequestToFile(
       },
     });
     let settled = false;
-
-    const unlinkPartial = () => {
-      try {
-        if (fsImpl.existsSync(destPath)) fsImpl.unlinkSync(destPath);
-      } catch {
-        // Best-effort cleanup of partial temp upload.
-      }
-    };
 
     const onReqError = (err: unknown) => finish(err);
     const onReqAborted = () => finish(new HttpError(400, "Upload aborted"));
@@ -259,8 +271,7 @@ export function streamRequestToFile(
         if (!limiter.destroyed) limiter.destroy();
         if (!out.destroyed) out.destroy();
         const finalizeReject = () => {
-          unlinkPartial();
-          reject(err);
+          void unlinkPartialWithRetry(destPath, fsImpl).finally(() => reject(err));
         };
         if (out.closed) finalizeReject();
         else out.once("close", finalizeReject);
