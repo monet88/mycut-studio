@@ -483,6 +483,94 @@ export function findUncanonicalizedPathStartsWithViolations(source, relPath) {
   return violations;
 }
 
+export function findAdr0014PackageViolations(pkg) {
+  const violations = [];
+  const allDeps = { ...pkg?.dependencies, ...pkg?.devDependencies };
+  if (Object.hasOwn(allDeps, "radix-ui")) {
+    violations.push('package.json must not use umbrella "radix-ui" (install individual @radix-ui/react-* packages per ADR 0014).');
+  }
+  if (Object.hasOwn(allDeps, "@radix-ui/react-scroll-area")) {
+    violations.push('package.json must not include "@radix-ui/react-scroll-area" (use native CSS scrollbars per ADR 0014).');
+  }
+  if (Object.hasOwn(allDeps, "react-resizable-panels")) {
+    const spec = String(allDeps["react-resizable-panels"] ?? "").trim();
+    const match = /^(?:[~^=<>]*\s*)?(\d+)\./.exec(spec);
+    if (!match || Number(match[1]) >= 3) {
+      violations.push(`package.json react-resizable-panels ("${spec}") must stay on 2.x per ADR 0014.`);
+    }
+  }
+  return violations;
+}
+
+const RENDERER_GLOBAL_RECEIVERS = new Set(["window", "globalThis", "self"]);
+
+function isNonReferenceIdentifierParent(node, parent) {
+  if (!parent) return false;
+  if (ts.isPropertyAccessExpression(parent) && parent.name === node) return true;
+  if (
+    (ts.isPropertyAssignment(parent) ||
+      ts.isPropertySignature(parent) ||
+      ts.isMethodDeclaration(parent) ||
+      ts.isMethodSignature(parent) ||
+      ts.isGetAccessorDeclaration(parent) ||
+      ts.isSetAccessorDeclaration(parent)) &&
+    parent.name === node
+  ) {
+    return true;
+  }
+  if (
+    (ts.isParameter(parent) ||
+      ts.isVariableDeclaration(parent) ||
+      ts.isBindingElement(parent) ||
+      ts.isFunctionDeclaration(parent) ||
+      ts.isInterfaceDeclaration(parent) ||
+      ts.isTypeAliasDeclaration(parent)) &&
+    parent.name === node
+  ) {
+    return true;
+  }
+  if (ts.isQualifiedName(parent) && parent.right === node) return true;
+  if (ts.isTypeReferenceNode(parent) && parent.typeName === node) return true;
+  return false;
+}
+
+export function findRendererLocalStorageViolations(source, relPath) {
+  const violations = [];
+  const sf = ts.createSourceFile(relPath, source, ts.ScriptTarget.Latest, true, getScriptKind(relPath));
+  const pushViolation = (node) => {
+    const { line, character } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+    violations.push(
+      `${relPath}:${line + 1}:${character + 1} disallowed localStorage access in renderer (ADR 0009/0014: persist UI preferences in server_config.json).`,
+    );
+  };
+  const visit = (node) => {
+    if (ts.isIdentifier(node) && node.text === "localStorage" && !isNonReferenceIdentifierParent(node, node.parent)) {
+      pushViolation(node);
+    } else if (ts.isPropertyAccessExpression(node) && node.name.text === "localStorage") {
+      const recv = unwrapTypeAssertions(node.expression);
+      if (recv && ts.isIdentifier(recv) && RENDERER_GLOBAL_RECEIVERS.has(recv.text)) {
+        pushViolation(node);
+      }
+    } else if (ts.isElementAccessExpression(node)) {
+      const recv = unwrapTypeAssertions(node.expression);
+      const arg = node.argumentExpression ? unwrapStaticExpression(node.argumentExpression) : null;
+      if (
+        recv &&
+        ts.isIdentifier(recv) &&
+        RENDERER_GLOBAL_RECEIVERS.has(recv.text) &&
+        arg &&
+        ts.isStringLiteralLike(arg) &&
+        arg.text === "localStorage"
+      ) {
+        pushViolation(node);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return violations;
+}
+
 function runChecks() {
   const errors = [];
 
@@ -624,6 +712,18 @@ function runChecks() {
   for (const file of walk(path.join(ROOT, "tests", "backend"))) {
     if (!file.endsWith(".ts")) continue;
     errors.push(...findUncanonicalizedPathStartsWithViolations(readFileSync(file, "utf8"), rel(file)));
+  }
+
+  // 13. Enforce ADR 0014 package constraints, no ui/index barrel, and zero runtime localStorage in renderer
+  errors.push(...findAdr0014PackageViolations(pkg));
+  for (const barrelName of ["index.ts", "index.tsx"]) {
+    if (existsSync(path.join(ROOT, "src", "renderer", "src", "ui", barrelName))) {
+      errors.push(`src/renderer/src/ui/${barrelName} barrel file is prohibited (ADR 0014: import primitives directly to protect bundle budgets).`);
+    }
+  }
+  for (const file of walk(path.join(ROOT, "src", "renderer", "src"))) {
+    if (!/\.(ts|tsx)$/.test(file) || file.endsWith(".d.ts")) continue;
+    errors.push(...findRendererLocalStorageViolations(readFileSync(file, "utf8"), rel(file)));
   }
 
   if (errors.length > 0) {

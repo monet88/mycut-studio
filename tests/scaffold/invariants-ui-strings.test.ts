@@ -2,14 +2,19 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  findAdr0014PackageViolations as findAdr0014PackageViolationsUntyped,
   findHardcodedUiStrings as findHardcodedUiStringsUntyped,
   findInlineApiSchemaViolations as findInlineApiSchemaViolationsUntyped,
   findRafApplyCommandViolations as findRafApplyCommandViolationsUntyped,
+  findRendererLocalStorageViolations as findRendererLocalStorageViolationsUntyped,
   findShellTrueViolations as findShellTrueViolationsUntyped,
   findUncanonicalizedPathStartsWithViolations as findUncanonicalizedPathStartsWithViolationsUntyped,
   // @ts-expect-error TS7016: untyped .mjs script
 } from "../../scripts/check-invariants.mjs";
 
+const findAdr0014PackageViolations = findAdr0014PackageViolationsUntyped as (
+  pkg: Record<string, unknown>,
+) => string[];
 const findHardcodedUiStrings = findHardcodedUiStringsUntyped as (
   filePath: string,
   sourceText: string,
@@ -23,6 +28,10 @@ const findInlineApiSchemaViolations = findInlineApiSchemaViolationsUntyped as (
   relPath: string,
 ) => string[];
 const findRafApplyCommandViolations = findRafApplyCommandViolationsUntyped as (
+  sourceText: string,
+  relPath: string,
+) => string[];
+const findRendererLocalStorageViolations = findRendererLocalStorageViolationsUntyped as (
   sourceText: string,
   relPath: string,
 ) => string[];
@@ -160,5 +169,37 @@ describe("Retro AST invariants", () => {
     const good = `expect(noMediaJson.zipPath.startsWith(fs.realpathSync.native(customOutDir))).toBe(true);`;
     expect(findUncanonicalizedPathStartsWithViolations(bad, "tests/backend/demo.test.ts")).toHaveLength(1);
     expect(findUncanonicalizedPathStartsWithViolations(good, "tests/backend/demo.test.ts")).toEqual([]);
+  });
+
+  it("flags disallowed ADR 0014 packages (radix-ui umbrella, scroll-area, react-resizable-panels >= 3)", () => {
+    const badPkg = {
+      devDependencies: {
+        "radix-ui": "^1.0.0",
+        "@radix-ui/react-scroll-area": "^1.2.0",
+        "react-resizable-panels": "^4.28.1",
+      },
+    };
+    const latestPkg = { devDependencies: { "react-resizable-panels": "latest" } };
+    const goodPkg = {
+      devDependencies: {
+        "@radix-ui/react-dialog": "^1.1.0",
+        "react-resizable-panels": "^2.1.7",
+      },
+    };
+    expect(findAdr0014PackageViolations(badPkg)).toHaveLength(3);
+    expect(findAdr0014PackageViolations(latestPkg)).toHaveLength(1);
+    expect(findAdr0014PackageViolations(goodPkg)).toEqual([]);
+  });
+
+  it("flags runtime localStorage access in renderer while ignoring comments and object keys", () => {
+    expect(findRendererLocalStorageViolations(`localStorage.getItem("k");`, "src/renderer/src/demo.ts")).toHaveLength(1);
+    expect(
+      findRendererLocalStorageViolations(`window.localStorage.setItem("k", "v");`, "src/renderer/src/demo.ts"),
+    ).toHaveLength(1);
+    expect(
+      findRendererLocalStorageViolations(`globalThis["localStorage"];`, "src/renderer/src/demo.ts"),
+    ).toHaveLength(1);
+    const good = `// main clears localStorage\nconst cfg = { localStorage: false }; export const x = cfg.localStorage;`;
+    expect(findRendererLocalStorageViolations(good, "src/renderer/src/demo.ts")).toEqual([]);
   });
 });
